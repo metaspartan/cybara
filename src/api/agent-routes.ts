@@ -51,6 +51,7 @@ export const agentRoutes: Record<string, RouteHandler> = {
         provider_pool_id: agent.provider_pool_id,
         provider_pool_name: agent.provider_pool_name,
         fallback_provider_id: agent.fallback_provider_id,
+        fallback_model: agent.fallback_model,
         status: agent.status,
         created_at: agent.created_at,
         reasoning_effort: effectiveReasoningEffort(

@@ -112,6 +112,7 @@ export interface AgentDefinition {
   provider_pool_id?: string;
   fallback_provider_id?: string;
   fallback_provider?: string;
+  fallback_model?: string;
   system_prompt?: string;
   tools?: ToolDefinition[];
   memory_enabled?: boolean;
@@ -689,6 +690,13 @@ class AgentManager extends AgentProviderRuntime {
       ? resolveModelAlias(definition.model, resolvedProviderType)
       : typeConfig?.defaultModel;
     assertModelKnownForProvider(resolvedProviderId, resolvedModel ?? "");
+    const resolvedFallbackModel = definition.fallback_model?.trim() || undefined;
+    if (resolvedFallbackModel) {
+      assertModelKnownForProvider(
+        resolvedProviderId,
+        resolveModelAlias(resolvedFallbackModel, resolvedProviderType)
+      );
+    }
     const resolvedFallbackProviderId =
       providerManager.resolveProviderId(
         definition.fallback_provider_id || definition.fallback_provider
@@ -701,6 +709,7 @@ class AgentManager extends AgentProviderRuntime {
       model: resolvedModel,
       provider_id: resolvedProviderId,
       fallback_provider_id: resolvedFallbackProviderId,
+      fallback_model: resolvedFallbackModel,
       system_prompt: systemPrompt,
       tools: definition.tools ?? getBuiltinTools(),
       config: agentConfig,
@@ -816,6 +825,15 @@ class AgentManager extends AgentProviderRuntime {
     if (updates.model !== undefined) {
       assertModelKnownForProvider(effectiveProviderId, resolvedModel ?? "");
     }
+    const resolvedFallbackModel =
+      updates.fallback_model === undefined
+        ? undefined
+        : typeof updates.fallback_model === "string" && updates.fallback_model.trim()
+          ? resolveModelAlias(updates.fallback_model.trim(), effectiveProviderType)
+          : "";
+    if (resolvedFallbackModel) {
+      assertModelKnownForProvider(effectiveProviderId, resolvedFallbackModel);
+    }
     const resolvedFallbackProviderId =
       updates.fallback_provider_id !== undefined || updates.fallback_provider !== undefined
         ? providerManager.resolveProviderId(
@@ -833,6 +851,10 @@ class AgentManager extends AgentProviderRuntime {
         updates.fallback_provider_id !== undefined || updates.fallback_provider !== undefined
           ? (resolvedFallbackProviderId ?? existing.fallback_provider_id)
           : existing.fallback_provider_id,
+      fallback_model:
+        updates.fallback_model === undefined
+          ? existing.fallback_model
+          : resolvedFallbackModel || undefined,
       system_prompt:
         updates.system_prompt !== undefined ? updates.system_prompt : existing.system_prompt,
       tools: updates.tools || existing.tools,
@@ -1157,6 +1179,32 @@ class AgentManager extends AgentProviderRuntime {
 
       const primaryExecutedTools =
         (toolContext.executionState?.toolCalls.length ?? 0) > toolCallsBeforePrimary;
+      // Same-provider model fallback (e.g. NVIDIA model 429s on OpenRouter):
+      // retry once with fallback_model before trying a fallback provider.
+      if (
+        !primaryExecutedTools &&
+        agent.fallback_model &&
+        agent.fallback_model !== activeModel &&
+        classifyApiError({ error }).category === "rate_limit"
+      ) {
+        try {
+          const fallbackResult = await this.callLLMWithAccountPool(
+            activeProvider,
+            activePoolId,
+            agent.fallback_model,
+            fullMessages,
+            tools,
+            { ...toolContext, routerRouteId: undefined }
+          );
+          return {
+            response: fallbackResult.content,
+            thinking: fallbackResult.thinking,
+          };
+        } catch (fallbackError) {
+          console.error("[Agent] Fallback-model LLM call also failed:", fallbackError);
+          return { response: this.formatProviderFailure(fallbackError, activeProvider) };
+        }
+      }
       if (
         !primaryExecutedTools &&
         agent.fallback_provider_id &&
@@ -1376,6 +1424,36 @@ class AgentManager extends AgentProviderRuntime {
 
       const primaryExecutedTools =
         (toolContext.executionState?.toolCalls.length ?? 0) > toolCallsBeforePrimary;
+      // Same-provider model fallback (e.g. NVIDIA model 429s on OpenRouter):
+      // retry once with fallback_model before trying a fallback provider.
+      if (
+        !primaryExecutedTools &&
+        agent.fallback_model &&
+        agent.fallback_model !== activeModel &&
+        classifyApiError({ error }).category === "rate_limit"
+      ) {
+        try {
+          const fallbackResult = await this.callLLMWithAccountPool(
+            activeProvider,
+            activePoolId,
+            agent.fallback_model,
+            workspaceAwareMessages,
+            tools,
+            { ...toolContext, routerRouteId: undefined }
+          );
+          if (options?.abortSignal?.aborted) throw options.abortSignal.reason;
+          return fallbackResult;
+        } catch (fallbackError) {
+          if (options?.abortSignal?.aborted) throw fallbackError;
+          console.error("[Agent] Fallback-model LLM call also failed:", fallbackError);
+          return this.failedExecutionResult(
+            fallbackError,
+            toolContext,
+            activeProvider,
+            agent.fallback_model
+          );
+        }
+      }
       if (
         !primaryExecutedTools &&
         agent.fallback_provider_id &&

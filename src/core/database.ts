@@ -107,6 +107,7 @@ try {
     status TEXT DEFAULT 'stopped',
     memory_enabled BOOLEAN DEFAULT 0,
     fallback_provider_id TEXT,
+    fallback_model TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
@@ -464,6 +465,11 @@ try {
   } catch {}
 
   try {
+    db.exec("ALTER TABLE agents ADD COLUMN fallback_model TEXT");
+    console.error("[Database] Migration: Added fallback_model column");
+  } catch {}
+
+  try {
     db.exec("ALTER TABLE chat_sessions ADD COLUMN workspace_dir TEXT");
     console.error("[Database] Migration: Added workspace_dir column to chat_sessions");
   } catch {}
@@ -671,6 +677,7 @@ db.exec(`
     status TEXT DEFAULT 'stopped',
     memory_enabled BOOLEAN DEFAULT 0,
     fallback_provider_id TEXT,
+    fallback_model TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
@@ -879,10 +886,10 @@ const stmts = {
     all: prepare("SELECT * FROM agents ORDER BY created_at DESC"),
     get: prepare("SELECT * FROM agents WHERE id = ?"),
     create: prepare(
-      "INSERT INTO agents (id, name, type, model, provider_id, system_prompt, tools, config, status, memory_enabled, fallback_provider_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO agents (id, name, type, model, provider_id, system_prompt, tools, config, status, memory_enabled, fallback_provider_id, fallback_model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ),
     update: prepare(
-      "UPDATE agents SET name=?, type=?, model=?, provider_id=?, system_prompt=?, tools=?, config=?, status=?, memory_enabled=?, fallback_provider_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+      "UPDATE agents SET name=?, type=?, model=?, provider_id=?, system_prompt=?, tools=?, config=?, status=?, memory_enabled=?, fallback_provider_id=?, fallback_model=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
     ),
     updateStatus: prepare("UPDATE agents SET status=? WHERE id=?"),
     delete: prepare("DELETE FROM agents WHERE id = ?"),
@@ -1420,7 +1427,8 @@ export const tables = {
         serializeJsonColumn(a.config),
         a.status || "stopped",
         a.memory_enabled ? 1 : 0,
-        a.fallback_provider_id || null
+        a.fallback_provider_id || null,
+        a.fallback_model || null
       ),
     update: (id: string, a: Partial<Agent>) =>
       stmts.agents.update.run(
@@ -1434,6 +1442,7 @@ export const tables = {
         a.status || null,
         a.memory_enabled ? 1 : 0,
         a.fallback_provider_id || null,
+        a.fallback_model || null,
         id
       ),
     updateStatus: (id: string, status: string) => stmts.agents.updateStatus.run(status, id),
@@ -1898,6 +1907,7 @@ export interface Agent {
   model?: string;
   provider_id?: string;
   fallback_provider_id?: string;
+  fallback_model?: string;
   system_prompt?: string;
   tools?: ToolDefinition[];
   config?: Record<string, unknown>;

@@ -35,6 +35,7 @@ const AgentEntrySchema = z
     provider_id: z.string().trim().min(1).max(200).optional(),
     provider_pool_id: z.string().trim().min(1).max(200).optional(),
     fallback_provider_id: z.string().trim().min(1).max(200).optional(),
+    fallback_model: z.string().trim().min(1).max(200).optional(),
     system_prompt: z.string().optional(),
     system_prompt_file: z.string().trim().min(1).optional(),
     memory_enabled: z.boolean().optional(),
@@ -65,6 +66,7 @@ const AgentDefaultsSchema = z
     provider_id: z.string().trim().min(1).max(200).optional(),
     provider_pool_id: z.string().trim().min(1).max(200).optional(),
     fallback_provider_id: z.string().trim().min(1).max(200).optional(),
+    fallback_model: z.string().trim().min(1).max(200).optional(),
     system_prompt: z.string().optional(),
     system_prompt_file: z.string().trim().min(1).optional(),
     memory_enabled: z.boolean().optional(),
@@ -104,6 +106,7 @@ const BotEntrySchema = z
     provider_id: z.string().trim().min(1).max(200).optional(),
     provider_pool_id: z.string().trim().min(1).max(200).optional(),
     fallback_provider_id: z.string().trim().min(1).max(200).optional(),
+    fallback_model: z.string().trim().min(1).max(200).optional(),
     system_prompt: z.string().optional(),
     system_prompt_file: z.string().trim().min(1).optional(),
     memory_enabled: z.boolean().optional(),
@@ -259,6 +262,7 @@ export interface ExistingManifestAgent {
   provider_id?: string;
   provider_pool_id?: string;
   fallback_provider_id?: string;
+  fallback_model?: string;
   system_prompt?: string;
   tools?: AgentManifestEntry["tools"];
   memory_enabled?: boolean;
@@ -436,6 +440,7 @@ function entryPayload(
     "provider_id",
     "provider_pool_id",
     "fallback_provider_id",
+    "fallback_model",
     "system_prompt",
     "tools",
     "memory_enabled",
@@ -509,6 +514,7 @@ export function diffBotManifest(
       provider_id: existing.provider_id,
       provider_pool_id: existing.provider_pool_id,
       fallback_provider_id: existing.fallback_provider_id,
+      fallback_model: existing.fallback_model,
       memory_enabled: existing.memory_enabled,
       tools: existing.tools,
       config: existing.manifest_config ?? {},
@@ -621,6 +627,7 @@ export function buildBotManifestPayload(
     "provider_id",
     "provider_pool_id",
     "fallback_provider_id",
+    "fallback_model",
     "system_prompt",
     "tools",
     "memory_enabled",
@@ -710,6 +717,7 @@ export function exportAgentManifest(
         ...(agent.provider_id ? { provider_id: agent.provider_id } : {}),
         ...(agent.provider_pool_id ? { provider_pool_id: agent.provider_pool_id } : {}),
         ...(agent.fallback_provider_id ? { fallback_provider_id: agent.fallback_provider_id } : {}),
+        ...(agent.fallback_model ? { fallback_model: agent.fallback_model } : {}),
         ...(agent.tools ? { tools: agent.tools } : {}),
       };
       return entry;
@@ -740,6 +748,7 @@ export function exportAgentManifest(
         ...(bot.provider_id ? { provider_id: bot.provider_id } : {}),
         ...(bot.provider_pool_id ? { provider_pool_id: bot.provider_pool_id } : {}),
         ...(bot.fallback_provider_id ? { fallback_provider_id: bot.fallback_provider_id } : {}),
+        ...(bot.fallback_model ? { fallback_model: bot.fallback_model } : {}),
         ...(bot.tools ? { tools: bot.tools } : {}),
       };
       return entry;

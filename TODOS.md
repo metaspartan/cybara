@@ -1,5 +1,39 @@
 # Cybara Configuration Flexibility TODOs
 
+## Open bugs
+
+### `cybara agents diff` always reports `create` — sync is not idempotent
+
+**Priority:** High
+**Found:** 2026-12-12 (manifest adoption of Cody/Saily/Homy/Cloudy/Knowy/Skully/Wiky/Ciby)
+
+- [ ] Fix `manifestKey()` in `src/core/agent-manifest.ts`: it reads the `_cybara_manifest` key via `objectRecord(objectRecord(agent.config)._cybara_manifest)`, expecting `agent.config` to be a parsed object, but `GET /api/agents` returns `config` as a JSON string. So `diffAgentManifest()` never matches existing rows and always reports `create`.
+- [ ] Parse config with `parseAgentConfig` (`src/core/agent-internals.ts`) in the manifest-key/diff path, or make the API return parsed config objects consistently. Check the same `objectRecord`-on-string pattern for bots/routines in the same file.
+- [ ] Regression test: `cybara agents sync --apply` twice must be idempotent — second `diff` must report `0 create, 0 update, 8 unchanged`.
+
+Impact observed: after a successful sync (rows in `platform.db` do contain correct `_cybara_manifest` markers), `diff` still showed `8 create / 0 update / 0 unchanged`. Re-running `sync --apply` created 8 duplicate agents; the unmanaged originals had to be deleted via `DELETE /api/agents/:id`. **Do not re-run `sync --apply` until this is fixed.**
+
+Related minor issues found at the same time:
+
+- [ ] Cody's runtime `type` is `coder` although the manifest declares `type: main`.
+- [ ] Manifest sync leaves `provider_id: null` on agents whose manifest entry sets only `model` — provider resolution should fall back consistently (or the manifest should require `provider_id`).
+
+### No true fallback-model (`openrouter/free`) on failure — router is override-only, `fallback_provider_id` retries same model
+
+**Priority:** Medium
+**Found:** 2026-12-12 (attempt to set `openrouter/free` as fallback model for all agents/bots)
+
+- [ ] Add a real `fallback_model` (new `agents.fallback_model` column + manifest field + API field). Today `AgentDefinition` (`src/core/agent.ts:113`) has only `fallback_provider_id`/`fallback_provider`; on primary failure the fallback branch (`agent.ts:1162-1178`) retries the **same** `activeModel` via the fallback provider — it can never switch models.
+- [ ] Wire the fallback branch to pass `agent.fallback_model ?? activeModel` into `callLLMWithAccountPool`, and allow clearing it (`""`/`null` must clear, not fall back to existing). Mirror the field in bots (`src/api/bot-routes.ts`), manifest export/import (`src/core/agent-manifest.ts:623,712,742`), and DB schema/migration (`src/core/database.ts`).
+- [ ] Trigger semantics (confirmed 2026-12-12): the motivating case is **NVIDIA returning HTTP 429** for `nvidia/nemotron-*` models via OpenRouter — i.e. a same-provider, model-only switch to `openrouter/free`, not a provider switch. Gate the retry on `classifyApiError(error).category === "rate_limit"` (429) — the classifier already exists (`src/core/agent.ts:240-300` region, `providerAccountFailure` maps `rate_limit` → `"rate_limit"`). Today `callLLMWithAccountPool` (`agent.ts:399-500`) only cycles *accounts* of the same provider and rethrows 429s; the post-loop fallback (`agent.ts:1162-1178`) is the right hook: on 429 + no tools executed yet, retry once with `fallback_model` on the *same* provider. Non-429 errors (auth/billing/5xx) must not silently downgrade the model.
+- [ ] Regression test: agent with primary model X + `fallback_model: openrouter/free` + primary returning 429 must answer via `openrouter/free` on the same provider; primary returning non-429 must not fall back; clearing the field must persist as empty.
+
+Why not the model router (`config.get("router")`, `src/core/router.ts:266`; `GET/PUT /api/router/config`, `src/api/routes.ts:686-697`)? Router routes are **per-provider** (`routes[<providerId>].model`) and act as an **override for routed sessions** (`agent.ts:1127,1338`, gated by session/channel `useModelRouter` + global `enabled`). There is no per-agent router flag, and routing OpenRouter → `openrouter/free` would replace every routed agent's pinned model. It is a primary selector, not a fallback-on-failure.
+
+Cleanup done 2026-12-12: inert same-provider `fallback_provider_id` (OpenRouter → OpenRouter, never fires per `agent.ts:1163`) removed from all 14 runtime agents and from `/root/.cybara/agents/manifest.yaml`. Until `fallback_model` exists, keep agents on their pinned OpenRouter models (router disabled, 0 routes).
+
+
+
 ## Findings from the repository
 
 The agent and bot implementation spans the database, agent runtime, tool policy, API routes, UI, channel routing, scheduler, and documentation. The main configuration problem is that it is fragmented across several places.

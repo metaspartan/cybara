@@ -31,6 +31,7 @@ interface BotInput {
   provider_id?: unknown;
   provider_pool_id?: unknown;
   fallback_provider_id?: unknown;
+  fallback_model?: unknown;
   type?: unknown;
   tools?: unknown;
   memory_enabled?: unknown;
@@ -258,6 +259,7 @@ function serializeBot(
         : null,
     provider_pool_id: agentConfig.provider_account_pool_id ?? null,
     fallback_provider_id: agent.fallback_provider_id,
+    fallback_model: agent.fallback_model,
     type: agent.type,
     tool_profile: agentConfig.tool_profile ?? "full",
     manifest_config: safeManifestConfig(agentConfig),
@@ -434,6 +436,10 @@ export const botRoutes: Record<string, RouteHandler> = {
       input.fallback_provider_id === undefined
         ? base?.fallback_provider_id
         : validatedProviderId(input.fallback_provider_id) || undefined;
+    const fallbackModel =
+      input.fallback_model === undefined
+        ? base?.fallback_model
+        : boundedText(input.fallback_model, 200) || undefined;
     const presetType =
       preset &&
       "agentType" in preset &&
@@ -470,6 +476,7 @@ export const botRoutes: Record<string, RouteHandler> = {
       provider_id: providerId,
       provider_pool_id: providerPoolId,
       fallback_provider_id: fallbackProviderId,
+      fallback_model: fallbackModel,
       system_prompt: buildBotSystemPrompt(baseSystemPrompt, name, title, description, "", role),
       tools,
       memory_enabled: memoryEnabled,
@@ -578,6 +585,10 @@ export const botRoutes: Record<string, RouteHandler> = {
         input.fallback_provider_id === undefined
           ? agent.fallback_provider_id
           : validatedProviderId(input.fallback_provider_id),
+      fallback_model:
+        input.fallback_model === undefined
+          ? agent.fallback_model
+          : boundedText(input.fallback_model, 200) || undefined,
       memory_enabled: nextMemory,
       tools: nextTools,
       provider_id:
@@ -646,6 +657,7 @@ export const botRoutes: Record<string, RouteHandler> = {
       model: source.model,
       provider_id: source.provider_id,
       fallback_provider_id: source.fallback_provider_id,
+      fallback_model: source.fallback_model,
       system_prompt: buildBotSystemPrompt(
         baseSystemPrompt,
         name,
