@@ -1,5 +1,5 @@
 const providerApiConsoleUrls: Readonly<Record<string, string>> = {
-  atlascloud: "https://www.atlascloud.ai/console",
+  atlascloud: "https://www.atlascloud.ai/console?utm_source=github&utm_medium=link&utm_campaign=cybara",
   cheaperinference: "https://cheaperinference.com",
   openai: "https://platform.openai.com/api-keys",
   elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
