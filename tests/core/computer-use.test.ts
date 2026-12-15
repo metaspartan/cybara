@@ -4,8 +4,11 @@ import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { PNG } from "pngjs";
+import { CUA_DRIVER_VERSION } from "../../src/core/cua-driver-runtime";
 import {
   assertActionAllowed,
+  buildDriverElementTarget,
+  buildNativeRunSteps,
   COMPUTER_USE_ACTION_TOOL_ALIASES,
   COMPUTER_USE_COMPAT_TOOL_ALIASES,
   isFullDesktopCaptureRequest,
@@ -94,6 +97,7 @@ describe("computer_use action validation", () => {
       "wait",
       "list_apps",
       "focus_app",
+      "batch",
     ]) {
       expect(VALID_ACTIONS.has(a as never)).toBe(true);
     }
@@ -417,7 +421,14 @@ describe("cua-driver resolution", () => {
 
   test("finds Cybara's managed driver runtime when no bundled driver is present", () =>
     withTempDir("cua-managed", (home) => {
-      const binary = join(home, ".cybara", "runtime", "cua-driver", "0.7.1", "cua-driver");
+      const binary = join(
+        home,
+        ".cybara",
+        "runtime",
+        "cua-driver",
+        CUA_DRIVER_VERSION,
+        "cua-driver"
+      );
       touchExecutable(binary);
 
       const resolved = resolveCuaDriverCommand({ HOME: home, PATH: "" }, "darwin");
@@ -607,14 +618,117 @@ describe("computer_use driver vocabulary translation", () => {
 
   test("maps actions onto real driver primitives with a resolved pid target", () => {
     expect(source).toContain("async function resolveWindowTarget");
-    expect(source).toContain('callDriverTool("list_windows", { on_screen_only: true })');
+    expect(source).toContain('callDriverTool("list_windows", {');
+    expect(source).toContain("on_screen_only: true,");
     expect(source).toContain('callDriverTool("get_window_state"');
     expect(source).toContain('callDriverTool("bring_to_front"');
-    expect(source).toContain('driverHasTool("type_text") ? "type_text" : "type"');
-    expect(source).toContain('driverHasTool("press_key") ? "press_key" : "key"');
+    expect(source).toContain('driverHasTool("type_text")');
+    expect(source).toContain('driverHasTool("press_key")');
     expect(source).toContain('callDriverTool("hotkey", { ...base, keys: parts })');
     expect(source).toContain('callDriverTool("click", { ...coordinateArgs, button: "middle" })');
     expect(source).toContain("Waited ${seconds}s.");
     expect(source).toContain('driverToolNames.has("screenshot")');
+  });
+
+  test("resolves element_token vs element_index for driver compatibility", () => {
+    expect(
+      buildDriverElementTarget({
+        element: 25,
+        snapshotId: "s00000001",
+        prefersElementToken: true,
+      })
+    ).toEqual({ element_token: "s00000001:25" });
+
+    expect(
+      buildDriverElementTarget({
+        element: 25,
+        snapshotId: "s00000001",
+        prefersElementToken: false,
+      })
+    ).toEqual({ element_index: 25 });
+
+    expect(
+      buildDriverElementTarget({
+        elementToken: "s00000002:14",
+        prefersElementToken: true,
+      })
+    ).toEqual({ element_token: "s00000002:14" });
+
+    expect(
+      buildDriverElementTarget({
+        elementToken: "s00000002:14",
+        prefersElementToken: false,
+      })
+    ).toEqual({ element_index: 14 });
+  });
+
+  test("normalizes element_token and wait milliseconds", () => {
+    expect(
+      normalizeComputerUseActionArgs("click", { element_token: "s00000001:14" })
+    ).toMatchObject({
+      action: "click",
+      elementToken: "s00000001:14",
+    });
+
+    expect(normalizeComputerUseActionArgs("click", { element: "s00000001:25" })).toMatchObject({
+      action: "click",
+      elementToken: "s00000001:25",
+    });
+
+    expect(normalizeComputerUseActionArgs("wait", { milliseconds: 250 })).toMatchObject({
+      action: "wait",
+      seconds: 0.25,
+    });
+  });
+
+  test("maps compatible batch actions to native run_steps and falls back on unsupported actions", () => {
+    expect(
+      buildNativeRunSteps(
+        [
+          { action: "click", app: "Calculator", element: 18 },
+          { action: "type", app: "Calculator", text: "1337" },
+          { action: "key", app: "Calculator", keys: "ctrl+a" },
+          { action: "middle_click", app: "Calculator", coordinate: [10, 20] },
+        ],
+        {
+          defaultApp: "Calculator",
+          snapshotId: "s00000001",
+          prefersElementToken: true,
+        }
+      )
+    ).toEqual([
+      { tool: "click", args: { element_token: "s00000001:18" } },
+      { tool: "type_text", args: { text: "1337" } },
+      { tool: "hotkey", args: { keys: ["ctrl", "a"] } },
+      { tool: "click", args: { x: 10, y: 20, button: "middle" } },
+    ]);
+
+    expect(
+      buildNativeRunSteps(
+        [
+          { action: "click", app: "Calculator", element: 18 },
+          { action: "wait", app: "Calculator", seconds: 0.5 },
+        ],
+        {
+          defaultApp: "Calculator",
+          snapshotId: "s00000001",
+          prefersElementToken: true,
+        }
+      )
+    ).toBeNull();
+
+    expect(
+      buildNativeRunSteps(
+        [
+          { action: "click", app: "Calculator", element: 18 },
+          { action: "click", app: "Notepad", element: 2 },
+        ],
+        {
+          defaultApp: "Calculator",
+          snapshotId: "s00000001",
+          prefersElementToken: true,
+        }
+      )
+    ).toBeNull();
   });
 });
