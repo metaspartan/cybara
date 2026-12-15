@@ -3,6 +3,7 @@ FROM oven/bun:1.4.4 AS build
 WORKDIR /app
 
 COPY package.json bun.lock ./
+COPY patches ./patches
 COPY ui/package.json ui/bun.lock ./ui/
 
 RUN bun install --frozen-lockfile
