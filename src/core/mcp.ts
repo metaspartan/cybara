@@ -1,14 +1,15 @@
 import { ChildProcess, spawn } from "child_process";
 import { EventEmitter } from "events";
-import { validateUrl } from "../api/security";
 import { type MCPServer, tables } from "./database";
 import {
   decodeMcpOAuthEnvironment,
+  fetchMcpHttpUrl,
   isHttpMcpUrl,
   normalizeRemoteMcpUrl,
   parseMcpHttpResponse,
   refreshMcpOAuthCredential,
   replaceMcpOAuthEnvironment,
+  validateRemoteMcpUrl,
 } from "./mcp-http";
 import { buildHostSubprocessEnvironment } from "./subprocess-env";
 
@@ -355,9 +356,9 @@ class MCPServerManager extends EventEmitter {
     retryAuthorization = true
   ): Promise<unknown> {
     const url = instance.server.url as string;
-    const validation = await validateUrl(url);
+    const validation = await validateRemoteMcpUrl(url);
     if (!validation.valid) {
-      throw new Error(`Remote MCP URL blocked: ${validation.error || "unsafe URL"}`);
+      throw new Error("Remote MCP URL blocked: " + (validation.error || "unsafe URL"));
     }
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -385,12 +386,16 @@ class MCPServerManager extends EventEmitter {
     const request = notification
       ? { jsonrpc: "2.0", method, params }
       : { jsonrpc: "2.0", id: nextMcpRequestId(), method, params };
-    const response = await fetch(url, {
+    const requestOptions: RequestInit = {
       method: "POST",
       headers,
       body: JSON.stringify(request),
       signal: AbortSignal.timeout(30_000),
-    });
+    };
+    const response =
+      new URL(url).protocol === "http:"
+        ? await fetchMcpHttpUrl(url, requestOptions)
+        : await fetch(url, requestOptions);
     const sessionHeader = response.headers.get("mcp-session-id");
     if (sessionHeader) instance.httpSessionId = sessionHeader;
     if (response.status === 401 && retryAuthorization && oauth?.refreshToken) {

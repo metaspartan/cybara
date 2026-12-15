@@ -1,0 +1,38 @@
+version: 1
+
+tool_profiles:
+  local_mcp_operator:
+    toolsets:
+      - discovery
+    mcp:
+      enabled: true
+      allow:
+        - replace-with-mcp-server-id
+      deny: []
+    skills:
+      enabled: false
+
+  web_research:
+    toolsets:
+      - web
+      - files
+      - memory
+      - skills
+    mcp:
+      enabled: false
+    skills:
+      enabled: true
+
+agents:
+  - key: mcp-operator
+    config:
+      tool_profile: local_mcp_operator
+
+  - key: web-researcher
+    config:
+      tool_profile: web_research
+      skill_policy:
+        enabled: true
+        allow:
+          - replace-with-skill-name
+        deny: []

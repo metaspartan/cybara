@@ -18,7 +18,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { PageLayout } from "@/components/layout";
 import { ManagedCredentialField } from "@/components/settings/ManagedCredentialField";
-import { type MCPRegistryServer, type MCPServer, mcpApi } from "@/lib/api";
+import { authApi, type MCPRegistryServer, type MCPServer, mcpApi } from "@/lib/api";
 import { openExternal } from "@/utils/openExternal";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -42,6 +42,101 @@ async function waitForOAuth(state: string): Promise<void> {
     if (status?.status === "not_found") throw new Error("Authorization request expired");
   }
   throw new Error("Authorization timed out");
+}
+
+function McpHttpCidrAllowlist() {
+  const [cidrs, setCidrs] = useState<string[]>([]);
+  const [value, setValue] = useState("");
+  const [loading, setLoading] = useState(false);
+  const { addToast } = useUIStore();
+
+  useEffect(() => {
+    let active = true;
+    void authApi
+      .settings()
+      .then((result) => {
+        if (active && result.success && result.data)
+          setCidrs(result.data.mcpHttpAllowlistCidrs ?? []);
+        else if (active)
+          addToast("error", result.error || "Could not load the insecure MCP CIDR allowlist");
+      })
+      .catch((error: unknown) => {
+        if (active)
+          addToast(
+            "error",
+            error instanceof Error
+              ? error.message
+              : "Could not load the insecure MCP CIDR allowlist"
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [addToast]);
+
+  const update = async (payload: {
+    mcpHttpAllowlistCidrAdd?: string;
+    mcpHttpAllowlistCidrRemove?: string;
+  }) => {
+    setLoading(true);
+    try {
+      const result = await authApi.updateSettings(payload);
+      if (!result.success || !result.data?.success)
+        throw new Error(result.error || "Failed to update CIDR allowlist");
+      setCidrs(result.data.mcpHttpAllowlistCidrs ?? []);
+      setValue("");
+    } catch (error) {
+      addToast("error", error instanceof Error ? error.message : "Failed to update CIDR allowlist");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Card className="mb-6">
+      <div className="space-y-3 p-4">
+        <div>
+          <h3 className="text-sm font-semibold text-white">Insecure MCP HTTP destination CIDRs</h3>
+          <p className="mt-1 text-xs text-gray-400">
+            HTTPS remains the default. HTTP connections are accepted only when every resolved and
+            connected destination IP matches one of these CIDRs. Redirects are disabled.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Input
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            placeholder="192.168.1.0/24 or fd00::/8"
+          />
+          <Button
+            disabled={!value.trim() || loading}
+            onClick={() => void update({ mcpHttpAllowlistCidrAdd: value.trim() })}
+          >
+            Add CIDR
+          </Button>
+        </div>
+        {cidrs.length ? (
+          <div className="space-y-2">
+            {cidrs.map((cidr) => (
+              <div key={cidr} className="flex items-center justify-between gap-3 text-xs">
+                <code className="text-gray-300">{cidr}</code>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={loading}
+                  onClick={() => void update({ mcpHttpAllowlistCidrRemove: cidr })}
+                >
+                  Remove
+                </Button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-gray-500">No insecure HTTP destinations are allowlisted.</p>
+        )}
+      </div>
+    </Card>
+  );
 }
 
 export function MCPServers() {
@@ -243,6 +338,8 @@ export function MCPServers() {
         </Button>
       }
     >
+      <McpHttpCidrAllowlist />
+
       <div className="flex gap-2 mb-6">
         <button
           onClick={() => setTab("installed")}
