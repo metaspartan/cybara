@@ -1,6 +1,9 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { createServer } from "node:http";
+import { addMcpHttpAllowlistCidr, removeMcpHttpAllowlistCidr } from "../../src/api/security";
 import {
   decodeMcpOAuthEnvironment,
+  fetchMcpHttpUrl,
   encodeMcpOAuthEnvironment,
   isHttpMcpUrl,
   normalizeRemoteMcpUrl,
@@ -45,11 +48,38 @@ describe("MCP HTTP response parsing", () => {
     expect(isHttpMcpUrl(undefined)).toBe(false);
   });
 
-  test("normalizes remote URLs and requires credential-free HTTPS", () => {
+  test("sends HTTP MCP requests only to connected peers inside the CIDR allowlist", async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end('{"result":{"ok":true}}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Test server did not bind");
+    addMcpHttpAllowlistCidr("127.0.0.0/8");
+    try {
+      const response = await fetchMcpHttpUrl("http://127.0.0.1:" + address.port + "/mcp", {
+        method: "POST",
+        body: "{}",
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe('{"result":{"ok":true}}');
+    } finally {
+      removeMcpHttpAllowlistCidr("127.0.0.0/8");
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve()))
+      );
+    }
+  });
+
+  test("normalizes credential-free HTTPS and HTTP MCP URLs", () => {
     expect(normalizeRemoteMcpUrl(" https://service.example.com/mcp ")).toBe(
       "https://service.example.com/mcp"
     );
-    expect(() => normalizeRemoteMcpUrl("http://service.example.com/mcp")).toThrow("must use HTTPS");
+    expect(normalizeRemoteMcpUrl("http://192.168.1.10:8080/mcp")).toBe(
+      "http://192.168.1.10:8080/mcp"
+    );
+    expect(() => normalizeRemoteMcpUrl("ftp://service.example.com/mcp")).toThrow("must use HTTPS");
     expect(() => normalizeRemoteMcpUrl("https://user:pass@example.com/mcp")).toThrow(
       "embedded credentials"
     );

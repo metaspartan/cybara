@@ -211,9 +211,11 @@ import { decisionRoutes } from "./routes/decisions";
 import { formatSkillInstallSpec } from "./routes/skill-formatting";
 import { speechRoutes } from "./routes/speech";
 import { toolCapabilityPolicyRoutes } from "./routes/tool-capability-policy";
+import { toolProfileRoutes } from "./routes/tool-profiles";
 import { walletRoutes } from "./routes/wallet";
 import { webResearchRoutes } from "./routes/web-research-routes";
 import {
+  addMcpHttpAllowlistCidr,
   clearGatewayPassword,
   getGatewayAuthSettings,
   revealGatewayApiKey,
@@ -222,6 +224,7 @@ import {
   securityCheck,
   setGatewayBasePath,
   setGatewayPassword,
+  removeMcpHttpAllowlistCidr,
   setGatewayRemoteAccessSettings,
   setRequireAuthForLocalhost,
   validateUrl,
@@ -280,6 +283,7 @@ const routes: Record<string, RouteHandler> = {
   ...sessionEventRoutes,
   ...externalTelemetryRoutes,
   ...toolCapabilityPolicyRoutes,
+  ...toolProfileRoutes,
   ...decisionRoutes,
   ...dreamRoutes,
   ...memoryImageRoutes,
@@ -402,6 +406,8 @@ const routes: Record<string, RouteHandler> = {
       gatewayPassword?: unknown;
       clearGatewayPassword?: unknown;
       remoteAccess?: unknown;
+      mcpHttpAllowlistCidrAdd?: unknown;
+      mcpHttpAllowlistCidrRemove?: unknown;
     };
     const settings = getGatewayAuthSettings();
 
@@ -452,6 +458,10 @@ const routes: Record<string, RouteHandler> = {
     }
 
     if (data.remoteAccess !== undefined) setGatewayRemoteAccessSettings(data.remoteAccess);
+    if (data.mcpHttpAllowlistCidrAdd !== undefined)
+      addMcpHttpAllowlistCidr(data.mcpHttpAllowlistCidrAdd);
+    if (data.mcpHttpAllowlistCidrRemove !== undefined)
+      removeMcpHttpAllowlistCidr(data.mcpHttpAllowlistCidrRemove);
 
     if (data.clearGatewayPassword !== undefined) {
       if (data.clearGatewayPassword !== true) {

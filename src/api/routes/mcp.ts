@@ -1,5 +1,5 @@
 import { mcpManager } from "../../core/mcp";
-import { normalizeRemoteMcpUrl } from "../../core/mcp-http";
+import { normalizeRemoteMcpUrl, validateRemoteMcpUrl } from "../../core/mcp-http";
 import { mcpRegistry } from "../../core/mcp-registry";
 import {
   completeMcpOAuth,
@@ -35,7 +35,7 @@ function authorizationEnvironment(value: unknown): string | undefined {
 async function validatedRemoteUrl(value: unknown): Promise<string | undefined> {
   if (value === undefined || value === null || value === "") return undefined;
   const url = normalizeRemoteMcpUrl(value);
-  const validation = await validateUrl(url);
+  const validation = await validateRemoteMcpUrl(url);
   if (!validation.valid) throw new Error(validation.error || "Remote MCP URL is not allowed");
   return url;
 }
