@@ -306,6 +306,7 @@ export interface ComputerUseResult {
   capturedAfter?: boolean;
   filePath?: string;
   viewport?: { width: number; height: number };
+  elements?: Record<string, unknown>;
   error?: string;
 }
 
@@ -1599,6 +1600,56 @@ export async function handleComputerUse(
       }
     }
     if (!driverReady) throw new Error("Computer-use driver is unavailable.");
+    if (typedArgs.action === "batch") {
+      const rawActions = Array.isArray(args.actions) ? args.actions as Record<string, unknown>[] : [];
+      if (rawActions.length === 0) {
+        return { action: "batch", ok: false, error: "Validation error: 'actions' is required for batch." };
+      }
+      const texts: string[] = [];
+      let lastResult: DriverCallResult | undefined;
+      for (const item of rawActions) {
+        const itemAction = typeof item.action === "string" ? item.action as ComputerUseAction : undefined;
+        if (!itemAction || !VALID_ACTIONS.has(itemAction)) {
+          return { action: "batch", ok: false, error: `Validation error: unknown action "${String(item.action)}".` };
+        }
+        const subTyped = normalizeComputerUseCompatToolArgs(itemAction, item) as unknown as ComputerUseArgs;
+        assertActionAllowed(subTyped.action, subTyped);
+        const subResult = await performDriverAction({ ...subTyped, captureAfter: false }, sessionId ?? undefined);
+        if (subResult.text) texts.push(subResult.text);
+        lastResult = subResult;
+      }
+      const after = await performDriverAction(
+        { action: "capture", mode: typedArgs.mode, app: typedArgs.app },
+        sessionId ?? undefined
+      );
+      const screenshot = after.screenshot ?? lastResult?.screenshot;
+      const screenshotMime = after.screenshotMime || lastResult?.screenshotMime || "image/png";
+      const filePath = screenshot ? persistDriverScreenshot(screenshot, screenshotMime) : undefined;
+      const viewport = screenshotDimensions(screenshot, screenshotMime);
+      const dimensionsText = viewport ? ` Image size: ${viewport.width}x${viewport.height}.` : "";
+      const text = filePath
+        ? `${texts.join("\n") || "Batch complete."} Screenshot saved to ${filePath}.${dimensionsText}`
+        : texts.join("\n") || undefined;
+      const response: ComputerUseResult = {
+        action: "batch",
+        ok: true,
+        text,
+        filePath,
+        screenshot,
+        screenshotMime: screenshot ? screenshotMime : undefined,
+        capturedAfter: true,
+        viewport,
+        elements: after.structured,
+      };
+      appendActiveComputerUseTurn(
+        sessionId,
+        typedArgs,
+        { ok: true, text, filePath, viewport, capturedAfter: true },
+        screenshot,
+        screenshot ? screenshotMime : undefined
+      );
+      return response;
+    }
     const result = await performDriverAction(typedArgs, sessionId ?? undefined);
     const observedCursor = [
       "move",
@@ -1617,6 +1668,7 @@ export async function handleComputerUse(
     let screenshotMime = result.screenshotMime || "image/png";
 
     let capturedAfter = false;
+    let capturedElements: Record<string, unknown> | undefined;
     const refreshActivePreview =
       sessionId !== null &&
       isComputerUsePreviewActive(sessionId) &&
@@ -1641,6 +1693,7 @@ export async function handleComputerUse(
           screenshot = after.screenshot;
           screenshotMime = after.screenshotMime || screenshotMime;
           capturedAfter = typedArgs.captureAfter === true;
+          capturedElements = after.structured;
         }
       } catch {}
     }
@@ -1673,6 +1726,7 @@ export async function handleComputerUse(
       screenshotMime: screenshot ? screenshotMime : undefined,
       capturedAfter,
       viewport,
+      elements: capturedElements ?? result.structured,
     };
     appendActiveComputerUseTurn(
       sessionId,

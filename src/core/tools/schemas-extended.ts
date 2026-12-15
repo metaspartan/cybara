@@ -1260,8 +1260,9 @@ ACTIONS:
             "wait",
             "list_apps",
             "focus_app",
+            "batch",
           ],
-          description: "The desktop action to perform.",
+          description: "The desktop action to perform. Use 'batch' with 'actions' to run multiple actions in one round trip (skyview-style).",
         },
         mode: {
           type: "string",
@@ -1299,6 +1300,11 @@ ACTIONS:
         captureAfter: {
           type: "boolean",
           description: "Re-capture the screen after the action so the model can verify the result.",
+        },
+        actions: {
+          type: "array",
+          items: { type: "object" },
+          description: "Batced actions for action='batch'. Each item is a computer_use action object; executed sequentially, then one combined capture returns screenshot + structured elements.",
         },
       },
       required: ["action"],

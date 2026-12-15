@@ -61,7 +61,8 @@ export type ComputerUseAction =
   | "set_value"
   | "wait"
   | "list_apps"
-  | "focus_app";
+  | "focus_app"
+  | "batch";
 
 const SAFE_ACTIONS: ReadonlySet<ComputerUseAction> = new Set([
   "capture",
@@ -84,6 +85,7 @@ export const VALID_ACTIONS: ReadonlySet<ComputerUseAction> = new Set<ComputerUse
   "wait",
   "list_apps",
   "focus_app",
+  "batch",
 ]);
 
 export const COMPUTER_USE_ACTION_TOOL_ALIASES: readonly ComputerUseAction[] = [
@@ -129,6 +131,7 @@ export interface ComputerUseArgs {
   seconds?: number;
   raiseWindow?: boolean;
   captureAfter?: boolean;
+  actions?: Record<string, unknown>[];
 }
 
 export function normalizeComputerUseActionArgs(
