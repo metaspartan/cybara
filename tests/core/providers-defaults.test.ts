@@ -23,8 +23,9 @@ describe("Provider model defaults and API-family parity", () => {
     expect(getDefaultModel("cursor")).toBe("default");
     expect(getDefaultModel("devin")).toBe("claude-sonnet-5-medium");
     expect(getDefaultModel("gitlab-duo")).toBe("duo-chat-sonnet-4-6");
-    expect(getDefaultModel("minimax")).toBe("MiniMax-M3");
-    expect(getDefaultModel("minimax-portal")).toBe("MiniMax-M3");
+    expect(getDefaultModel("minimax")).toBe("MiniMax-M4");
+    expect(getDefaultModel("minimax-portal")).toBe("MiniMax-M4");
+    expect(getDefaultModel("minimax-portal-cn")).toBe("MiniMax-M4");
     expect(getDefaultModel("moonshot")).toBe("kimi-k3");
     expect(getDefaultModel("google_vertex")).toBe("gemini-3.6-flash");
     expect(getDefaultModel("bedrock")).toBe("anthropic.claude-opus-4-8");
@@ -107,10 +108,30 @@ describe("Provider model defaults and API-family parity", () => {
     const openAiModelIds = providers.openai.models.map((model) => model.id);
     const codexModelIds = providers["openai-codex"].models.map((model) => model.id);
     expect(openAiModelIds).toContain("gpt-5.6");
-    for (const modelId of ["gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]) {
+    for (const modelId of [
+      "gpt-6.3-astra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
+      "gpt-6-astra",
+      "gpt-5.6-sol",
+      "gpt-5.6-terra",
+      "gpt-5.6-luna",
+    ]) {
       expect(openAiModelIds).toContain(modelId);
       expect(codexModelIds).toContain(modelId);
     }
+    expect(providers.minimax.models.map((m) => m.id)).toEqual(
+      expect.arrayContaining(["MiniMax-M4", "MiniMax-M4-Highspeed", "MiniMax-M3.1-Flash"])
+    );
+    expect(providers["minimax-portal"].models.map((m) => m.id)).toEqual(
+      expect.arrayContaining(["MiniMax-M4", "MiniMax-M4-Highspeed", "MiniMax-M3.1-Flash"])
+    );
+    expect(providers.anthropic.models.map((m) => m.id)).toContain("claude-mythos-5-2");
+    expect(providers["z.ai"].models.map((m) => m.id)).toContain("glm-5.4");
+    expect(providers.alibaba.models.map((m) => m.id)).toEqual(
+      expect.arrayContaining(["qwen4-max", "qwen4-35b-a3b"])
+    );
+    expect(providers.deepseek.models.map((m) => m.id)).toContain("deepseek-v4.1-flash");
     expect(providers.openai.models.find((model) => model.id === "gpt-6-astra")).toMatchObject({
       context: 1050000,
       maxTokens: 128000,
@@ -449,6 +470,8 @@ describe("Provider model defaults and API-family parity", () => {
 
   test("keeps Qwen Portal fallback models aligned with its current portal catalog", () => {
     expect(providers["qwen-portal"].models.map((model) => model.id)).toEqual([
+      "qwen4-max",
+      "qwen4-35b-a3b",
       "qwen3.5-plus",
       "qwen3.6-plus",
       "qwen3-max-2026-01-23",
@@ -488,6 +511,8 @@ describe("Provider model defaults and API-family parity", () => {
 
   test("keeps Qwen Token Plan regions and supported models distinct", () => {
     const expectedIds = [
+      "qwen4-max",
+      "qwen4-35b-a3b",
       "qwen4-max-preview",
       "qwen3.8-flash",
       "qwen3.8-max",
@@ -507,13 +532,15 @@ describe("Provider model defaults and API-family parity", () => {
     expect(providers["qwen-token-plan-cn"].models.map((model) => model.id)).toEqual(expectedIds);
     expect(providers["qwen-token-plan"].authType).toBe("api_key");
     expect(providers["qwen-token-plan"].models[0]).toMatchObject({
-      id: "qwen4-max-preview",
+      id: "qwen4-max",
       context: 1000000,
       maxTokens: 65536,
       reasoning: true,
       input: ["text", "image"],
     });
-    expect(providers["qwen-token-plan"].models[1]).toMatchObject({
+    expect(
+      providers["qwen-token-plan"].models.find((model) => model.id === "qwen3.8-flash")
+    ).toMatchObject({
       id: "qwen3.8-flash",
       context: 1000000,
       maxTokens: 131072,
@@ -534,6 +561,8 @@ describe("Provider model defaults and API-family parity", () => {
 
     const tokenPlanIds = providers["qwencloud-token-plan"].models.map((model) => model.id);
     expect(tokenPlanIds).toEqual([
+      "qwen4-max",
+      "qwen4-35b-a3b",
       "qwen4-max-preview",
       "qwen3.8-flash",
       "qwen3.7-max",
@@ -549,6 +578,8 @@ describe("Provider model defaults and API-family parity", () => {
 
     const paygIds = providers["qwencloud-payg"].models.map((model) => model.id);
     expect(paygIds).toEqual([
+      "qwen4-max",
+      "qwen4-35b-a3b",
       "qwen3.7-plus",
       "qwen3.8-flash",
       "qwen3.8-omni-flash",

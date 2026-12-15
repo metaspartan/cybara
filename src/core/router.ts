@@ -100,6 +100,8 @@ const PROVIDER_PRICING: readonly PricingEntry[] = [
   ["z.ai", "glm-5", 0.6, 0.6],
   ["z.ai", "glm-4.7", 0.6, 0.6],
 
+  ["minimax", "MiniMax-M4", 0.8, 3.1, 0.05],
+  ["minimax", "MiniMax-M4-Highspeed", 1.6, 6.2],
   ["minimax", "MiniMax-M3", 0.5, 2.0],
   ["minimax", "MiniMax-M2.7", 0.3, 1.2],
 
