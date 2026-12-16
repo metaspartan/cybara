@@ -271,13 +271,11 @@ describe("app release surface wiring", () => {
     expect(workflow).toContain("path: release/browser-extension/*.zip");
   });
 
-  test("dev CI cross-compiles and smoke-tests the Darwin x64 CLI artifact", () => {
+  test("CI cross-compiles and smoke-tests the Darwin x64 CLI artifact without skipping PRs", () => {
     const workflow = read(".github/workflows/ci.yml");
-    const recoveryCondition =
-      "github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')";
 
     expect(workflow).toContain("darwin-x64-cli-build:");
-    expect(workflow.split(recoveryCondition)).toHaveLength(3);
+    expect(workflow).not.toContain("github.ref == 'refs/heads/dev'");
     expect(workflow).toContain("cd ui && bash ../scripts/ci-install.sh && bun run build");
     expect(workflow).toContain(
       "bun run scripts/build-standalone-cli.ts bun-darwin-x64 cybara-darwin-x64"

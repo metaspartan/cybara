@@ -61,7 +61,8 @@ export type ComputerUseAction =
   | "set_value"
   | "wait"
   | "list_apps"
-  | "focus_app";
+  | "focus_app"
+  | "batch";
 
 const SAFE_ACTIONS: ReadonlySet<ComputerUseAction> = new Set([
   "capture",
@@ -84,6 +85,7 @@ export const VALID_ACTIONS: ReadonlySet<ComputerUseAction> = new Set<ComputerUse
   "wait",
   "list_apps",
   "focus_app",
+  "batch",
 ]);
 
 export const COMPUTER_USE_ACTION_TOOL_ALIASES: readonly ComputerUseAction[] = [
@@ -101,6 +103,7 @@ export const COMPUTER_USE_ACTION_TOOL_ALIASES: readonly ComputerUseAction[] = [
   "wait",
   "list_apps",
   "focus_app",
+  "batch",
 ];
 
 export const COMPUTER_USE_COMPAT_TOOL_ALIASES: Readonly<Record<string, ComputerUseAction>> = {
@@ -116,6 +119,7 @@ export interface ComputerUseArgs {
   mode?: "som" | "vision" | "ax";
   app?: string;
   element?: number;
+  elementToken?: string;
   coordinate?: [number, number];
   fromElement?: number;
   toElement?: number;
@@ -127,8 +131,10 @@ export interface ComputerUseArgs {
   keys?: string;
   value?: string;
   seconds?: number;
+  milliseconds?: number;
   raiseWindow?: boolean;
   captureAfter?: boolean;
+  actions?: Record<string, unknown>[];
 }
 
 export function normalizeComputerUseActionArgs(
@@ -161,6 +167,32 @@ export function normalizeComputerUseActionArgs(
 
   if (normalized.element === undefined && typeof args.index === "number") {
     normalized.element = args.index;
+  }
+
+  if (normalized.elementToken === undefined) {
+    const rawToken =
+      typeof args.element_token === "string"
+        ? args.element_token.trim()
+        : typeof args.elementToken === "string"
+          ? args.elementToken.trim()
+          : typeof args.element === "string" && args.element.includes(":")
+            ? args.element.trim()
+            : "";
+    if (rawToken) {
+      normalized.elementToken = rawToken;
+      if (typeof normalized.element === "string") {
+        delete normalized.element;
+      }
+    }
+  }
+
+  if (
+    normalized.seconds === undefined &&
+    action === "wait" &&
+    typeof args.milliseconds === "number" &&
+    Number.isFinite(args.milliseconds)
+  ) {
+    normalized.seconds = args.milliseconds / 1000;
   }
 
   if (normalized.text === undefined && action === "type" && typeof args.value === "string") {
@@ -203,7 +235,15 @@ export function summarizeAction(action: ComputerUseAction, args: ComputerUseArgs
     case "double_click":
     case "right_click":
     case "middle_click":
-      return `${action} ${args.element ? `element #${args.element}` : args.coordinate ? `at ${args.coordinate.join(",")}` : ""}`.trim();
+      return `${action} ${
+        args.elementToken
+          ? `element ${args.elementToken}`
+          : args.element !== undefined
+            ? `element #${args.element}`
+            : args.coordinate
+              ? `at ${args.coordinate.join(",")}`
+              : ""
+      }`.trim();
     case "type":
       return `type "${(args.text || "").slice(0, 40)}"`;
     case "key":

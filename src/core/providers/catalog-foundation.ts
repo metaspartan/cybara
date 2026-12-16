@@ -4,6 +4,32 @@ import { ANTIGRAVITY_CLOUDCODE_BASE_URL } from "../llm/antigravity-cloudcode";
 
 const miniMaxPortalModels = [
   {
+    id: "MiniMax-M4",
+    name: "MiniMax M4",
+    context: 1000000,
+    maxTokens: 131072,
+    reasoning: true,
+    input: ["text", "image", "video"],
+    code: true,
+  },
+  {
+    id: "MiniMax-M4-Highspeed",
+    name: "MiniMax M4 HighSpeed",
+    context: 1000000,
+    maxTokens: 131072,
+    reasoning: true,
+    input: ["text", "image", "video"],
+    code: true,
+  },
+  {
+    id: "MiniMax-M3.1-Flash",
+    name: "MiniMax M3.1 Flash",
+    context: 1000000,
+    maxTokens: 131072,
+    reasoning: true,
+    input: ["text", "image"],
+  },
+  {
     id: "MiniMax-M3.1-Flash-Preview",
     name: "MiniMax M3.1 Flash Preview",
     context: 1000000,
@@ -76,6 +102,33 @@ export const foundationProviderCatalog = {
     api: "openai-responses",
     authType: "api_key",
     models: [
+      {
+        id: "gpt-6.3-astra",
+        name: "GPT-6.3 Astra",
+        context: 1050000,
+        maxTokens: 128000,
+        reasoning: true,
+        input: ["text", "image"],
+        code: true,
+      },
+      {
+        id: "gpt-6.2-astra",
+        name: "GPT-6.2 Astra",
+        context: 1050000,
+        maxTokens: 128000,
+        reasoning: true,
+        input: ["text", "image"],
+        code: true,
+      },
+      {
+        id: "gpt-6.2-sol",
+        name: "GPT-6.2 Sol",
+        context: 1050000,
+        maxTokens: 128000,
+        reasoning: true,
+        input: ["text", "image"],
+        code: true,
+      },
       {
         id: "gpt-6-astra",
         name: "GPT-6 Astra",
@@ -461,6 +514,14 @@ export const foundationProviderCatalog = {
       {
         id: "claude-haiku-5-5",
         name: "Claude Haiku 5.5",
+        context: 1000000,
+        maxTokens: 128000,
+        reasoning: true,
+        input: ["text", "image", "pdf"],
+      },
+      {
+        id: "claude-mythos-5-2",
+        name: "Claude Mythos 5.2",
         context: 1000000,
         maxTokens: 128000,
         reasoning: true,
@@ -962,6 +1023,32 @@ export const foundationProviderCatalog = {
     authType: "api_key",
     models: [
       {
+        id: "MiniMax-M4",
+        name: "MiniMax M4",
+        context: 1000000,
+        maxTokens: 131072,
+        reasoning: true,
+        input: ["text", "image", "video"],
+        code: true,
+      },
+      {
+        id: "MiniMax-M4-Highspeed",
+        name: "MiniMax M4 HighSpeed",
+        context: 1000000,
+        maxTokens: 131072,
+        reasoning: true,
+        input: ["text", "image", "video"],
+        code: true,
+      },
+      {
+        id: "MiniMax-M3.1-Flash",
+        name: "MiniMax M3.1 Flash",
+        context: 1000000,
+        maxTokens: 131072,
+        reasoning: true,
+        input: ["text", "image"],
+      },
+      {
         id: "MiniMax-M3.1-Flash-Preview",
         name: "MiniMax M3.1 Flash Preview",
         context: 1000000,
@@ -1191,6 +1278,22 @@ export const foundationProviderCatalog = {
     authType: "token",
     oauthLoginUrl: "https://chat.qwen.ai/",
     models: [
+      {
+        id: "qwen4-max",
+        name: "Qwen4 Max",
+        context: 1000000,
+        maxTokens: 65536,
+        reasoning: true,
+        input: ["text", "image"],
+      },
+      {
+        id: "qwen4-35b-a3b",
+        name: "Qwen4 35B-A3B",
+        context: 1000000,
+        maxTokens: 65536,
+        reasoning: true,
+        input: ["text", "image"],
+      },
       {
         id: "qwen3.5-plus",
         name: "Qwen 3.5 Plus",
