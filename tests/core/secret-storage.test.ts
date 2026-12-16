@@ -281,7 +281,10 @@ describe("credential storage", () => {
         let wrongPasswordRejected = false;
         let tamperedRejected = false;
         try { storage.unwrapStorageKey(wrapped, "wrong-passphrase"); } catch { wrongPasswordRejected = true; }
-        const tampered = wrapped.slice(0, -1) + (wrapped.endsWith("A") ? "B" : "A");
+        const prefix = "cybara-keybackup:v2:";
+        const payload = Buffer.from(wrapped.slice(prefix.length), "base64url");
+        payload[payload.length - 1] ^= 0xff;
+        const tampered = prefix + payload.toString("base64url");
         try { storage.unwrapStorageKey(tampered, "correct-horse-battery-staple"); } catch { tamperedRejected = true; }
 
         const legacySalt = crypto.randomBytes(16);
