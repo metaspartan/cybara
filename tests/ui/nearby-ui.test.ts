@@ -28,7 +28,8 @@ describe("nearby UI", () => {
     expect(source).toContain("nearbyApi.updatePeer");
     expect(source).toContain("Auto-import");
     expect(source).toContain("status.localAddresses");
-    expect(source).toContain("nearbyApi.refresh");
+    expect(source).toContain("Discover devices");
+    expect(source).not.toContain("/> Refresh");
     expect(source).toContain("queryClient.setQueryData(nearbyStatusQueryKey");
   });
 

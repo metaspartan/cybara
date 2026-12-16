@@ -116,6 +116,7 @@ import {
   gatewayPortSignal,
 } from "./core/runtime/gateway-port";
 import { serveMediaFile } from "./core/runtime/media-files";
+import { readMemoryImage } from "./api/memory/memory-images";
 import { isCompiledRuntime } from "./core/runtime/runtime-mode";
 import { readUiIndexContent } from "./core/runtime/ui-index";
 import { resolveUiPath } from "./core/runtime/ui-path";
@@ -699,6 +700,41 @@ function createGatewayServer(
             "Cache-Control": "no-cache, no-transform",
             Connection: "keep-alive",
             "X-Accel-Buffering": "no",
+            ...commonSecurityHeaders,
+            ...security.headers,
+          },
+        });
+      }
+
+      if (pathname.startsWith("/api/memory/images/") && req.method === "GET") {
+        const mediaHeaders = withOptionalQueryToken(requestHeaders, url);
+        const security = securityCheck(req.method, pathname, mediaHeaders, clientIp);
+        if (!security.passed) {
+          return new Response(JSON.stringify({ error: security.error }), {
+            status: security.statusCode || 403,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        const filename = pathname.slice("/api/memory/images/".length);
+        const asset = readMemoryImage(filename);
+        if (!asset) {
+          return new Response(JSON.stringify({ error: "Image not found" }), {
+            status: 404,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        return new Response(asset.data, {
+          headers: {
+            "Content-Type": asset.contentType,
+            "Cache-Control": "private, max-age=31536000, immutable",
             ...commonSecurityHeaders,
             ...security.headers,
           },

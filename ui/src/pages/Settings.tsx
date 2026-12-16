@@ -370,9 +370,6 @@ function MigrationSettingsSection() {
           )}
 
           <div className="flex flex-wrap gap-3">
-            <Button variant="secondary" onClick={() => void loadSources()} isLoading={loading}>
-              Refresh Sources
-            </Button>
             <Button variant="secondary" onClick={() => void runPreview()} isLoading={running}>
               Preview
             </Button>

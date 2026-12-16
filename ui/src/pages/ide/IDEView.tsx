@@ -1646,16 +1646,6 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
                   Set Folder as Workspace
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  handleRefresh();
-                  setTreeContextMenu(null);
-                }}
-                className="w-full rounded px-2 py-1.5 text-left text-xs text-gray-200 hover:bg-white/10"
-              >
-                Refresh Explorer
-              </button>
               <div className="my-1 h-px bg-white/10" />
               <button
                 type="button"

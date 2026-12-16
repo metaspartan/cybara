@@ -35,17 +35,51 @@ describe("Memory and Journey desktop UI/UX", () => {
     expect(journey).toContain("Show less");
   });
 
-  test("MemoryGraph supports interactive zoom, pan, label toggling, and accessible click-to-select", () => {
+  test("MemoryGraph supports futuristic canvas rendering, spatial hit testing, zoom, pan, and controls", () => {
+    const engine = read("pages/journey/graphEngine.ts");
+    expect(graph).toContain("<canvas");
     expect(graph).toContain("Zoom in graph");
     expect(graph).toContain("Zoom out graph");
     expect(graph).toContain("Reset graph view");
     expect(graph).toContain("Toggle all graph labels");
+    expect(graph).toContain("Isolate selected neighborhood");
+    expect(graph).toContain("Toggle neural pulse animation");
     expect(graph).toContain("onWheel=");
     expect(graph).toContain("onPointerDown=");
-    expect(graph).toContain('role="button"');
+    expect(graph).toContain("onPointerCancel=");
     expect(graph).toContain("aria-pressed={isSelected}");
     expect(graph).toContain("Dream insight");
     expect(graph).toContain("Dream link");
+    expect(engine).toContain("SpatialNodeGrid");
+    expect(engine).toContain("computeLargeGalaxyLayout");
+    expect(engine).toContain("drawNeuralConstellation");
+  });
+
+  test("Memory supports image attachments, lightbox, filtering, and progressive pagination", () => {
+    expect(memory).toContain("Attach Image");
+    expect(memory).toContain("Add Image");
+    expect(memory).toContain("Filter memories with images");
+    expect(memory).toContain("MEMORY_PAGE_SIZE");
+    expect(memory).toContain("useDeferredValue");
+    expect(memory).toContain("resolveMemoryImageUrl");
+    expect(journey).toContain("resolveMemoryImageUrl");
+    expect(journey).toContain("whitespace-nowrap");
+    expect(journey).toContain("This week");
+  });
+
+  test("Manual Refresh buttons are removed from desktop views", () => {
+    expect(journey).not.toContain('aria-label="Refresh journey"');
+    expect(memory).not.toContain('aria-label="Refresh memory"');
+    expect(read("pages/Metrics.tsx")).not.toContain('aria-label="Refresh metrics"');
+    expect(read("pages/Logs.tsx")).not.toContain(">\n            Refresh\n          </Button>");
+    expect(read("pages/Settings.tsx")).not.toContain("Refresh Sources");
+    expect(read("components/LocalFolderPickerModal.tsx")).not.toContain("RefreshCw");
+    expect(read("pages/chat/NearbyShareModal.tsx")).not.toContain('title="Refresh nearby devices"');
+    expect(read("pages/chat/ChatWorkspaceFiles.tsx")).not.toContain('title="Refresh files"');
+    expect(read("pages/ide/IDEProblemsPanel.tsx")).not.toContain('aria-label="Refresh problems"');
+    expect(read("pages/ide/LSPStatus.tsx")).not.toContain(
+      'aria-label="Refresh language server status"'
+    );
   });
 
   test("Dreaming controls are integrated in Settings, Memory, and Journey", () => {

@@ -550,6 +550,7 @@ export interface MemoryEntry {
   id?: string;
   file?: string;
   content: string;
+  images?: Array<{ alt: string; url: string }>;
   index?: number;
   date?: string;
   timestamp?: string;

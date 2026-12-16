@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
   FileText,
@@ -13,7 +12,6 @@ import {
   MessageSquare,
   Gauge,
   Clock,
-  RefreshCw,
   Wrench,
   ChartNoAxesCombined,
   Layers3,
@@ -72,17 +70,14 @@ interface ProviderPlanMetricCard {
 }
 
 export function Metrics() {
-  const queryClient = useQueryClient();
   const {
     data: overviewPreview,
     dataUpdatedAt: overviewUpdatedAt,
-    isFetching: refreshingOverview,
     isLoading: loadingOverview,
   } = useMetricsOverview();
   const [detailMetricsEnabled, setDetailMetricsEnabled] = useState(false);
   const [activeSection, setActiveSection] = useState<MetricsSection>("overview");
   const [sessionPage, setSessionPage] = useState(1);
-  const [refreshingMetrics, setRefreshingMetrics] = useState(false);
   const sessionPageSize = 20;
   const detailQueryOptions = useMemo(
     () => ({ enabled: detailMetricsEnabled }),
@@ -393,19 +388,6 @@ export function Metrics() {
     [providerPlanStatus?.providers]
   );
 
-  const refreshAllMetrics = async (): Promise<void> => {
-    setRefreshingMetrics(true);
-    try {
-      await Promise.all([
-        queryClient.refetchQueries({ queryKey: ["metrics"], type: "active" }),
-        queryClient.refetchQueries({ queryKey: ["provider-plan-status"], type: "active" }),
-      ]);
-    } finally {
-      setRefreshingMetrics(false);
-    }
-  };
-
-  const refreshPending = refreshingMetrics || refreshingOverview;
   const dataUpdatedAt = Math.max(overviewUpdatedAt, snapshotUpdatedAt);
   const updatedLabel = dataUpdatedAt
     ? new Date(dataUpdatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
@@ -435,16 +417,6 @@ export function Metrics() {
       actions={
         <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
           <span className="tabular-nums">Updated {updatedLabel}</span>
-          <button
-            type="button"
-            onClick={() => void refreshAllMetrics()}
-            disabled={refreshPending}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--icon-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:cursor-wait disabled:opacity-60"
-            aria-label="Refresh metrics"
-            title="Refresh metrics"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshPending ? "animate-spin" : ""}`} />
-          </button>
         </div>
       }
     >
