@@ -392,13 +392,29 @@ describe("chromium value decryption", () => {
   });
 
   test("a 32-byte keychain password cannot silently decrypt an AES-128-CBC value", () => {
-    const password = randomBytes(32);
+    const password = Buffer.alloc(32, 0x42);
     const derived = deriveMacosKeychainKey(password);
-    const iv = randomBytes(16);
+    const iv = Buffer.alloc(16, 0x24);
     const cipher = createCipheriv("aes-128-cbc", derived.key, iv);
     const body = Buffer.concat([cipher.update("secret", "utf8"), cipher.final()]);
     const encoded = Buffer.concat([Buffer.from("v10"), iv, body]).toString("base64");
     expect(decryptChromiumValue(encoded, { key: password, cipher: "aes-256-cbc" }).status).toBe(
+      "skipped"
+    );
+  });
+
+  test("rejects accidental valid-padding binary garbage from wrong-key CBC decryption", () => {
+    const wrongKey = Buffer.alloc(32, 0x19);
+    const iv = Buffer.alloc(16, 0x07);
+    const garbageBlock = Buffer.from([
+      0xff, 0xfe, 0x00, 0x81, 0x92, 0x03, 0xa4, 0xb5, 0xc6, 0xd7, 0xe8, 0xf9, 0x04, 0x80, 0xfe,
+      0x01,
+    ]);
+    const cipher = createCipheriv("aes-256-cbc", wrongKey, iv);
+    cipher.setAutoPadding(false);
+    const body = Buffer.concat([cipher.update(garbageBlock), cipher.final()]);
+    const encoded = Buffer.concat([Buffer.from("v10"), iv, body]).toString("base64");
+    expect(decryptChromiumValue(encoded, { key: wrongKey, cipher: "aes-256-cbc" }).status).toBe(
       "skipped"
     );
   });

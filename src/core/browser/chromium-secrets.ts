@@ -123,6 +123,17 @@ function stripPkcs7(buffer: Buffer): Buffer {
 }
 
 const EMPTY_SECRET: ChromiumSecret = { key: Buffer.alloc(0), cipher: "aes-256-cbc" };
+const STRICT_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+
+function hasDisallowedControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code === 0x7f || (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function decryptChromiumValue(
   encoded: string,
@@ -148,8 +159,10 @@ export function decryptChromiumValue(
     const iv = blob.subarray(3, 19);
     const decipher = createDecipheriv(cipher, key, iv);
     const plain = Buffer.concat([decipher.update(blob.subarray(19)), decipher.final()]);
-    const value = stripPkcs7(plain).toString("utf8");
-    if (!value) return { status: "skipped", reason: "the decrypted value was empty" };
+    const value = STRICT_UTF8_DECODER.decode(stripPkcs7(plain));
+    if (!value || hasDisallowedControlChars(value)) {
+      return { status: "skipped", reason: "the stored value could not be decrypted" };
+    }
     return { status: "decrypted", value };
   } catch {
     return { status: "skipped", reason: "the stored value could not be decrypted" };
