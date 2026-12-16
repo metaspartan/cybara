@@ -105,7 +105,7 @@ describe("GitHub Actions security posture", () => {
     const workflow = read(".github/workflows/ci.yml");
 
     expect(workflow).toContain("native-macos:");
-    expect(workflow).toContain("runs-on: macos-26");
+    expect(workflow).toContain("runs-on: xcode-27");
     expect(workflow).toContain("swift build --package-path apps/macos/Cybara");
     expect(workflow).toContain("swift test --package-path apps/macos/Cybara");
   });

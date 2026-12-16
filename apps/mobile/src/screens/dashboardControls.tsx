@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -11,7 +11,11 @@ import {
   TextInput,
   View,
 } from "react-native";
-import SegmentedControl from "@react-native-segmented-control/segmented-control";
+import SegmentedControl, {
+  type SegmentedControlProps,
+} from "@react-native-segmented-control/segmented-control";
+
+const NativeSegmentedControl = SegmentedControl as unknown as ComponentType<SegmentedControlProps>;
 import { Check, ChevronDown } from "lucide-react-native";
 import { haptics } from "../lib/haptics";
 import { colors } from "../theme/liquidGlass";
@@ -204,7 +208,7 @@ export function SettingSelector({
     return (
       <View style={[styles.settingsField, styles.settingsSegmentField]}>
         <Text style={styles.settingsFieldLabel}>{label}</Text>
-        <SegmentedControl
+        <NativeSegmentedControl
           appearance={segmentedAppearance}
           enabled={!disabled}
           values={options.map((option) => option.label)}
