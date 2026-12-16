@@ -307,8 +307,8 @@ export function MemoryGraph({
     <div className="relative overflow-hidden rounded-2xl border border-indigo-500/20 bg-[#05070e] shadow-[0_0_50px_rgba(99,102,241,0.08)]">
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-gradient-to-r from-transparent via-fuchsia-400/50 to-transparent" />
 
-      <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#090d1b]/85 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur-md">
+      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#080b16]/95 px-3 py-2 backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300">
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
             <span className="h-2 w-2 rounded-full bg-indigo-400 shadow-[0_0_8px_#818cf8]" />
             <LibraryBig className="h-3 w-3 text-indigo-400" />
@@ -331,7 +331,7 @@ export function MemoryGraph({
               Visual
             </span>
           ) : null}
-          <span className="h-3 w-px bg-white/10" />
+          <span className="hidden h-3 w-px bg-white/10 sm:inline-block" />
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-fuchsia-300">
             <span className="h-0.5 w-3 rounded-full bg-fuchsia-400 shadow-[0_0_6px_#e879f9]" />
             Dream link
@@ -341,93 +341,89 @@ export function MemoryGraph({
             Topic link
           </span>
         </div>
+
+        <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-0.5">
+          <button
+            type="button"
+            onClick={() => zoomBy(1.22)}
+            aria-label="Zoom in graph"
+            title="Zoom in"
+            className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+          <span className="min-w-[2.9rem] text-center text-[11px] font-medium tabular-nums text-slate-300">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => zoomBy(0.82)}
+            aria-label="Zoom out graph"
+            title="Zoom out"
+            className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={resetView}
+            aria-label="Reset graph view"
+            title="Reset constellation view"
+            className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setFocusNeighborhoodOnly((prev) => !prev)}
+            disabled={!selectedId}
+            aria-label="Isolate selected neighborhood"
+            aria-pressed={focusNeighborhoodOnly}
+            title={
+              selectedId
+                ? "Isolate selected neighborhood"
+                : "Select a node to isolate its neighborhood"
+            }
+            className={`rounded-lg p-1.5 transition-colors disabled:opacity-40 ${
+              focusNeighborhoodOnly
+                ? "bg-fuchsia-500/25 text-fuchsia-200"
+                : "text-slate-300 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setAnimatePulses((prev) => !prev)}
+            aria-label="Toggle neural pulse animation"
+            aria-pressed={animatePulses}
+            title="Toggle neural pulses"
+            className={`rounded-lg p-1.5 transition-colors ${
+              animatePulses
+                ? "bg-indigo-500/25 text-indigo-200"
+                : "text-slate-300 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAllLabels((prev) => !prev)}
+            aria-label="Toggle all graph labels"
+            aria-pressed={showAllLabels}
+            title="Toggle labels"
+            className={`rounded-lg p-1.5 transition-colors ${
+              showAllLabels
+                ? "bg-sky-500/25 text-sky-200"
+                : "text-slate-300 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <Tag className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
-      <div className="absolute right-3 top-3 z-20 flex items-center gap-1 rounded-xl border border-white/10 bg-[#090d1b]/88 p-1 backdrop-blur-md">
-        <span className="hidden px-2 text-[11px] font-medium tabular-nums text-slate-400 sm:inline">
-          {nodes.length.toLocaleString()} nodes · {edges.length.toLocaleString()} links
-        </span>
-        <span className="hidden h-4 w-px bg-white/10 sm:inline-block" />
-        <button
-          type="button"
-          onClick={() => zoomBy(1.22)}
-          aria-label="Zoom in graph"
-          title="Zoom in"
-          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-        >
-          <ZoomIn className="h-3.5 w-3.5" />
-        </button>
-        <span className="min-w-[3.1rem] text-center text-[11px] font-medium tabular-nums text-slate-300">
-          {Math.round(zoom * 100)}%
-        </span>
-        <button
-          type="button"
-          onClick={() => zoomBy(0.82)}
-          aria-label="Zoom out graph"
-          title="Zoom out"
-          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-        >
-          <ZoomOut className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={resetView}
-          aria-label="Reset graph view"
-          title="Reset constellation view"
-          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-        >
-          <Maximize2 className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setFocusNeighborhoodOnly((prev) => !prev)}
-          disabled={!selectedId}
-          aria-label="Isolate selected neighborhood"
-          aria-pressed={focusNeighborhoodOnly}
-          title={
-            selectedId
-              ? "Isolate selected neighborhood"
-              : "Select a node to isolate its neighborhood"
-          }
-          className={`rounded-lg p-1.5 transition-colors disabled:opacity-40 ${
-            focusNeighborhoodOnly
-              ? "bg-fuchsia-500/25 text-fuchsia-200"
-              : "text-slate-300 hover:bg-white/10 hover:text-white"
-          }`}
-        >
-          <Crosshair className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setAnimatePulses((prev) => !prev)}
-          aria-label="Toggle neural pulse animation"
-          aria-pressed={animatePulses}
-          title="Toggle neural pulses"
-          className={`rounded-lg p-1.5 transition-colors ${
-            animatePulses
-              ? "bg-indigo-500/25 text-indigo-200"
-              : "text-slate-300 hover:bg-white/10 hover:text-white"
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowAllLabels((prev) => !prev)}
-          aria-label="Toggle all graph labels"
-          aria-pressed={showAllLabels}
-          title="Toggle labels"
-          className={`rounded-lg p-1.5 transition-colors ${
-            showAllLabels
-              ? "bg-sky-500/25 text-sky-200"
-              : "text-slate-300 hover:bg-white/10 hover:text-white"
-          }`}
-        >
-          <Tag className="h-3.5 w-3.5" />
-        </button>
-      </div>
-
-      <div ref={containerRef} className="relative h-[560px] w-full">
+      <div ref={containerRef} className="relative h-[520px] w-full">
         <canvas
           ref={canvasRef}
           role="img"
