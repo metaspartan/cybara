@@ -8,6 +8,7 @@ import {
   readMemoryImage,
   saveMemoryImage,
 } from "../../src/api/memory/memory-images";
+import { handleMemoryCreate } from "../../src/api/memory/memory-api";
 
 const PNG_1X1_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -88,5 +89,14 @@ describe("memory image storage and validation", () => {
     expect(isAllowedMemoryImageUrl("/api/memory/images/img_valid.jpg")).toBe(true);
     expect(isAllowedMemoryImageUrl("/api/memory/images/../escape.jpg")).toBe(false);
     expect(isAllowedMemoryImageUrl("javascript:alert(1)")).toBe(false);
+  });
+
+  test("rejects non-array images payloads with a validation error instead of throwing TypeError", async () => {
+    await expect(
+      handleMemoryCreate("notes.md", "hello", "http://example.com/a.png")
+    ).rejects.toThrow(/Validation error: images must be an array/i);
+    await expect(handleMemoryCreate("notes.md", "hello", { url: "x" })).rejects.toThrow(
+      /Validation error: images must be an array/i
+    );
   });
 });

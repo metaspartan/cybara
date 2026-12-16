@@ -189,12 +189,20 @@ export async function handleMemoryEdit(
 export async function handleMemoryCreate(
   file: string,
   content: string,
-  images?: Array<{ alt?: string; url?: string }>
+  images?: unknown
 ): Promise<{ success: boolean; file: string; appended: boolean }> {
   const trimmedFile = file.trim();
-  const safeImages = (images ?? [])
+  if (images !== undefined && !Array.isArray(images)) {
+    throw new Error("Validation error: images must be an array");
+  }
+  const safeImages = (Array.isArray(images) ? images : [])
     .filter((img): img is { alt?: string; url: string } => {
-      return typeof img?.url === "string" && isAllowedMemoryImageUrl(img.url);
+      return (
+        Boolean(img) &&
+        typeof img === "object" &&
+        typeof (img as { url?: unknown }).url === "string" &&
+        isAllowedMemoryImageUrl((img as { url: string }).url)
+      );
     })
     .map((img) => {
       const alt = (img.alt ?? "Memory image")
