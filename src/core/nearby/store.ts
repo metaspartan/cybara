@@ -1,7 +1,7 @@
 import { hostname } from "os";
 import { config } from "../config";
 import { openSecret, sealSecret } from "../secret-storage";
-import { createNearbyIdentity } from "./crypto";
+import { createNearbyIdentity, upgradeLegacyNearbyIdentity } from "./crypto";
 import type { NearbyIdentity, NearbyIncomingTransfer, NearbyPeer, NearbySettings } from "./types";
 
 const SETTINGS_KEY = "nearby_settings";
@@ -9,6 +9,8 @@ const IDENTITY_KEY = "nearby_identity";
 const PEERS_KEY = "nearby_peers";
 const TRANSFERS_KEY = "nearby_transfers";
 const IDENTITY_CONTEXT = "nearby-identity-private-key";
+const PQ_KEM_IDENTITY_CONTEXT = "nearby-identity-pq-kem-private-key";
+const PQ_SIGN_IDENTITY_CONTEXT = "nearby-identity-pq-sign-private-key";
 const PEER_CONTEXT_PREFIX = "nearby-peer-shared-key:";
 
 export const DEFAULT_NEARBY_SETTINGS: NearbySettings = {
@@ -60,6 +62,15 @@ export function setNearbySettings(value: unknown): NearbySettings {
   return settings;
 }
 
+function persistNearbyIdentity(identity: NearbyIdentity): void {
+  config.set(IDENTITY_KEY, {
+    ...identity,
+    privateKey: sealSecret(identity.privateKey, IDENTITY_CONTEXT),
+    pqKemPrivateKey: sealSecret(identity.pqKemPrivateKey, PQ_KEM_IDENTITY_CONTEXT),
+    pqSignPrivateKey: sealSecret(identity.pqSignPrivateKey, PQ_SIGN_IDENTITY_CONTEXT),
+  });
+}
+
 export function getNearbyIdentity(): NearbyIdentity {
   const stored = asRecord(config.get<unknown>(IDENTITY_KEY));
   if (
@@ -69,21 +80,38 @@ export function getNearbyIdentity(): NearbyIdentity {
     typeof stored.fingerprint === "string"
   ) {
     try {
-      return {
+      const privateKey = openSecret(stored.privateKey, IDENTITY_CONTEXT);
+      if (
+        typeof stored.pqKemPublicKey === "string" &&
+        typeof stored.pqKemPrivateKey === "string" &&
+        typeof stored.pqSignPublicKey === "string" &&
+        typeof stored.pqSignPrivateKey === "string"
+      ) {
+        return {
+          id: stored.id,
+          publicKey: stored.publicKey,
+          privateKey,
+          fingerprint: stored.fingerprint,
+          pqKemPublicKey: stored.pqKemPublicKey,
+          pqKemPrivateKey: openSecret(stored.pqKemPrivateKey, PQ_KEM_IDENTITY_CONTEXT),
+          pqSignPublicKey: stored.pqSignPublicKey,
+          pqSignPrivateKey: openSecret(stored.pqSignPrivateKey, PQ_SIGN_IDENTITY_CONTEXT),
+        };
+      }
+      const upgraded = upgradeLegacyNearbyIdentity({
         id: stored.id,
         publicKey: stored.publicKey,
-        privateKey: openSecret(stored.privateKey, IDENTITY_CONTEXT),
+        privateKey,
         fingerprint: stored.fingerprint,
-      };
+      });
+      persistNearbyIdentity(upgraded);
+      return upgraded;
     } catch {
       void 0;
     }
   }
   const identity = createNearbyIdentity();
-  config.set(IDENTITY_KEY, {
-    ...identity,
-    privateKey: sealSecret(identity.privateKey, IDENTITY_CONTEXT),
-  });
+  persistNearbyIdentity(identity);
   return identity;
 }
 
@@ -115,6 +143,10 @@ export function getNearbyPeers(): NearbyPeer[] {
         pairedAt: record.pairedAt,
         lastSeenAt: typeof record.lastSeenAt === "string" ? record.lastSeenAt : undefined,
         syncEnabled: record.syncEnabled === true,
+        pqEnabled: record.pqEnabled === true,
+        pqAlgorithm: typeof record.pqAlgorithm === "string" ? record.pqAlgorithm : undefined,
+        pqSignPublicKey:
+          typeof record.pqSignPublicKey === "string" ? record.pqSignPublicKey : undefined,
       });
     } catch {
       continue;

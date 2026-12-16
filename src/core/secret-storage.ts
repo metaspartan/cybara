@@ -1,16 +1,24 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
-import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from "crypto";
+import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes, scryptSync } from "crypto";
 import { secureDir } from "./paths";
 
 const ENVELOPE_PREFIX = "cybara-secret:v1:";
-const WRAPPED_KEY_PREFIX = "cybara-keybackup:v1:";
-const WRAPPED_KEY_ITERATIONS = 310_000;
+const WRAPPED_KEY_PREFIX_V1 = "cybara-keybackup:v1:";
+const WRAPPED_KEY_PREFIX_V2 = "cybara-keybackup:v2:";
+const WRAPPED_KEY_V1_ITERATIONS = 310_000;
+const WRAPPED_KEY_V2_SCRYPT_OPTIONS = {
+  N: 32_768,
+  r: 8,
+  p: 1,
+  maxmem: 64 * 1024 * 1024,
+} as const;
 const KEY_FILE = join(secureDir, "storage.key");
 const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
-const SALT_BYTES = 16;
+const SALT_BYTES_V1 = 16;
+const SALT_BYTES_V2 = 32;
 
 let cachedKey: Buffer | undefined;
 
@@ -62,7 +70,10 @@ export function sealSecret(value: string, context: string): string {
 }
 
 export function isWrappedStorageKey(value: unknown): value is string {
-  return typeof value === "string" && value.startsWith(WRAPPED_KEY_PREFIX);
+  return (
+    typeof value === "string" &&
+    (value.startsWith(WRAPPED_KEY_PREFIX_V2) || value.startsWith(WRAPPED_KEY_PREFIX_V1))
+  );
 }
 
 export function wrapStorageKey(key: Buffer, password: string): string {
@@ -72,29 +83,38 @@ export function wrapStorageKey(key: Buffer, password: string): string {
   if (!password.trim()) {
     throw new Error("A password is required to protect the credential encryption key");
   }
-  const salt = randomBytes(SALT_BYTES);
+  const salt = randomBytes(SALT_BYTES_V2);
   const iv = randomBytes(IV_BYTES);
-  const derived = pbkdf2Sync(password, salt, WRAPPED_KEY_ITERATIONS, KEY_BYTES, "sha256");
+  const derived = scryptSync(password, salt, KEY_BYTES, WRAPPED_KEY_V2_SCRYPT_OPTIONS);
   const cipher = createCipheriv("aes-256-gcm", derived, iv);
+  cipher.setAAD(Buffer.from(WRAPPED_KEY_PREFIX_V2, "utf8"));
   const ciphertext = Buffer.concat([cipher.update(key), cipher.final()]);
   const payload = Buffer.concat([salt, iv, cipher.getAuthTag(), ciphertext]).toString("base64url");
-  return `${WRAPPED_KEY_PREFIX}${payload}`;
+  return `${WRAPPED_KEY_PREFIX_V2}${payload}`;
 }
 
 export function unwrapStorageKey(value: string, password: string): Buffer {
   if (!isWrappedStorageKey(value)) {
     throw new Error("The protected credential key payload is invalid");
   }
-  const payload = Buffer.from(value.slice(WRAPPED_KEY_PREFIX.length), "base64url");
-  if (payload.length <= SALT_BYTES + IV_BYTES + TAG_BYTES) {
+  const isV2 = value.startsWith(WRAPPED_KEY_PREFIX_V2);
+  const prefix = isV2 ? WRAPPED_KEY_PREFIX_V2 : WRAPPED_KEY_PREFIX_V1;
+  const saltBytes = isV2 ? SALT_BYTES_V2 : SALT_BYTES_V1;
+  const payload = Buffer.from(value.slice(prefix.length), "base64url");
+  if (payload.length <= saltBytes + IV_BYTES + TAG_BYTES) {
     throw new Error("The protected credential key payload is invalid");
   }
-  const salt = payload.subarray(0, SALT_BYTES);
-  const iv = payload.subarray(SALT_BYTES, SALT_BYTES + IV_BYTES);
-  const tag = payload.subarray(SALT_BYTES + IV_BYTES, SALT_BYTES + IV_BYTES + TAG_BYTES);
-  const ciphertext = payload.subarray(SALT_BYTES + IV_BYTES + TAG_BYTES);
-  const derived = pbkdf2Sync(password, salt, WRAPPED_KEY_ITERATIONS, KEY_BYTES, "sha256");
+  const salt = payload.subarray(0, saltBytes);
+  const iv = payload.subarray(saltBytes, saltBytes + IV_BYTES);
+  const tag = payload.subarray(saltBytes + IV_BYTES, saltBytes + IV_BYTES + TAG_BYTES);
+  const ciphertext = payload.subarray(saltBytes + IV_BYTES + TAG_BYTES);
+  const derived = isV2
+    ? scryptSync(password, salt, KEY_BYTES, WRAPPED_KEY_V2_SCRYPT_OPTIONS)
+    : pbkdf2Sync(password, salt, WRAPPED_KEY_V1_ITERATIONS, KEY_BYTES, "sha256");
   const decipher = createDecipheriv("aes-256-gcm", derived, iv);
+  if (isV2) {
+    decipher.setAAD(Buffer.from(WRAPPED_KEY_PREFIX_V2, "utf8"));
+  }
   decipher.setAuthTag(tag);
   let key: Buffer;
   try {

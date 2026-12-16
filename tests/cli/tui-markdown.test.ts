@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { parseTerminalListItem, splitTerminalInline } from "../../src/cli/tui/markdown";
+import {
+  getTerminalMarkdownCacheStats,
+  isTerminalHorizontalRule,
+  isTerminalTableRow,
+  isTerminalTableSeparator,
+  parseTerminalListItem,
+  splitTerminalInline,
+} from "../../src/cli/tui/markdown";
 
 describe("CLI TUI markdown", () => {
   test("formats common inline Markdown without dropping surrounding text", () => {
@@ -56,5 +63,27 @@ describe("CLI TUI markdown", () => {
       { text: "italic", italic: true },
       { text: " text" },
     ]);
+  });
+
+  test("parses bold-italic, horizontal rules, tables, and caches repeated inline parses", () => {
+    expect(splitTerminalInline("Status: ***critical*** now")).toEqual([
+      { text: "Status: " },
+      { text: "critical", bold: true, italic: true },
+      { text: " now" },
+    ]);
+    expect(isTerminalHorizontalRule("---")).toBe(true);
+    expect(isTerminalHorizontalRule(" * * * ")).toBe(true);
+    expect(isTerminalHorizontalRule("--")).toBe(false);
+    expect(isTerminalTableRow("| Key | Value |")).toBe(true);
+    expect(isTerminalTableSeparator("| --- | ---: |")).toBe(true);
+    expect(isTerminalTableSeparator("| Key | Value |")).toBe(false);
+
+    const uniqueLine = "Cached **inline** line `unique-cache-probe-123`";
+    const before = getTerminalMarkdownCacheStats();
+    splitTerminalInline(uniqueLine);
+    splitTerminalInline(uniqueLine);
+    const after = getTerminalMarkdownCacheStats();
+    expect(after.hits).toBeGreaterThan(before.hits);
+    expect(after.entries).toBeGreaterThan(0);
   });
 });

@@ -102,15 +102,7 @@ function relativeTime(value?: number): string {
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }
 
-export function ActivitySummary({
-  colorScheme,
-  expanded = false,
-  live = false,
-  message,
-  maxDetails,
-  maxColumns,
-  palette,
-}: {
+interface ActivitySummaryProps {
   colorScheme: TuiColorScheme;
   expanded?: boolean;
   live?: boolean;
@@ -118,7 +110,18 @@ export function ActivitySummary({
   maxDetails?: number;
   maxColumns: number;
   palette: TuiSurfacePalette;
-}): React.ReactElement | null {
+}
+
+export const ActivitySummary: React.NamedExoticComponent<ActivitySummaryProps> = React.memo(
+  function ActivitySummary({
+    colorScheme,
+    expanded = false,
+    live = false,
+    message,
+    maxDetails,
+    maxColumns,
+    palette,
+  }: ActivitySummaryProps): React.ReactElement | null {
   const steeringActivities = (message.process_activities || []).filter(
     (activity) => activity.toolName === "__steering",
   );
@@ -207,18 +210,9 @@ export function ActivitySummary({
       ))}
     </Box>
   );
-}
+});
 
-export function MessageView({
-  expandedActivities,
-  expandedMessage,
-  message,
-  maxLines,
-  maxActivityDetails,
-  maxColumns,
-  colorScheme,
-  palette,
-}: {
+interface MessageViewProps {
   expandedActivities: boolean;
   expandedMessage: boolean;
   message: ChatMessage;
@@ -227,7 +221,19 @@ export function MessageView({
   maxColumns: number;
   colorScheme: TuiColorScheme;
   palette: TuiSurfacePalette;
-}): React.ReactElement {
+}
+
+export const MessageView: React.NamedExoticComponent<MessageViewProps> = React.memo(
+  function MessageView({
+    expandedActivities,
+    expandedMessage,
+    message,
+    maxLines,
+    maxActivityDetails,
+    maxColumns,
+    colorScheme,
+    palette,
+  }: MessageViewProps): React.ReactElement {
   const meta = ROLE_META[message.role];
   const roleColor =
     message.role === "user"
@@ -280,7 +286,7 @@ export function MessageView({
       </Box>
     </Box>
   );
-}
+});
 
 export function LiveRunView({
   activities,

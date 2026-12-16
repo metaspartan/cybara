@@ -38,4 +38,14 @@ describe("CLI TUI command palette", () => {
     expect(nextTUIChatCommandIndex(2, 1, 3)).toBe(0);
     expect(nextTUIChatCommandIndex(4, 1, 0)).toBe(0);
   });
+
+  test("supports fuzzy and keyword fallback matching when no prefix matches", () => {
+    expect(matchingTUIChatCommands("/pqc").map((command) => command.name)).toEqual(["/pqc"]);
+    expect(matchingTUIChatCommands("/perf").map((command) => command.name)).toEqual(["/perf"]);
+    expect(matchingTUIChatCommands("/quantum").map((command) => command.name)).toContain("/pqc");
+    expect(matchingTUIChatCommands("/metrics").map((command) => command.name)).toContain("/perf");
+    expect(matchingTUIChatCommands("/tinfo").map((command) => command.name)).toContain(
+      "/terminal-info"
+    );
+  });
 });

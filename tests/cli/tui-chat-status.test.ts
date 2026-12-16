@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  createStreamDeltaBatcher,
   reconcileQueuedTurnHandoff,
   type QueuedTurnHandoff,
 } from "../../src/cli/tui/components/interactive-chat-status";
@@ -68,5 +69,27 @@ describe("TUI queued turn status reconciliation", () => {
         "session-1"
       )
     ).toBe(started);
+  });
+
+  test("batches rapid token deltas and supports immediate flush and clear", async () => {
+    const chunks: string[] = [];
+    const batcher = createStreamDeltaBatcher((chunk) => chunks.push(chunk), 25);
+    batcher.push("Hello");
+    batcher.push(", ");
+    batcher.push("quantum ");
+    batcher.push("world!");
+    expect(chunks).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 45));
+    expect(chunks).toEqual(["Hello, quantum world!"]);
+
+    batcher.push("Immediate");
+    batcher.flush();
+    expect(chunks).toEqual(["Hello, quantum world!", "Immediate"]);
+
+    batcher.push("Dropped");
+    batcher.clear();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(chunks).toEqual(["Hello, quantum world!", "Immediate"]);
+    batcher.dispose();
   });
 });

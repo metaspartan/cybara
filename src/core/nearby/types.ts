@@ -16,6 +16,10 @@ export interface NearbyIdentity {
   publicKey: string;
   privateKey: string;
   fingerprint: string;
+  pqKemPublicKey: string;
+  pqKemPrivateKey: string;
+  pqSignPublicKey: string;
+  pqSignPrivateKey: string;
 }
 
 export interface NearbyDiscoveredPeer {
@@ -36,6 +40,9 @@ export interface NearbyPeer {
   pairedAt: string;
   lastSeenAt?: string;
   syncEnabled: boolean;
+  pqEnabled?: boolean;
+  pqAlgorithm?: string;
+  pqSignPublicKey?: string;
 }
 
 export interface NearbyPairingView {
@@ -95,11 +102,18 @@ export interface NearbyEncryptedEnvelope {
   nonce: string;
   ciphertext: string;
   tag: string;
+  pqAlgorithm?: string;
+  pqSignature?: string;
 }
 
 export interface NearbyStatus {
   settings: NearbySettings;
   identity: { id: string; fingerprint: string };
+  postQuantum?: {
+    enabled: boolean;
+    suite: string;
+    pqPairedPeerCount: number;
+  };
   running: boolean;
   advertising: boolean;
   discoverableUntil: string | null;

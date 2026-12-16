@@ -59,6 +59,8 @@ export const TUI_CHAT_COMMANDS: TUIChatCommandOption[] = [
   { name: "/theme", detail: "Show or set the terminal color theme" },
   { name: "/doctor", detail: "Run computer-use and runtime diagnostics" },
   { name: "/health", detail: "Show gateway health and subsystem status" },
+  { name: "/pqc", detail: "Show post-quantum cryptography status" },
+  { name: "/perf", detail: "Show TUI and gateway performance metrics" },
   { name: "/cost", detail: "Show token usage for this session" },
   { name: "/keybinds", detail: "List key bindings and every command" },
   { name: "/details", detail: "Expand or collapse completed work details" },
@@ -71,16 +73,45 @@ export const TUI_CHAT_COMMANDS: TUIChatCommandOption[] = [
   { name: "/exit", detail: "Return to the session list" },
 ];
 
+function isOrderedSubsequence(query: string, candidate: string): boolean {
+  let cursor = 0;
+  for (let index = 0; index < candidate.length && cursor < query.length; index += 1) {
+    if (candidate[index] === query[cursor]) cursor += 1;
+  }
+  return cursor === query.length;
+}
+
 export function matchingTUIChatCommands(
   input: string,
   limit = TUI_CHAT_COMMANDS.length
 ): TUIChatCommandOption[] {
   const trimmed = input.trim();
   if (!trimmed.startsWith("/") || /\s/.test(trimmed)) return [];
-  return TUI_CHAT_COMMANDS.filter((command) => command.name.startsWith(trimmed)).slice(
-    0,
-    Math.max(0, limit)
+  const cap = Math.max(0, limit);
+  if (cap === 0) return [];
+  const lowered = trimmed.toLowerCase();
+  const prefixMatches = TUI_CHAT_COMMANDS.filter((command) =>
+    command.name.toLowerCase().startsWith(lowered)
   );
+  if (prefixMatches.length > 0) return prefixMatches.slice(0, cap);
+
+  const query = lowered.slice(1);
+  if (!query) return TUI_CHAT_COMMANDS.slice(0, cap);
+
+  const ranked: Array<{ command: TUIChatCommandOption; score: number; index: number }> = [];
+  for (let index = 0; index < TUI_CHAT_COMMANDS.length; index += 1) {
+    const command = TUI_CHAT_COMMANDS[index];
+    if (!command) continue;
+    const nameBody = command.name.slice(1).toLowerCase();
+    const detailLower = command.detail.toLowerCase();
+    let score = 0;
+    if (nameBody.includes(query)) score = 3;
+    else if (detailLower.includes(query)) score = 2;
+    else if (isOrderedSubsequence(query, nameBody)) score = 1;
+    if (score > 0) ranked.push({ command, score, index });
+  }
+  ranked.sort((left, right) => right.score - left.score || left.index - right.index);
+  return ranked.slice(0, cap).map((entry) => entry.command);
 }
 
 export function nextTUIChatCommandIndex(current: number, direction: -1 | 1, count: number): number {
