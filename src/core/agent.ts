@@ -179,6 +179,7 @@ interface AgentExecutionOptions {
   workspaceDir?: string;
   channel?: string;
   userId?: string;
+  providerIdOverride?: string;
   modelOverride?: string;
   requireToolUse?: boolean;
   requiredToolName?: string;
@@ -1257,8 +1258,13 @@ class AgentManager extends AgentProviderRuntime {
       throw new Error("Agent not found");
     }
 
-    const target =
-      options?.useModelRouter === true
+    const explicitProvider =
+      typeof options?.providerIdOverride === "string" && options.providerIdOverride.trim()
+        ? providerManager.getWithCredentials(options.providerIdOverride.trim())
+        : null;
+    const target = explicitProvider
+      ? { provider: explicitProvider, routeId: undefined, poolId: undefined }
+      : options?.useModelRouter === true
         ? await this.resolveProviderExecutionTargetWithLiveUsage(agent)
         : this.resolveProviderExecutionTarget(agent, {
             useRouter: false,

@@ -39,4 +39,19 @@ describe("CLI TUI markdown rendering", () => {
     expect(output.split("\n")).toContain("viewport");
     expect(output).not.toContain("...");
   });
+
+  test("renders horizontal rules and framed fenced code blocks", () => {
+    const output = renderToString(
+      <TerminalMessageBody
+        content={["Above", "---", "```ts", "const ok = true;", "```"].join("\n")}
+        maxColumns={40}
+      />,
+      { columns: 40 }
+    );
+    expect(output).toContain("Above");
+    expect(output).toContain("────────────");
+    expect(output).toContain("┌─ ts");
+    expect(output).toContain("│ const ok = true;");
+    expect(output).toContain("└─");
+  });
 });

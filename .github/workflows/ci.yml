@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BUN_VERSION: "1.4.4"
+  BUN_VERSION: "1.4.5"
   PUPPETEER_SKIP_DOWNLOAD: "true"
   SKIP_SPAWN_TESTS: "1"
 
@@ -80,7 +80,7 @@ jobs:
 
   native-macos:
     name: Native macOS
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - name: Checkout

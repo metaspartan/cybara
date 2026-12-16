@@ -62,4 +62,36 @@ describe("security command", () => {
       error.mockRestore();
     }
   });
+
+  test("reports post-quantum cryptography status in text and JSON", async () => {
+    const logs: string[] = [];
+    const log = spyOn(console, "log").mockImplementation((value?: unknown) => {
+      logs.push(String(value ?? ""));
+    });
+    const runtime: SecurityCommandRuntime = {
+      async runAgent() {
+        throw new Error("should not run");
+      },
+    };
+    try {
+      expect(await runSecurityCommand(["pqc"], runtime, "/workspace")).toBe(0);
+      expect(logs[0]).toContain("Post-Quantum Cryptography: ACTIVE");
+      expect(logs[0]).toContain("ML-KEM-768");
+      expect(logs[0]).toContain("ML-DSA-65");
+
+      logs.length = 0;
+      expect(await runSecurityCommand(["pqc", "--json"], runtime, "/workspace")).toBe(0);
+      const parsed = JSON.parse(logs[0] ?? "{}") as {
+        enabled?: boolean;
+        suite?: string;
+        kem?: { algorithm?: string };
+        signature?: { algorithm?: string };
+      };
+      expect(parsed.enabled).toBe(true);
+      expect(parsed.kem?.algorithm).toBe("ML-KEM-768");
+      expect(parsed.signature?.algorithm).toBe("ML-DSA-65");
+    } finally {
+      log.mockRestore();
+    }
+  });
 });

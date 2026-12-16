@@ -34,11 +34,9 @@ restrictPermissions();
 
 const db = new Database(dbPath);
 restrictPermissions();
-db.exec("PRAGMA foreign_keys = ON");
-db.exec("PRAGMA journal_mode = WAL");
-db.exec("PRAGMA synchronous = NORMAL");
-db.exec("PRAGMA busy_timeout = 5000");
-db.exec("PRAGMA secure_delete = ON");
+db.exec(
+  "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000; PRAGMA mmap_size = 134217728;"
+);
 
 try {
   db.exec(`

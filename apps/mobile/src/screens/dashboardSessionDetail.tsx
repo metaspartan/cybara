@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react-native";
 import {
+  type ComponentRef,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
@@ -260,7 +261,7 @@ export function SessionDetailPanel({
   const [subagentsVisible, setSubagentsVisible] = useState(false);
   const [toolApprovalUpdating, setToolApprovalUpdating] = useState(false);
   const [pendingToolApprovalMode, setPendingToolApprovalMode] = useState<string | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [chatScroll] = useState(
     () =>
       new MobileChatScrollController(() => scrollRef.current?.scrollToEnd({ animated: false }), {

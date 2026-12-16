@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { getPostQuantumStatus } from "../../core/pqc";
 import { rawAgent } from "./chat";
 
 export interface SecurityCommandRuntime {
@@ -13,9 +14,13 @@ const defaultRuntime: SecurityCommandRuntime = {
 
 export function securityCommandHelp(): string {
   return [
-    "Usage: cybara security [scan] [path] [options]",
+    "Usage: cybara security [scan|pqc] [path] [options]",
     "",
-    "Runs an authorized security assessment with the selected Cybara agent.",
+    "Runs an authorized security assessment or displays Post-Quantum Cryptography posture.",
+    "",
+    "Subcommands:",
+    "  scan                   Run an authorized security assessment (default)",
+    "  pqc                    Display active Post-Quantum Cryptography (FIPS 203/204) posture",
     "",
     "Options:",
     "  --agent, -a <id>       Select an agent by name or ID",
@@ -25,7 +30,19 @@ export function securityCommandHelp(): string {
     "  --diff <ref>           Focus on changes from a Git base ref",
     "  --path <path>          Focus the assessment on a repository path",
     "  --workspace, -w <path> Set the active workspace",
-    "  --json                 Print the chat response as JSON",
+    "  --json                 Print output as JSON",
+  ].join("\n");
+}
+
+export function formatPostQuantumStatusReport(): string {
+  const status = getPostQuantumStatus();
+  return [
+    `Post-Quantum Cryptography: ${status.enabled ? "ACTIVE" : "DISABLED"}`,
+    `Suite:      ${status.suite}`,
+    `KEM:        ${status.kem.hybridClassical} + ${status.kem.algorithm} (${status.kem.standard}, ${status.kem.securityLevel})`,
+    `Signatures: ${status.signature.algorithm} (${status.signature.standard}, ${status.signature.securityLevel})`,
+    `Symmetric:  ${status.symmetric.cipher} + ${status.symmetric.kdf} (${status.symmetric.securityLevel})`,
+    `Key Backup: ${status.symmetric.keyBackupKdf}`,
   ].join("\n");
 }
 
@@ -94,6 +111,14 @@ export async function runSecurityCommand(
 ): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) {
     console.log(securityCommandHelp());
+    return 0;
+  }
+  if (args[0] === "pqc" || args.includes("--pqc")) {
+    if (args.includes("--json")) {
+      console.log(JSON.stringify(getPostQuantumStatus(), null, 2));
+    } else {
+      console.log(formatPostQuantumStatusReport());
+    }
     return 0;
   }
   try {

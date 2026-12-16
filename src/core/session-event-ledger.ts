@@ -185,6 +185,16 @@ export function flushBufferedAssistantDeltas(
   return flushed;
 }
 
+let lastSessionActivityAtMs = 0;
+
+export function getActiveSessionRunCount(): number {
+  return activeRunIds.size;
+}
+
+export function getLastSessionActivityAtMs(): number {
+  return lastSessionActivityAtMs;
+}
+
 export function ensureSessionRunId(sessionId: string): string {
   return beginSessionRun(sessionId);
 }
@@ -192,6 +202,7 @@ export function ensureSessionRunId(sessionId: string): string {
 export function beginSessionRun(sessionId: string, requestedRunId?: string): string {
   const key = sessionId.trim();
   if (!key) throw new Error("Session identifier is required");
+  lastSessionActivityAtMs = Date.now();
   const existing = activeRunIds.get(key);
   if (existing) return existing;
   const runId = requestedRunId?.trim() || crypto.randomUUID();
@@ -218,6 +229,7 @@ export function completeSessionRun(sessionId: string): string | undefined {
   }
   activeRunIds.delete(key);
   activeRunStartedAtMs.delete(key);
+  lastSessionActivityAtMs = Date.now();
   return runId;
 }
 

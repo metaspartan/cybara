@@ -49,7 +49,6 @@ const OSV_RETRY_DELAY_MS = 3_000;
 const BUN_AUDIT_TIMEOUT_MS = 100_000;
 const BRACES_DEPTH_ADVISORY = "GHSA-vfj7-8cjw-p6xm";
 const SPRINTF_PRECISION_ADVISORY = "GHSA-hp3w-g68c-fv3c";
-const DEEPMERGE_PROTOTYPE_ADVISORY = "GHSA-gcqx-w48m-w2h4";
 
 const WORKSPACES: readonly Workspace[] = [
   {
@@ -69,12 +68,7 @@ const WORKSPACES: readonly Workspace[] = [
     label: "mobile",
     lockfile: "apps/mobile/bun.lock",
     cwd: join(REPO_ROOT, "apps", "mobile"),
-    ignored: new Set([
-      "GHSA-w3rx-r6r6-pgpr",
-      "GHSA-5p2g-fcmc-qvqq",
-      BRACES_DEPTH_ADVISORY,
-      DEEPMERGE_PROTOTYPE_ADVISORY,
-    ]),
+    ignored: new Set(),
   },
   { label: "site", lockfile: "site/bun.lock", cwd: join(REPO_ROOT, "site"), ignored: new Set() },
 ];
@@ -283,7 +277,7 @@ export async function auditWorkspace(
   runAudit: (workspace: Workspace) => BunAuditResult = runBunAuditAttempt
 ): Promise<AuditOutcome> {
   const workspaceIgnored = new Set(ws.ignored);
-  if (ws.label === "root" || ws.label === "mobile") {
+  if (workspaceIgnored.has(BRACES_DEPTH_ADVISORY)) {
     if (!hasVerifiedBracesDepthGuardPatch(ws.cwd)) {
       return {
         status: "failed",

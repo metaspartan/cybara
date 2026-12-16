@@ -14,7 +14,7 @@ describe("mobile haptic wiring", () => {
     const packageJson = JSON.parse(source("apps/mobile/package.json")) as {
       dependencies: Record<string, string>;
     };
-    expect(packageJson.dependencies["expo-haptics"]).toBe("56.0.3");
+    expect(packageJson.dependencies["expo-haptics"]).toBe("58.0.8");
     expect(source("apps/mobile/App.tsx")).toContain("<HapticsProvider>");
   });
 

@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  BUN_VERSION: "1.4.4"
+  BUN_VERSION: "1.4.5"
   PUPPETEER_SKIP_DOWNLOAD: "true"
   SKIP_SPAWN_TESTS: "1"
   # On a tagged release the ref name IS the version (e.g. v1.0.476). version:sync
@@ -443,11 +443,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            # macOS 26 (Xcode 26) SDK is required: the app references the
-            # Liquid Glass `glassEffect` API and relies on macOS 26 SDK Sendable
-            # annotations. `if #available` only gates runtime, not the compile
-            # SDK, so an older SDK (macos-15 → Xcode 16) can't build it at all.
-            runner: macos-26
+            runner: xcode-27
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 105
     env:
@@ -581,7 +577,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install dependencies
         run: bash scripts/ci-install.sh --ignore-scripts
       - name: Run postinstall
@@ -624,6 +620,7 @@ jobs:
     continue-on-error: true
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       CYBARA_RELEASE_VERSION: ${{ github.ref_name }}
       EXPO_NO_TELEMETRY: "1"
@@ -642,7 +639,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Setup Java
         uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
         with:
@@ -758,9 +755,8 @@ jobs:
     needs: quality
     continue-on-error: true
     if: startsWith(github.ref, 'refs/tags/')
-    # macOS 26 (Xcode 26) provides the iOS 26 SDK that expo-glass-effect's native
-    # Liquid Glass views compile against.
-    runs-on: macos-26
+    runs-on: xcode-27
+    timeout-minutes: 75
     env:
       CYBARA_RELEASE_VERSION: ${{ github.ref_name }}
       EXPO_NO_TELEMETRY: "1"
@@ -768,6 +764,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select and verify Xcode 27 / iOS 27+ SDK
+        run: |
+          set -euo pipefail
+          LATEST_XCODE="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "Active iOS SDK: $IOS_SDK"
+          IOS_SDK_MAJOR="${IOS_SDK%%.*}"
+          if [ -z "$IOS_SDK_MAJOR" ] || [ "$IOS_SDK_MAJOR" -lt 27 ]; then
+            echo "iOS SDK 27 or later is required by App Store Connect (ITMS-90725); found $IOS_SDK" >&2
+            exit 1
+          fi
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -775,7 +786,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install dependencies
         run: bash scripts/ci-install.sh --ignore-scripts && bun run scripts/postinstall.ts
       - name: Install mobile dependencies
@@ -836,6 +847,7 @@ jobs:
             security unlock-keychain -p "$KPW" "$KEYCHAIN"
             echo "$APPLE_CERTIFICATE_BASE64" | base64 -d > cert.p12
             security import cert.p12 -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+            rm -f cert.p12
             security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
             security set-key-partition-list -S apple-tool:,apple: -k "$KPW" "$KEYCHAIN" >/dev/null
             mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
@@ -845,11 +857,13 @@ jobs:
             PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' profile.plist)"
             PROFILE_APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' profile.plist)"
             if [[ "$PROFILE_APP_ID" != "$APPLE_TEAM_ID.com.ck.cybara" ]]; then
+              rm -f cybara.mobileprovision profile.plist
               echo "Provisioning profile app id '$PROFILE_APP_ID' does not match $APPLE_TEAM_ID.com.ck.cybara" >&2
               exit 1
             fi
             cp cybara.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
             PROFILE_HAS_PUSH="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' profile.plist 2>/dev/null || true)"
+            rm -f cybara.mobileprovision profile.plist
             if [ -z "$PROFILE_HAS_PUSH" ]; then
               echo "The iOS provisioning profile must include the aps-environment entitlement" >&2
               exit 1
@@ -860,6 +874,8 @@ jobs:
               echo '<key>method</key><string>app-store-connect</string>'
               echo "<key>teamID</key><string>${APPLE_TEAM_ID}</string>"
               echo '<key>signingStyle</key><string>manual</string>'
+              echo '<key>uploadSymbols</key><true/>'
+              echo '<key>manageAppVersionAndBuildNumber</key><false/>'
               echo '<key>provisioningProfiles</key><dict>'
               echo "<key>com.ck.cybara</key><string>${PROFILE_NAME}</string>"
               echo '</dict>'
@@ -885,6 +901,11 @@ jobs:
           OUT="$GITHUB_WORKSPACE/cybara-v${VERSION}-ios.ipa"
           cp "$IPA" "$OUT"
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
+      - name: Clean up iOS signing keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/cybara.keychain-db" 2>/dev/null || true
+          rm -f apps/mobile/ios/cert.p12 apps/mobile/ios/cybara.mobileprovision apps/mobile/ios/profile.plist
       # Upload to TestFlight when an App Store Connect API key is configured.
       - name: Upload to TestFlight
         if: steps.ipa.outputs.signed == 'true' && env.ASC_KEY != ''

@@ -55,8 +55,8 @@ function AppShell() {
   useEffect(() => {
     let active = true;
     const attempts = new DeepLinkAttemptTracker();
-    const openConnection = async (url: string | null): Promise<void> => {
-      if (!isMobileConnectDeepLink(url) || !attempts.begin(url)) return;
+    const openConnection = async (url: string | null | undefined): Promise<void> => {
+      if (!url || !isMobileConnectDeepLink(url) || !attempts.begin(url)) return;
       try {
         const nextProfile = await resolveGatewayProfile(url);
         await verifyGatewayProfile(nextProfile);
