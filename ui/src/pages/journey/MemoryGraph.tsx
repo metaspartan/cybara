@@ -1,9 +1,9 @@
-import { Brain, LibraryBig, Maximize2, Tag, ZoomIn, ZoomOut } from "lucide-react";
+import { Brain, LibraryBig, Maximize2, Moon, Tag, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export interface GraphNode {
   id: string;
-  kind: "skill" | "memory";
+  kind: "skill" | "memory" | "dream";
   title: string;
   category: string;
 }
@@ -12,7 +12,8 @@ export interface GraphEdge {
   source: string;
   target: string;
   weight: number;
-  kind: "category" | "topic";
+  kind: "category" | "topic" | "dream";
+  reason?: string;
 }
 
 interface Positioned extends GraphNode {
@@ -98,7 +99,7 @@ function layout(nodes: GraphNode[], edges: GraphEdge[]): Positioned[] {
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      const target = edge.kind === "topic" ? 88 : 118;
+      const target = edge.kind === "dream" ? 80 : edge.kind === "topic" ? 88 : 118;
       const spring = (dist - target) * 0.017;
       const fx = (dx / dist) * spring;
       const fy = (dy / dist) * spring;
@@ -271,10 +272,18 @@ export function MemoryGraph({
             if (!a || !b) return null;
             const active =
               !connectedIds || (connectedIds.has(edge.source) && connectedIds.has(edge.target));
+            const isDream = edge.kind === "dream";
             const isTopic = edge.kind === "topic";
-            const strokeWidth = isTopic
-              ? Math.min(2.6, 1.2 + Math.max(0, edge.weight - 1) * 0.35)
-              : 1;
+            const strokeColor = isDream
+              ? "rgb(192,132,252)"
+              : isTopic
+                ? "rgb(129,140,248)"
+                : "rgb(148,163,184)";
+            const strokeWidth = isDream
+              ? Math.min(3, 1.6 + Math.max(0, edge.weight - 1) * 0.35)
+              : isTopic
+                ? Math.min(2.6, 1.2 + Math.max(0, edge.weight - 1) * 0.35)
+                : 1;
             return (
               <line
                 key={`${edge.source}->${edge.target}:${edge.kind}`}
@@ -282,9 +291,9 @@ export function MemoryGraph({
                 y1={a.y}
                 x2={b.x}
                 y2={b.y}
-                stroke={isTopic ? "rgb(129,140,248)" : "rgb(148,163,184)"}
-                strokeDasharray={isTopic ? undefined : "3 3"}
-                strokeOpacity={active ? (isTopic ? 0.62 : 0.34) : 0.07}
+                stroke={strokeColor}
+                strokeDasharray={isTopic || isDream ? undefined : "3 3"}
+                strokeOpacity={active ? (isDream ? 0.78 : isTopic ? 0.62 : 0.34) : 0.07}
                 strokeWidth={active && activeFocusId ? strokeWidth + 0.4 : strokeWidth}
               />
             );
@@ -295,7 +304,12 @@ export function MemoryGraph({
             const active = !connectedIds || connectedIds.has(node.id);
             const radius = 5.5 + Math.min(7, node.degree * 0.9);
             const isSkill = node.kind === "skill";
-            const fill = isSkill ? "rgb(129,140,248)" : "rgb(45,212,191)";
+            const isDream = node.kind === "dream";
+            const fill = isDream
+              ? "rgb(192,132,252)"
+              : isSkill
+                ? "rgb(129,140,248)"
+                : "rgb(45,212,191)";
             const showLabel =
               showAllLabels ||
               isSelected ||
@@ -384,7 +398,13 @@ export function MemoryGraph({
         <span className="flex items-center gap-2 text-[var(--text-secondary)]">
           <Brain className="h-3.5 w-3.5 text-teal-400" /> Memory
         </span>
+        <span className="flex items-center gap-2 text-[var(--text-secondary)]">
+          <Moon className="h-3.5 w-3.5 text-purple-400" /> Dream insight
+        </span>
         <span className="mt-0.5 flex items-center gap-2 border-t border-white/10 pt-1.5 text-[10px] text-[var(--text-muted)]">
+          <span className="inline-block h-0.5 w-3.5 rounded bg-purple-400" /> Dream link
+        </span>
+        <span className="flex items-center gap-2 text-[10px] text-[var(--text-muted)]">
           <span className="inline-block h-0.5 w-3.5 rounded bg-indigo-400" /> Topic link
         </span>
         <span className="flex items-center gap-2 text-[10px] text-[var(--text-muted)]">
@@ -443,7 +463,9 @@ export function MemoryGraph({
       {focusedNode ? (
         <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[var(--surface-backdrop)]/90 px-3 py-2 text-xs backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-2">
-            {focusedNode.kind === "skill" ? (
+            {focusedNode.kind === "dream" ? (
+              <Moon className="h-3.5 w-3.5 shrink-0 text-purple-400" />
+            ) : focusedNode.kind === "skill" ? (
               <LibraryBig className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
             ) : (
               <Brain className="h-3.5 w-3.5 shrink-0 text-teal-400" />

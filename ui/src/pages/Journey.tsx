@@ -8,6 +8,7 @@ import {
   Copy,
   LibraryBig,
   Link2,
+  Moon,
   Network,
   RefreshCw,
   Rows3,
@@ -23,7 +24,7 @@ import { type GraphEdge, MemoryGraph } from "./journey/MemoryGraph";
 
 interface JourneyEvent {
   id: string;
-  kind: "skill" | "memory";
+  kind: "skill" | "memory" | "dream";
   title: string;
   detail: string;
   category: string;
@@ -35,7 +36,7 @@ interface JourneyEvent {
 interface JourneyResponse {
   events: JourneyEvent[];
   edges?: GraphEdge[];
-  counts: { skills: number; memories: number; total: number };
+  counts: { skills: number; memories: number; dreams?: number; total: number };
   firstAt: string | null;
   lastAt: string | null;
 }
@@ -54,6 +55,7 @@ interface DailyMomentumBucket {
 interface NeighborLink {
   event: JourneyEvent;
   kind: GraphEdge["kind"];
+  reason?: string;
 }
 
 function relativeTime(ms: number): string {
@@ -144,10 +146,10 @@ function buildConnectionMap(
     const targetEvent = eventsById.get(edge.target);
     if (!sourceEvent || !targetEvent) continue;
     const sourceList = map.get(edge.source) ?? [];
-    sourceList.push({ event: targetEvent, kind: edge.kind });
+    sourceList.push({ event: targetEvent, kind: edge.kind, reason: edge.reason });
     map.set(edge.source, sourceList);
     const targetList = map.get(edge.target) ?? [];
-    targetList.push({ event: sourceEvent, kind: edge.kind });
+    targetList.push({ event: sourceEvent, kind: edge.kind, reason: edge.reason });
     map.set(edge.target, targetList);
   }
   return map;
@@ -322,7 +324,12 @@ export function Journey() {
           filter={filter}
           categoryFilter={categoryFilter}
           query={query}
-          counts={data?.counts ?? { skills: 0, memories: 0, total: 0 }}
+          counts={{
+            skills: data?.counts.skills ?? 0,
+            memories: data?.counts.memories ?? 0,
+            dreams: data?.counts.dreams ?? 0,
+            total: data?.counts.total ?? 0,
+          }}
           categories={categories}
           hasActiveFilters={hasActiveFilters}
           onChangeView={setView}
@@ -518,7 +525,7 @@ function JourneyControlsBar({
   filter: JourneyFilter;
   categoryFilter: string;
   query: string;
-  counts: { skills: number; memories: number; total: number };
+  counts: { skills: number; memories: number; dreams: number; total: number };
   categories: Array<[string, number]>;
   hasActiveFilters: boolean;
   onChangeView: (view: JourneyView) => void;
@@ -561,6 +568,7 @@ function JourneyControlsBar({
                 ["all", "All", counts.total],
                 ["skill", "Skills", counts.skills],
                 ["memory", "Memories", counts.memories],
+                ["dream", "Dreams", counts.dreams],
               ] as const
             ).map(([option, label, count]) => (
               <button
@@ -696,7 +704,9 @@ function JourneyInspector({
                 className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-left transition-colors hover:border-indigo-400/30 hover:bg-white/10"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  {hub.kind === "skill" ? (
+                  {hub.kind === "dream" ? (
+                    <Moon className="h-4 w-4 shrink-0 text-purple-400" />
+                  ) : hub.kind === "skill" ? (
                     <LibraryBig className="h-4 w-4 shrink-0 text-indigo-400" />
                   ) : (
                     <Brain className="h-4 w-4 shrink-0 text-teal-400" />
@@ -726,12 +736,16 @@ function JourneyInspector({
           <div className="flex flex-wrap items-center gap-1.5">
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                selectedEvent.kind === "skill"
-                  ? "bg-indigo-500/20 text-indigo-300"
-                  : "bg-teal-500/20 text-teal-300"
+                selectedEvent.kind === "dream"
+                  ? "bg-purple-500/20 text-purple-300"
+                  : selectedEvent.kind === "skill"
+                    ? "bg-indigo-500/20 text-indigo-300"
+                    : "bg-teal-500/20 text-teal-300"
               }`}
             >
-              {selectedEvent.kind === "skill" ? (
+              {selectedEvent.kind === "dream" ? (
+                <Moon className="h-3 w-3" />
+              ) : selectedEvent.kind === "skill" ? (
                 <LibraryBig className="h-3 w-3" />
               ) : (
                 <Brain className="h-3 w-3" />
@@ -804,24 +818,39 @@ function JourneyInspector({
             </p>
           ) : (
             <div className="space-y-1.5">
-              {selectedNeighbors.map(({ event: neighbor, kind }) => (
+              {selectedNeighbors.map(({ event: neighbor, kind, reason }) => (
                 <button
                   key={`${neighbor.id}-${kind}`}
                   type="button"
                   onClick={() => onSelect(neighbor.id)}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-left transition-colors hover:bg-white/10"
+                  className="flex w-full flex-col gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-left transition-colors hover:bg-white/10"
                 >
-                  <div className="flex min-w-0 items-center gap-2">
-                    {neighbor.kind === "skill" ? (
-                      <LibraryBig className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
-                    ) : (
-                      <Brain className="h-3.5 w-3.5 shrink-0 text-teal-400" />
-                    )}
-                    <span className="truncate text-xs text-gray-200">{neighbor.title}</span>
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      {neighbor.kind === "dream" ? (
+                        <Moon className="h-3.5 w-3.5 shrink-0 text-purple-400" />
+                      ) : neighbor.kind === "skill" ? (
+                        <LibraryBig className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                      ) : (
+                        <Brain className="h-3.5 w-3.5 shrink-0 text-teal-400" />
+                      )}
+                      <span className="truncate text-xs text-gray-200">{neighbor.title}</span>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] capitalize ${
+                        kind === "dream"
+                          ? "bg-purple-500/20 text-purple-200"
+                          : "bg-white/10 text-[var(--text-muted)]"
+                      }`}
+                    >
+                      {kind}
+                    </span>
                   </div>
-                  <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] capitalize text-[var(--text-muted)]">
-                    {kind}
-                  </span>
+                  {reason ? (
+                    <span className="line-clamp-2 text-[11px] text-[var(--text-muted)]">
+                      {reason}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -912,7 +941,15 @@ function JourneyRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const isSkill = event.kind === "skill";
-  const Icon = isSkill ? LibraryBig : Brain;
+  const isDream = event.kind === "dream";
+  const Icon = isDream ? Moon : isSkill ? LibraryBig : Brain;
+  const iconTone = isDream ? "text-purple-400" : isSkill ? "text-indigo-400" : "text-teal-400";
+  const dotTone = isDream ? "bg-purple-400" : isSkill ? "bg-indigo-400" : "bg-teal-400";
+  const badgeTone = isDream
+    ? "bg-purple-500/15 text-purple-300"
+    : isSkill
+      ? "bg-indigo-500/15 text-indigo-300"
+      : "bg-teal-500/15 text-teal-300";
   const showDetail = Boolean(event.detail && event.detail !== event.title);
   const hasLongDetail =
     showDetail && (event.detail.length > 220 || event.detail.split("\n").length > 3);
@@ -928,13 +965,11 @@ function JourneyRow({
       }`}
     >
       <span
-        className={`absolute -left-[31px] top-5 h-3 w-3 rounded-full border-2 border-[var(--surface-backdrop)] ${
-          isSkill ? "bg-indigo-400" : "bg-teal-400"
-        }`}
+        className={`absolute -left-[31px] top-5 h-3 w-3 rounded-full border-2 border-[var(--surface-backdrop)] ${dotTone}`}
       />
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <Icon className={`h-4 w-4 shrink-0 ${isSkill ? "text-indigo-400" : "text-teal-400"}`} />
+          <Icon className={`h-4 w-4 shrink-0 ${iconTone}`} />
           <span className="truncate text-sm font-medium text-gray-100">{event.title}</span>
         </div>
         <span
@@ -974,13 +1009,7 @@ function JourneyRow({
       ) : null}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-[10px] font-medium uppercase">
-          <span
-            className={`rounded px-1.5 py-0.5 ${
-              isSkill ? "bg-indigo-500/15 text-indigo-300" : "bg-teal-500/15 text-teal-300"
-            }`}
-          >
-            {event.kind}
-          </span>
+          <span className={`rounded px-1.5 py-0.5 ${badgeTone}`}>{event.kind}</span>
           {event.category ? (
             <span className="rounded bg-white/5 px-1.5 py-0.5 text-[var(--text-muted)]">
               {event.category}

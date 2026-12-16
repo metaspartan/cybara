@@ -160,6 +160,25 @@ export interface WorkspaceIndexerSettings {
   includeExtensions: string[];
 }
 
+export type MemoryDreamScheduleMode = "quiet_hours" | "interval" | "manual";
+export type MemoryDreamApplyMode = "auto_with_snapshot" | "review_only";
+
+export interface MemoryDreamSettings {
+  enabled: boolean;
+  providerId: string;
+  model: string;
+  scheduleMode: MemoryDreamScheduleMode;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  minIntervalHours: number;
+  minNewSessions: number;
+  idleMinutes: number;
+  maxSessionsPerDream: number;
+  applyMode: MemoryDreamApplyMode;
+  extractSkillDrafts: boolean;
+  maxMemoryLines: number;
+}
+
 export interface MemoryBehaviorSettings {
   backgroundReviewEnabled: boolean;
   backgroundReviewMinIntervalMs: number;
@@ -299,6 +318,22 @@ export const DEFAULT_WORKSPACE_INDEXER_SETTINGS: WorkspaceIndexerSettings = {
     "venv",
   ],
   includeExtensions: [],
+};
+
+export const DEFAULT_MEMORY_DREAM_SETTINGS: MemoryDreamSettings = {
+  enabled: false,
+  providerId: "",
+  model: "",
+  scheduleMode: "quiet_hours",
+  quietHoursStart: "02:00",
+  quietHoursEnd: "05:00",
+  minIntervalHours: 24,
+  minNewSessions: 3,
+  idleMinutes: 15,
+  maxSessionsPerDream: 12,
+  applyMode: "auto_with_snapshot",
+  extractSkillDrafts: true,
+  maxMemoryLines: 240,
 };
 
 export const DEFAULT_MEMORY_BEHAVIOR_SETTINGS: MemoryBehaviorSettings = {
@@ -804,6 +839,84 @@ function normalizeWorkspaceIndexerSettings(value: unknown): WorkspaceIndexerSett
   };
 }
 
+function normalizeClockTime(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  const match = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+  if (!match) return fallback;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return fallback;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return fallback;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+export function normalizeMemoryDreamSettings(value: unknown): MemoryDreamSettings {
+  const parsed = asObject(value);
+  const rawSchedule = parsed?.scheduleMode;
+  const scheduleMode: MemoryDreamScheduleMode =
+    rawSchedule === "quiet_hours" || rawSchedule === "interval" || rawSchedule === "manual"
+      ? rawSchedule
+      : DEFAULT_MEMORY_DREAM_SETTINGS.scheduleMode;
+  const rawApply = parsed?.applyMode;
+  const applyMode: MemoryDreamApplyMode =
+    rawApply === "auto_with_snapshot" || rawApply === "review_only"
+      ? rawApply
+      : DEFAULT_MEMORY_DREAM_SETTINGS.applyMode;
+
+  return {
+    enabled:
+      typeof parsed?.enabled === "boolean" ? parsed.enabled : DEFAULT_MEMORY_DREAM_SETTINGS.enabled,
+    providerId:
+      typeof parsed?.providerId === "string" ? parsed.providerId.trim().slice(0, 120) : "",
+    model: typeof parsed?.model === "string" ? parsed.model.trim().slice(0, 160) : "",
+    scheduleMode,
+    quietHoursStart: normalizeClockTime(
+      parsed?.quietHoursStart,
+      DEFAULT_MEMORY_DREAM_SETTINGS.quietHoursStart
+    ),
+    quietHoursEnd: normalizeClockTime(
+      parsed?.quietHoursEnd,
+      DEFAULT_MEMORY_DREAM_SETTINGS.quietHoursEnd
+    ),
+    minIntervalHours: normalizePositiveInteger(
+      parsed?.minIntervalHours,
+      DEFAULT_MEMORY_DREAM_SETTINGS.minIntervalHours,
+      1,
+      168
+    ),
+    minNewSessions: normalizePositiveInteger(
+      parsed?.minNewSessions,
+      DEFAULT_MEMORY_DREAM_SETTINGS.minNewSessions,
+      1,
+      100
+    ),
+    idleMinutes: normalizePositiveInteger(
+      parsed?.idleMinutes,
+      DEFAULT_MEMORY_DREAM_SETTINGS.idleMinutes,
+      1,
+      240
+    ),
+    maxSessionsPerDream: normalizePositiveInteger(
+      parsed?.maxSessionsPerDream,
+      DEFAULT_MEMORY_DREAM_SETTINGS.maxSessionsPerDream,
+      1,
+      50
+    ),
+    applyMode,
+    extractSkillDrafts:
+      typeof parsed?.extractSkillDrafts === "boolean"
+        ? parsed.extractSkillDrafts
+        : DEFAULT_MEMORY_DREAM_SETTINGS.extractSkillDrafts,
+    maxMemoryLines: normalizePositiveInteger(
+      parsed?.maxMemoryLines,
+      DEFAULT_MEMORY_DREAM_SETTINGS.maxMemoryLines,
+      60,
+      1000
+    ),
+  };
+}
+
 function normalizeMemoryBehaviorSettings(value: unknown): MemoryBehaviorSettings {
   const parsed = asObject(value);
   return {
@@ -1142,6 +1255,19 @@ class ConfigManager {
   setMemoryBehaviorSettings(settings: unknown): MemoryBehaviorSettings {
     const normalized = normalizeMemoryBehaviorSettings(settings);
     this.set("memory", normalized);
+    return normalized;
+  }
+
+  getMemoryDreamSettings(): MemoryDreamSettings {
+    return normalizeMemoryDreamSettings(this.get<unknown>("memory_dream"));
+  }
+
+  setMemoryDreamSettings(settings: unknown): MemoryDreamSettings {
+    const update = asObject(settings);
+    const normalized = normalizeMemoryDreamSettings(
+      update ? { ...this.getMemoryDreamSettings(), ...update } : settings
+    );
+    this.set("memory_dream", normalized);
     return normalized;
   }
 

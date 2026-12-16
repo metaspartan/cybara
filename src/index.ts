@@ -102,6 +102,7 @@ import {
 import { config } from "./core/config";
 import { setAgentHandler, setWakeHandler, startScheduler } from "./core/cron";
 import { startGatewayTelemetryMaintenance } from "./core/metrics";
+import { startDreamScheduler, stopDreamScheduler } from "./core/memory/dream";
 import { startNativeParentWatch } from "./core/native-parent-watch";
 import { nearbyService } from "./core/nearby";
 import { listInstalledPlugins } from "./core/plugins";
@@ -1502,8 +1503,11 @@ agentManager.autostartConfiguredAgents().catch((error) => {
   console.error("[Agents] Auto-start pass failed:", error);
 });
 
+startDreamScheduler();
+
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    stopDreamScheduler();
     void import("./core/mobile-simulator")
       .then((module) => module.shutdownOwnedMobileSimulators())
       .then(() => process.exit(0))

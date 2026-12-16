@@ -1,10 +1,11 @@
 import { statSync } from "fs";
+import { getDreamJourneyArtifacts } from "../core/memory/dream";
 import { getSkills } from "../core/skills";
 import { handleMemoryList } from "./memory/memory-api";
 
 export interface JourneyEvent {
   id: string;
-  kind: "skill" | "memory";
+  kind: "skill" | "memory" | "dream";
   title: string;
   detail: string;
   category: string;
@@ -17,13 +18,14 @@ export interface JourneyEdge {
   source: string;
   target: string;
   weight: number;
-  kind: "category" | "topic";
+  kind: "category" | "topic" | "dream";
+  reason?: string;
 }
 
 export interface JourneyResponse {
   events: JourneyEvent[];
   edges: JourneyEdge[];
-  counts: { skills: number; memories: number; total: number };
+  counts: { skills: number; memories: number; dreams: number; total: number };
   firstAt: string | null;
   lastAt: string | null;
 }
@@ -225,14 +227,66 @@ export async function buildJourney(): Promise<JourneyResponse> {
     }
   }
 
+  const { insights: dreamInsights, links: dreamLinks } = getDreamJourneyArtifacts();
+  for (const insight of dreamInsights) {
+    const parsedMs = Date.parse(insight.createdAt);
+    const createdAtMs = Number.isFinite(parsedMs) ? parsedMs : 0;
+    events.push({
+      id: insight.id,
+      kind: "dream",
+      title: journeyDisplayText(insight.title, 120) || "Dream synthesis",
+      detail: journeyDisplayText(insight.summary, 800),
+      category: insight.category || "synthesis",
+      createdAtMs,
+      createdAt: createdAtMs > 0 ? new Date(createdAtMs).toISOString() : "",
+      source: `dream:${insight.runId}`,
+    });
+  }
+
   events.sort((a, b) => b.createdAtMs - a.createdAtMs);
   const withTime = events.filter((event) => event.createdAtMs > 0);
   const skillsCount = events.filter((event) => event.kind === "skill").length;
+  const dreamsCount = events.filter((event) => event.kind === "dream").length;
+  const memoriesCount = events.length - skillsCount - dreamsCount;
+
+  const eventIds = new Set(events.map((event) => event.id));
+  const mergedEdges: JourneyEdge[] = [];
+  const seenPairs = new Set<string>();
+  for (const link of dreamLinks) {
+    if (!eventIds.has(link.sourceId) || !eventIds.has(link.targetId)) continue;
+    const pairKey =
+      link.sourceId < link.targetId
+        ? `${link.sourceId}::${link.targetId}`
+        : `${link.targetId}::${link.sourceId}`;
+    if (seenPairs.has(pairKey)) continue;
+    seenPairs.add(pairKey);
+    mergedEdges.push({
+      source: link.sourceId,
+      target: link.targetId,
+      weight: link.weight,
+      kind: "dream",
+      reason: link.reason,
+    });
+  }
+  for (const edge of buildJourneyEdges(events)) {
+    const pairKey =
+      edge.source < edge.target
+        ? `${edge.source}::${edge.target}`
+        : `${edge.target}::${edge.source}`;
+    if (seenPairs.has(pairKey)) continue;
+    seenPairs.add(pairKey);
+    mergedEdges.push(edge);
+  }
 
   return {
     events,
-    edges: buildJourneyEdges(events),
-    counts: { skills: skillsCount, memories: events.length - skillsCount, total: events.length },
+    edges: mergedEdges,
+    counts: {
+      skills: skillsCount,
+      memories: memoriesCount,
+      dreams: dreamsCount,
+      total: events.length,
+    },
     firstAt: withTime.length
       ? new Date(withTime[withTime.length - 1].createdAtMs).toISOString()
       : null,

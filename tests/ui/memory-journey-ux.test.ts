@@ -44,5 +44,21 @@ describe("Memory and Journey desktop UI/UX", () => {
     expect(graph).toContain("onPointerDown=");
     expect(graph).toContain('role="button"');
     expect(graph).toContain("aria-pressed={isSelected}");
+    expect(graph).toContain("Dream insight");
+    expect(graph).toContain("Dream link");
+  });
+
+  test("Dreaming controls are integrated in Settings, Memory, and Journey", () => {
+    const dreamSettings = read("pages/settings/MemoryDreamSettings.tsx");
+    const behaviorSettings = read("pages/settings/MemoryBehaviorSettings.tsx");
+    expect(behaviorSettings).toContain("<MemoryDreamSettings />");
+    expect(dreamSettings).toContain("Memory Dreaming");
+    expect(dreamSettings).toContain("Dreaming Provider");
+    expect(dreamSettings).toContain("Dreaming Model");
+    expect(dreamSettings).toContain("Quiet Hours Start");
+    expect(dreamSettings).toContain("Dream Now");
+    expect(dreamSettings).toContain("Revert");
+    expect(memory).toContain("Dream Now");
+    expect(journey).toContain('"Dreams"');
   });
 });

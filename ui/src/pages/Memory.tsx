@@ -10,6 +10,7 @@ import {
   FilePlus2,
   FileText,
   FolderOpen,
+  Moon,
   Plus,
   RefreshCw,
   Save,
@@ -25,6 +26,7 @@ import { Modal } from "../components/ui/Modal";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { PageLayout } from "@/components/layout";
 import { memoryApi } from "@/lib/api";
+import { dreamApi } from "@/lib/api/dream";
 import { useMemory, useSearchMemory, useDeleteMemory, useUpdateMemory } from "../hooks/useApi";
 import { useUIStore } from "../stores/uiStore";
 import type { MemoryEntry } from "../types";
@@ -522,6 +524,7 @@ export function Memory() {
   const [createMode, setCreateMode] = useState<CreateMode>("existing");
   const [quickDraft, setQuickDraft] = useState("");
   const [isQuickSaving, setIsQuickSaving] = useState(false);
+  const [isDreaming, setIsDreaming] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [memStatus, setMemStatus] = useState<MemoryStoreStatus | null>(null);
@@ -614,6 +617,30 @@ export function Memory() {
       await Promise.all([refetchMemory(), refreshStatus()]);
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  const handleDreamNow = async () => {
+    setIsDreaming(true);
+    try {
+      const res = await dreamApi.runNow({ force: true });
+      if (!res.success || !res.data?.run || res.data.run.status === "failed") {
+        throw new Error(
+          res.error || res.data?.error || res.data?.run?.error || "Dream cycle failed"
+        );
+      }
+      const run = res.data.run;
+      addToast(
+        "success",
+        run.status === "pending_review"
+          ? `Dream proposal ready in Settings: +${run.memories_added} entries`
+          : `Dream consolidated: +${run.memories_added} added, ${run.links_discovered} links`
+      );
+      await Promise.all([refetchMemory(), refreshStatus()]);
+    } catch (error) {
+      addToast("error", error instanceof Error ? error.message : "Failed to run dream cycle");
+    } finally {
+      setIsDreaming(false);
     }
   };
 
@@ -777,6 +804,16 @@ export function Memory() {
       subtitle="Durable markdown knowledge recalled by your agents"
       actions={
         <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void handleDreamNow()}
+            isLoading={isDreaming}
+            aria-label="Run memory dreaming now"
+          >
+            <Moon className="h-4 w-4 text-violet-300" />
+            Dream Now
+          </Button>
           <Button
             variant="ghost"
             size="sm"

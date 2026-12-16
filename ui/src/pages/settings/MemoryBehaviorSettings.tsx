@@ -14,6 +14,7 @@ import {
   readIntegerSetting,
   readNumberSetting,
 } from "./settingsValueReaders";
+import { MemoryDreamSettings } from "./MemoryDreamSettings";
 
 export type MemoryBehaviorSettingsState = {
   backgroundReviewEnabled: boolean;
@@ -922,6 +923,7 @@ export function MemoryBehaviorSettings() {
           </div>
         </CardContent>
       </Card>
+      <MemoryDreamSettings />
     </div>
   );
 }
