@@ -17,6 +17,14 @@ describe("Provider model defaults and API-family parity", () => {
     expect(getDefaultModel("meta")).toBe("muse-spark-1.1");
     expect(getDefaultModel("ds4")).toBe("deepseek-v4-flash");
     expect(getDefaultModel("inferrs")).toBe("google/gemma-4-E2B-it");
+    expect(getDefaultModel("rad")).toBe("qwen4-35b-a3b");
+    expect(providers.rad).toMatchObject({
+      name: "RAD (Local)",
+      baseUrl: "http://127.0.0.1:6733/v1",
+      api: "openai-completions",
+      authType: "none",
+    });
+    expect(shouldSeedProvider(providers.rad.authType)).toBe(true);
     expect(getDefaultModel("anthropic")).toBe("claude-opus-5");
     expect(getDefaultModel("anthropic-oauth")).toBe("claude-opus-5");
     expect(getDefaultModel("anthropic_vertex")).toBe("claude-opus-5@default");

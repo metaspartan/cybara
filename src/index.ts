@@ -19,6 +19,7 @@ import {
 import { gatewayRequestIdleTimeoutSeconds } from "./api/gateway-request-timeout";
 import { createLivenessPayload, isLivenessProbe } from "./api/health-probe";
 import { createLazyApiRouteHandler } from "./api/lazy-route-handler";
+import { createCompressedApiResponse } from "./api/http-compression";
 import { classifyRequestBodyReadFailure, readRequestText } from "./api/request-body";
 import {
   getGatewayAuthSettings,
@@ -872,7 +873,7 @@ function createGatewayServer(
           ip: clientIp,
           security: preflightSecurity,
         });
-        return new Response(
+        return createCompressedApiResponse(
           response.raw ? String(response.body ?? "") : JSON.stringify(response.body),
           {
             status: response.status,
@@ -882,6 +883,8 @@ function createGatewayServer(
               ...commonSecurityHeaders,
               ...response.headers,
             },
+            acceptEncoding: requestHeaders["accept-encoding"],
+            method: req.method,
           }
         );
       }

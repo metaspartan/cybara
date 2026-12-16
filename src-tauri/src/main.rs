@@ -342,7 +342,7 @@ fn wait_for_server_ready(
         if gateway::is_compatible_gateway_at(&endpoint.addr, expected_version) {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(150));
+        std::thread::sleep(Duration::from_millis(50));
     }
     false
 }
@@ -955,10 +955,10 @@ fn wait_for_existing_gateway(
                     return;
                 }
                 gateway::GatewayProbeStatus::Busy => {
-                    std::thread::sleep(Duration::from_millis(500));
+                    std::thread::sleep(Duration::from_millis(100));
                 }
                 gateway::GatewayProbeStatus::UnhealthyCybara { .. } => {
-                    std::thread::sleep(Duration::from_millis(500));
+                    std::thread::sleep(Duration::from_millis(100));
                 }
                 gateway::GatewayProbeStatus::NonCybara => {
                     release_sidecar_launch(&app, generation);

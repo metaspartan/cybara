@@ -408,10 +408,13 @@ const ChatMessageRow = memo(function ChatMessageRow({
   onRevert,
   onSaveGolden,
 }: ChatMessageRowProps): ReactElement {
-  const presentedContent =
-    message.role === "assistant"
-      ? presentProviderProtocolText(message.content).content
-      : message.content;
+  const presentedContent = useMemo(
+    () =>
+      message.role === "assistant"
+        ? presentProviderProtocolText(message.content).content
+        : message.content,
+    [message.content, message.role]
+  );
   const processActivities = useMemo(
     () => completedMessageActivities(message, persistedProcessActivities, turnStartedAtMs),
     [message, persistedProcessActivities, turnStartedAtMs]
@@ -424,6 +427,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
     <div
       className={cn(
         "deferred-chat-message flex gap-3",
+        !isLatestEntry && "chat-row-offscreen",
         message.role === "user" && "flex-row-reverse"
       )}
     >

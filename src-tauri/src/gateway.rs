@@ -81,7 +81,13 @@ fn http_get(addr: &str, path: &str) -> Option<HttpResponse> {
 }
 
 fn http_get_with_timeout(addr: &str, path: &str, timeout: Duration) -> Option<HttpResponse> {
-    let mut stream = TcpStream::connect(addr).ok()?;
+    let connect_timeout = timeout.min(Duration::from_millis(300));
+    let mut stream = if let Ok(socket_addr) = addr.parse() {
+        TcpStream::connect_timeout(&socket_addr, connect_timeout).ok()?
+    } else {
+        TcpStream::connect(addr).ok()?
+    };
+    let _ = stream.set_nodelay(true);
     stream.set_read_timeout(Some(timeout)).ok()?;
     stream.set_write_timeout(Some(timeout)).ok()?;
     let request =
