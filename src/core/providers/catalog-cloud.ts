@@ -285,6 +285,40 @@ export const cloudProviderCatalog = {
       },
     ],
   },
+  hopscotch: {
+    name: "Hopscotch",
+    baseUrl: "https://api.hopscotchlabs.ai/v1",
+    api: "openai-completions",
+    authType: "api_key",
+    models: [
+      {
+        // Hopscotch accepts only low, high or max as reasoning_effort for
+        // GLM-5.3, so no built-in effort is sent for it.
+        id: "z-ai/glm-5.3",
+        name: "GLM-5.3",
+        context: 1000000,
+        maxTokens: 128000,
+        reasoning: false,
+        input: ["text"],
+      },
+      {
+        id: "google-aistudio/gemini-4-neon",
+        name: "Gemini 4 Neon",
+        context: 1048576,
+        maxTokens: 65536,
+        reasoning: true,
+        input: ["text"],
+      },
+      {
+        id: "anthropic/claude-sonnet-5-5",
+        name: "Claude Sonnet 5.5",
+        context: 1000000,
+        maxTokens: 128000,
+        reasoning: true,
+        input: ["text", "image"],
+      },
+    ],
+  },
   ds4: {
     name: "ds4",
     baseUrl: "http://127.0.0.1:18000/v1",
