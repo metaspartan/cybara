@@ -760,7 +760,9 @@ export function SessionsPanel({
                       )}
                     </div>
                   ) : (
-                    <span className="text-[10px] text-gray-600">{group.sessions.length}</span>
+                    <span className="rounded-full bg-[var(--surface-raised)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--text-muted)]">
+                      {group.sessions.length}
+                    </span>
                   )}
                 </div>
                 {(group.kind === "pinned" || !visibleCollapsedGroupIds.has(group.id)) &&

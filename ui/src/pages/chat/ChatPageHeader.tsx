@@ -40,13 +40,13 @@ export function ChatPageHeader({
   onToggleWorkspacePanel,
 }: ChatPageHeaderProps): ReactElement {
   return (
-    <div className="relative flex items-center justify-between px-3 sm:px-4 py-2 border-b border-white/5 bg-[#0a0a0f]/90 backdrop-blur-xl flex-shrink-0">
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+    <div className="relative flex flex-shrink-0 items-center justify-between border-b border-[var(--surface-border)] bg-[var(--glass-bg)] px-3 py-2 backdrop-blur-xl sm:px-4">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         <ChatHeaderTitleMenu {...sessionTitle} />
       </div>
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="flex items-center gap-2">
         <WorkspaceOpenMenu {...workspaceMenu} />
-        <div className="flex items-center gap-0.5 rounded-xl border border-[var(--surface-border)] bg-[var(--glass-surface)] p-0.5">
+        <div className="flex items-center gap-0.5 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)]/80 p-0.5 shadow-sm">
           <button
             type="button"
             aria-label="Open multi-chat"

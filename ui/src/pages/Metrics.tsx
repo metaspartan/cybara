@@ -25,9 +25,8 @@ import {
   type ProviderPlanWindowDisplay,
 } from "@/lib/providerPlanDisplay";
 import type { ProviderPlanSnapshot } from "@/types";
+import { MetricAreaChart, MetricShareStack, TokenHeatmapGrid } from "./metrics/MetricsCharts";
 import {
-  MetricAreaChart,
-  MetricShareStack,
   MetricRankedRows,
   SessionRuntimeTable,
   MetricSkeletonLine,
@@ -420,48 +419,48 @@ export function Metrics() {
         </div>
       }
     >
-      <div className="grid grid-cols-2 gap-4 mb-8 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3.5 mb-6 md:grid-cols-3 xl:grid-cols-6">
         <StatCard
-          icon={<Cpu className="w-5 h-5" />}
+          icon={<Cpu className="w-4.5 h-4.5" />}
           label="Total Tokens"
           value={formatNumber(stats?.totalTokens || 0)}
-          color="text-blue-400"
-          bgColor="bg-blue-500/20"
+          color="text-[var(--text-primary)]"
+          bgColor="bg-[rgba(var(--accent-primary),0.14)] text-[rgb(var(--accent-primary))]"
         />
         <StatCard
-          icon={<Activity className="w-5 h-5" />}
-          label="API Success Rate"
+          icon={<Activity className="w-4.5 h-4.5" />}
+          label="API Success"
           value={`${stats?.successRate || 0}%`}
-          color="text-purple-400"
-          bgColor="bg-purple-500/20"
+          color="text-[var(--text-primary)]"
+          bgColor="bg-emerald-500/15 text-emerald-400"
         />
         <StatCard
-          icon={<FileText className="w-5 h-5" />}
+          icon={<FileText className="w-4.5 h-4.5" />}
           label="File Ops"
           value={formatNumber(stats?.totalFileOperations || 0)}
-          color="text-orange-400"
-          bgColor="bg-orange-500/20"
+          color="text-[var(--text-primary)]"
+          bgColor="bg-[rgba(var(--accent-primary),0.14)] text-[rgb(var(--accent-primary))]"
         />
         <StatCard
-          icon={<Wrench className="w-5 h-5" />}
+          icon={<Wrench className="w-4.5 h-4.5" />}
           label="Tool Calls"
           value={formatNumber(overview?.toolCalls.totalCalls || 0)}
-          color="text-amber-300"
-          bgColor="bg-amber-500/20"
+          color="text-[var(--text-primary)]"
+          bgColor="bg-amber-500/15 text-amber-400"
         />
         <StatCard
-          icon={<MessageSquare className="w-5 h-5" />}
+          icon={<MessageSquare className="w-4.5 h-4.5" />}
           label="Messages"
           value={formatNumber(overview?.agentActivity.totalMessages || 0)}
-          color="text-green-400"
-          bgColor="bg-green-500/20"
+          color="text-[var(--text-primary)]"
+          bgColor="bg-sky-500/15 text-sky-400"
         />
         <StatCard
-          icon={<Database className="w-5 h-5" />}
-          label="Storage Used"
+          icon={<Database className="w-4.5 h-4.5" />}
+          label="Storage"
           value={formatBytes(storageData?.totalBytes || 0)}
-          color="text-cyan-300"
-          bgColor="bg-cyan-500/20"
+          color="text-[var(--text-primary)]"
+          bgColor="bg-teal-500/15 text-teal-400"
           loading={storagePending}
         />
       </div>
@@ -500,17 +499,11 @@ export function Metrics() {
 
       {activeSection === "overview" ? (
         <>
-          <SessionRuntimeTable
-            metrics={sessionMetrics}
-            loading={sessionMetricsPending}
-            onPageChange={setSessionPage}
-          />
-
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-8">
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
             <Card className="xl:col-span-2">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <TrendingUp className="w-5 h-5 text-cyan-400" />
+                  <TrendingUp className="w-5 h-5 text-[rgb(var(--accent-primary))]" />
                   Token Velocity
                 </CardTitle>
                 <CardDescription>
@@ -523,8 +516,8 @@ export function Metrics() {
                 ) : (
                   <MetricAreaChart
                     rows={tokenVelocityRows}
-                    strokeColor="#22d3ee"
-                    fillColor="#22d3ee"
+                    strokeColor="rgb(var(--accent-primary))"
+                    fillColor="rgb(var(--accent-primary))"
                     emptyLabel="No token velocity data yet"
                   />
                 )}
@@ -538,7 +531,7 @@ export function Metrics() {
                   Token Mix
                 </CardTitle>
                 <CardDescription>
-                  Input, output, and cache share for current research usage
+                  Input, output, and cache share across tracked usage
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -549,6 +542,12 @@ export function Metrics() {
               </CardContent>
             </Card>
           </div>
+
+          <SessionRuntimeTable
+            metrics={sessionMetrics}
+            loading={sessionMetricsPending}
+            onPageChange={setSessionPage}
+          />
         </>
       ) : null}
 
@@ -570,43 +569,10 @@ export function Metrics() {
                   <MetricHeatmapSkeleton />
                 ) : tokenAnalysisData?.tokenHeatmap?.days &&
                   tokenAnalysisData.tokenHeatmap.days.length > 0 ? (
-                  <>
-                    <div className="space-y-2">
-                      {tokenAnalysisData.tokenHeatmap.days.map((day) => (
-                        <div
-                          key={day.date}
-                          className="grid grid-cols-[64px,1fr] gap-2 items-center"
-                        >
-                          <p className="text-xs text-gray-400">{day.dayLabel}</p>
-                          <div
-                            className="grid gap-1"
-                            style={{
-                              gridTemplateColumns: "repeat(24, minmax(0, 1fr))",
-                            }}
-                          >
-                            {day.hours.map((hour) => (
-                              <div
-                                key={`${day.date}-${hour.hour}`}
-                                className="h-3 rounded-sm border border-white/5"
-                                style={{
-                                  backgroundColor: `rgba(34, 211, 238, ${0.08 + hour.intensity * 0.92})`,
-                                }}
-                                title={`${day.date} ${String(hour.hour).padStart(2, "0")}:00 - ${formatNumber(hour.tokens)} tokens (${hour.calls} calls)`}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    {tokenAnalysisData.tokenHeatmap.hottestHour && (
-                      <div className="rounded-lg bg-white/5 p-3 text-xs text-gray-300">
-                        Hottest window: {tokenAnalysisData.tokenHeatmap.hottestHour.dayLabel}{" "}
-                        {String(tokenAnalysisData.tokenHeatmap.hottestHour.hour).padStart(2, "0")}
-                        :00 with {formatNumber(tokenAnalysisData.tokenHeatmap.hottestHour.tokens)}{" "}
-                        tokens
-                      </div>
-                    )}
-                  </>
+                  <TokenHeatmapGrid
+                    days={tokenAnalysisData.tokenHeatmap.days}
+                    hottestHour={tokenAnalysisData.tokenHeatmap.hottestHour}
+                  />
                 ) : (
                   <p className="text-sm text-gray-500">No heatmap data yet</p>
                 )}

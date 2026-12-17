@@ -305,7 +305,13 @@ export function Sidebar() {
             : "text-gray-400 hover:text-white hover:bg-white/5"
         )}
         style={
-          isActive ? { boxShadow: "inset 0 1px 8px rgba(var(--accent-primary), 0.14)" } : undefined
+          isActive
+            ? {
+                background:
+                  "linear-gradient(90deg, rgba(var(--accent-primary), 0.2), rgba(var(--accent-primary), 0.06))",
+                boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.06)",
+              }
+            : undefined
         }
       >
         {isActive && !collapsed ? (
@@ -462,7 +468,7 @@ export function Sidebar() {
                     <div
                       role="tablist"
                       aria-label="Conversation mode"
-                      className="mb-1.5 grid grid-cols-2 gap-1 rounded-xl border border-white/5 bg-black/10 p-1"
+                      className="mb-2 grid grid-cols-2 gap-1 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-backdrop)]/70 p-1"
                     >
                       <button
                         type="button"
@@ -472,8 +478,8 @@ export function Sidebar() {
                         className={cn(
                           "rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all",
                           sidebarMode === "sessions"
-                            ? "bg-white/10 text-white shadow-sm"
-                            : "text-gray-500 hover:bg-white/5 hover:text-gray-300"
+                            ? "bg-[var(--surface-raised)] text-[var(--text-primary)] shadow-sm"
+                            : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-secondary)]"
                         )}
                       >
                         Sessions
