@@ -297,17 +297,23 @@ export function Sidebar() {
         to={item.path}
         title={collapsed ? label : undefined}
         className={cn(
-          "flex items-center gap-2.5 rounded-lg text-[13px] font-medium transition-all duration-200",
+          "relative flex items-center gap-2.5 rounded-lg text-[13px] font-medium transition-all duration-200",
           "!ring-0 !border-transparent",
           collapsed ? "px-3 py-2.5 justify-center" : "px-3.5 py-1.5",
           isActive
-            ? "bg-[rgba(var(--accent-primary),0.15)] text-white border border-[rgba(var(--accent-primary),0.3)] shadow-lg"
+            ? "bg-[rgba(var(--accent-primary),0.14)] text-white border border-[rgba(var(--accent-primary),0.28)] shadow-sm"
             : "text-gray-400 hover:text-white hover:bg-white/5"
         )}
         style={
-          isActive ? { boxShadow: "inset 0 1px 8px rgba(var(--accent-primary), 0.15)" } : undefined
+          isActive ? { boxShadow: "inset 0 1px 8px rgba(var(--accent-primary), 0.14)" } : undefined
         }
       >
+        {isActive && !collapsed ? (
+          <span
+            className="absolute left-0.5 top-1.5 bottom-1.5 w-[2.5px] rounded-full bg-[rgb(var(--accent-primary))]"
+            aria-hidden
+          />
+        ) : null}
         <Icon
           className={cn(
             "w-4 h-4 flex-shrink-0 transition-colors",

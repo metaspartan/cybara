@@ -44,75 +44,85 @@ export function ChatPageHeader({
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <ChatHeaderTitleMenu {...sessionTitle} />
       </div>
-      <div className="flex items-center gap-1 sm:gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2">
         <WorkspaceOpenMenu {...workspaceMenu} />
-        <button
-          type="button"
-          aria-label="Open multi-chat"
-          onClick={onOpenMultiChat}
-          className="theme-muted-icon-button relative cursor-pointer rounded-lg p-1.5 transition-colors sm:p-2"
-          title="Open multi-chat"
-        >
-          <LayoutGrid className="h-4 w-4" />
-        </button>
-        {nearbyEnabled ? (
+        <div className="flex items-center gap-0.5 rounded-xl border border-[var(--surface-border)] bg-[var(--glass-surface)] p-0.5">
           <button
             type="button"
-            aria-label="Send chat to nearby Cybara"
-            onClick={onOpenNearbyShare}
-            className="relative cursor-pointer rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-white/5 sm:p-2"
-            title="Send to nearby Cybara"
+            aria-label="Open multi-chat"
+            onClick={onOpenMultiChat}
+            className="theme-muted-icon-button relative cursor-pointer rounded-lg p-1.5 transition-colors"
+            title="Open multi-chat"
           >
-            <Share2 className="h-4 w-4" />
+            <LayoutGrid className="h-4 w-4" />
           </button>
-        ) : null}
-        <button
-          type="button"
-          aria-label="File diffs"
-          onClick={onToggleFileReview}
-          className={cn(
-            "relative p-1.5 sm:p-2 rounded-lg hover:bg-white/5 transition-colors cursor-pointer",
-            fileReviewActive ? "text-indigo-300 bg-white/[0.04]" : "text-gray-500"
-          )}
-          title="File diffs"
-        >
-          <FileText className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="Environment overview"
-          onClick={onToggleEnvironment}
-          className={cn(
-            "relative p-1.5 sm:p-2 rounded-lg hover:bg-white/5 transition-colors cursor-pointer",
-            environmentOverview.isOpen ? "text-gray-200 bg-white/[0.04]" : "text-gray-500"
-          )}
-          title="Environment overview"
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleSubagents}
-          className={cn(
-            "relative p-1.5 sm:p-2 rounded-lg hover:bg-white/5 transition-colors cursor-pointer",
-            subagentsActive ? "text-gray-200 bg-white/[0.04]" : "text-gray-500"
-          )}
-          title="Subagents"
-        >
-          <SubagentIcon className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleWorkspacePanel}
-          className={cn(
-            "p-1.5 sm:p-2 rounded-lg hover:bg-white/5 transition-colors cursor-pointer",
-            workspacePanelOpen ? "text-gray-200 bg-white/[0.04]" : "text-gray-500"
-          )}
-          title="Workspace panel"
-          aria-label="Workspace panel"
-        >
-          <PanelRightOpen className="h-4 w-4" />
-        </button>
+          {nearbyEnabled ? (
+            <button
+              type="button"
+              aria-label="Send chat to nearby Cybara"
+              onClick={onOpenNearbyShare}
+              className="theme-muted-icon-button relative cursor-pointer rounded-lg p-1.5 transition-colors"
+              title="Send to nearby Cybara"
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="File diffs"
+            onClick={onToggleFileReview}
+            className={cn(
+              "relative cursor-pointer rounded-lg p-1.5 transition-colors hover:bg-[var(--surface-hover)]",
+              fileReviewActive
+                ? "bg-[rgba(var(--accent-primary),0.14)] text-[rgb(var(--accent-primary))]"
+                : "text-[var(--icon-muted)] hover:text-[var(--icon-hover)]"
+            )}
+            title="File diffs"
+          >
+            <FileText className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Environment overview"
+            onClick={onToggleEnvironment}
+            className={cn(
+              "relative cursor-pointer rounded-lg p-1.5 transition-colors hover:bg-[var(--surface-hover)]",
+              environmentOverview.isOpen
+                ? "bg-[rgba(var(--accent-primary),0.14)] text-[rgb(var(--accent-primary))]"
+                : "text-[var(--icon-muted)] hover:text-[var(--icon-hover)]"
+            )}
+            title="Environment overview"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleSubagents}
+            className={cn(
+              "relative cursor-pointer rounded-lg p-1.5 transition-colors hover:bg-[var(--surface-hover)]",
+              subagentsActive
+                ? "bg-[rgba(var(--accent-primary),0.14)] text-[rgb(var(--accent-primary))]"
+                : "text-[var(--icon-muted)] hover:text-[var(--icon-hover)]"
+            )}
+            title="Subagents"
+          >
+            <SubagentIcon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleWorkspacePanel}
+            className={cn(
+              "cursor-pointer rounded-lg p-1.5 transition-colors hover:bg-[var(--surface-hover)]",
+              workspacePanelOpen
+                ? "bg-[rgba(var(--accent-primary),0.14)] text-[rgb(var(--accent-primary))]"
+                : "text-[var(--icon-muted)] hover:text-[var(--icon-hover)]"
+            )}
+            title="Workspace panel"
+            aria-label="Workspace panel"
+          >
+            <PanelRightOpen className="h-4 w-4" />
+          </button>
+        </div>
         <ChatEnvironmentOverview key={environmentKey} {...environmentOverview} />
       </div>
     </div>

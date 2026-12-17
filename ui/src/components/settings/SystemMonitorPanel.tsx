@@ -1,5 +1,5 @@
 import { Activity, Cpu, Gauge, HardDrive, MemoryStick, Timer } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useHealth, useInfo, useSystemMonitor, type SystemMonitorData } from "@/hooks/useApi";
@@ -63,7 +63,30 @@ function formatClock(timestamp: number): string {
   });
 }
 
+function buildSmoothSvgPath(points: Array<{ x: number; y: number }>): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  let path = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const p0 = points[Math.max(0, index - 1)];
+    const p1 = points[index];
+    const p2 = points[index + 1];
+    const p3 = points[Math.min(points.length - 1, index + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    const minY = Math.min(p1.y, p2.y);
+    const maxY = Math.max(p1.y, p2.y);
+    const clampedCp1y = Math.min(maxY, Math.max(minY, cp1y));
+    const clampedCp2y = Math.min(maxY, Math.max(minY, cp2y));
+    path += ` C ${cp1x.toFixed(1)} ${clampedCp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${clampedCp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return path;
+}
+
 function Sparkline({ values, color }: { values: number[]; color: string }) {
+  const gradientId = useId();
   const width = 240;
   const height = 36;
   if (values.length < 2) {
@@ -72,20 +95,25 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
   const max = Math.max(1, ...values);
   const points = values.map((value, index) => ({
     x: (index / (values.length - 1)) * width,
-    y: height - 3 - (value / max) * (height - 6),
+    y: height - 4 - (value / max) * (height - 8),
   }));
-  const line = points
-    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
-    .join(" ");
+  const line = buildSmoothSvgPath(points);
   const area = `${line} L ${width} ${height} L 0 ${height} Z`;
+  const last = points[points.length - 1];
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
-      className="h-9 w-full"
+      className="h-9 w-full overflow-visible"
       preserveAspectRatio="none"
       aria-hidden
     >
-      <path d={area} fill={color} opacity={0.1} />
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity={0.28} />
+          <stop offset="100%" stopColor={color} stopOpacity={0.01} />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${gradientId})`} />
       <path
         d={line}
         fill="none"
@@ -95,6 +123,7 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"
       />
+      {last ? <circle cx={last.x} cy={last.y} r={2.5} fill={color} /> : null}
     </svg>
   );
 }
@@ -177,8 +206,10 @@ function Meter({
 }
 
 function UsageChart({ samples }: { samples: MonitorSample[] }) {
+  const cpuGradientId = useId();
+  const memoryGradientId = useId();
   const width = 720;
-  const height = 220;
+  const height = 200;
   const padTop = 10;
   const padBottom = 22;
   const padLeft = 34;
@@ -192,23 +223,30 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
     padLeft + (samples.length <= 1 ? plotWidth : (index / (samples.length - 1)) * plotWidth);
   const scaleY = (pct: number) => padTop + plotHeight - (clampPct(pct) / 100) * plotHeight;
 
-  const buildLine = (pick: (sample: MonitorSample) => number) =>
-    samples
-      .map(
-        (sample, index) =>
-          `${index === 0 ? "M" : "L"} ${scaleX(index).toFixed(1)} ${scaleY(pick(sample)).toFixed(1)}`
-      )
-      .join(" ");
+  const cpuPoints = samples.map((sample, index) => ({
+    x: scaleX(index),
+    y: scaleY(sample.cpuPct),
+  }));
+  const memoryPoints = samples.map((sample, index) => ({
+    x: scaleX(index),
+    y: scaleY(sample.memoryPct),
+  }));
 
-  const cpuLine = buildLine((sample) => sample.cpuPct);
-  const memoryLine = buildLine((sample) => sample.memoryPct);
+  const cpuLine = buildSmoothSvgPath(cpuPoints);
+  const memoryLine = buildSmoothSvgPath(memoryPoints);
   const cpuArea =
     samples.length > 1
       ? `${cpuLine} L ${scaleX(samples.length - 1).toFixed(1)} ${padTop + plotHeight} L ${padLeft} ${padTop + plotHeight} Z`
       : "";
+  const memoryArea =
+    samples.length > 1
+      ? `${memoryLine} L ${scaleX(samples.length - 1).toFixed(1)} ${padTop + plotHeight} L ${padLeft} ${padTop + plotHeight} Z`
+      : "";
   const gridLevels = [0, 25, 50, 75, 100];
   const cpuColor = "rgb(var(--accent-primary))";
   const hovered = hoverIndex !== null ? samples[hoverIndex] : null;
+  const lastCpu = cpuPoints[cpuPoints.length - 1];
+  const lastMemory = memoryPoints[memoryPoints.length - 1];
 
   const handleMove = (event: React.MouseEvent<SVGSVGElement>) => {
     if (samples.length < 2 || !svgRef.current) return;
@@ -220,7 +258,7 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
 
   if (samples.length < 2) {
     return (
-      <div className="flex h-[220px] items-center justify-center rounded-lg border border-[var(--surface-border)] bg-[var(--glass-surface,rgba(255,255,255,0.02))] text-sm text-[var(--text-muted)]">
+      <div className="flex h-[200px] items-center justify-center rounded-lg border border-[var(--surface-border)] bg-[var(--glass-surface,rgba(255,255,255,0.02))] text-sm text-[var(--text-muted)]">
         Collecting samples — live history appears after a few refreshes
       </div>
     );
@@ -237,6 +275,16 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
         role="img"
         aria-label="CPU and memory usage over the recent sample window"
       >
+        <defs>
+          <linearGradient id={cpuGradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={cpuColor} stopOpacity={0.22} />
+            <stop offset="100%" stopColor={cpuColor} stopOpacity={0.01} />
+          </linearGradient>
+          <linearGradient id={memoryGradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={MEMORY_SERIES_COLOR} stopOpacity={0.14} />
+            <stop offset="100%" stopColor={MEMORY_SERIES_COLOR} stopOpacity={0.01} />
+          </linearGradient>
+        </defs>
         {gridLevels.map((level) => (
           <g key={level}>
             <line
@@ -245,6 +293,8 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
               y1={scaleY(level)}
               y2={scaleY(level)}
               stroke="var(--surface-border)"
+              strokeDasharray={level === 0 ? undefined : "3 4"}
+              strokeOpacity={level === 0 ? 0.9 : 0.65}
               strokeWidth={1}
             />
             <text
@@ -253,11 +303,12 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
               textAnchor="end"
               className="fill-[var(--text-muted)] text-[10px] tabular-nums"
             >
-              {level}
+              {level}%
             </text>
           </g>
         ))}
-        <path d={cpuArea} fill={cpuColor} opacity={0.08} />
+        <path d={memoryArea} fill={`url(#${memoryGradientId})`} />
+        <path d={cpuArea} fill={`url(#${cpuGradientId})`} />
         <path
           d={memoryLine}
           fill="none"
@@ -270,10 +321,30 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
           d={cpuLine}
           fill="none"
           stroke={cpuColor}
-          strokeWidth={2}
+          strokeWidth={2.25}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
+        {!hovered && lastMemory ? (
+          <circle
+            cx={lastMemory.x}
+            cy={lastMemory.y}
+            r={3}
+            fill={MEMORY_SERIES_COLOR}
+            stroke="var(--surface-panel)"
+            strokeWidth={1.5}
+          />
+        ) : null}
+        {!hovered && lastCpu ? (
+          <circle
+            cx={lastCpu.x}
+            cy={lastCpu.y}
+            r={3.25}
+            fill={cpuColor}
+            stroke="var(--surface-panel)"
+            strokeWidth={1.5}
+          />
+        ) : null}
         {hovered ? (
           <g>
             <line
@@ -282,13 +353,14 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
               y1={padTop}
               y2={padTop + plotHeight}
               stroke="var(--text-muted)"
+              strokeDasharray="3 3"
               strokeWidth={1}
-              opacity={0.5}
+              opacity={0.55}
             />
             <circle
               cx={scaleX(hoverIndex ?? 0)}
               cy={scaleY(hovered.cpuPct)}
-              r={4}
+              r={4.5}
               fill={cpuColor}
               stroke="var(--surface-panel)"
               strokeWidth={2}
@@ -296,7 +368,7 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
             <circle
               cx={scaleX(hoverIndex ?? 0)}
               cy={scaleY(hovered.memoryPct)}
-              r={4}
+              r={4.5}
               fill={MEMORY_SERIES_COLOR}
               stroke="var(--surface-panel)"
               strokeWidth={2}
@@ -317,7 +389,7 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
       </svg>
       {hovered ? (
         <div
-          className="pointer-events-none absolute top-2 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] px-3 py-2 text-xs shadow-lg"
+          className="theme-tooltip-panel pointer-events-none absolute top-2 rounded-lg border px-3 py-2 text-xs shadow-lg"
           style={{
             left: `calc(${((scaleX(hoverIndex ?? 0) / width) * 100).toFixed(1)}% ${
               (hoverIndex ?? 0) > samples.length / 2 ? "- 100% - 12px" : "+ 12px"
@@ -402,7 +474,7 @@ export function SystemMonitorPanel() {
               </span>
               {healthy ? "Healthy" : "Degraded"}
             </Badge>
-            <Badge variant="info">v{version}</Badge>
+            <Badge variant="default">v{version}</Badge>
             {monitor ? (
               <Badge variant="default">
                 {monitor.platform.type} {monitor.platform.arch} · {monitor.cpu.cores} cores

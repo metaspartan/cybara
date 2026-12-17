@@ -13,12 +13,16 @@ export const themeDefaultAccents = {
   oled: "cyan",
   "deep-ocean": "teal",
   burgundy: "rose",
+  nord: "cyan",
+  synthwave: "pink",
+  espresso: "amber",
   light: "blue",
   icy: "cyan",
   paper: "amber",
   mint: "emerald",
   lavender: "purple",
   cake: "pink",
+  sunrise: "orange",
 } as const;
 
 export type ThemeDefaultMode = keyof typeof themeDefaultAccents;

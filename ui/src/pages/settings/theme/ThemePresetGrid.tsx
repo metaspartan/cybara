@@ -1,4 +1,4 @@
-import { Monitor } from "lucide-react";
+import { Check, Monitor } from "lucide-react";
 import { cn } from "@/lib/settingsFormat";
 import type { ThemeMode, ThemeModeOption } from "@/stores/uiStore";
 
@@ -17,6 +17,36 @@ interface PreviewPalette {
 }
 
 const presetPreviewPalettes: Partial<Record<ThemeMode, PreviewPalette>> = {
+  dark: {
+    background: "#090b10",
+    panel: "#13171d",
+    raised: "#202731",
+    text: "#edf2f7",
+  },
+  midnight: {
+    background: "#0c0818",
+    panel: "#15102a",
+    raised: "#1e1740",
+    text: "#ece8f4",
+  },
+  "icy-dark": {
+    background: "#04101f",
+    panel: "#081a2e",
+    raised: "#0e2742",
+    text: "#e2eaf2",
+  },
+  "ash-grey": {
+    background: "#121316",
+    panel: "#191b1e",
+    raised: "#24272c",
+    text: "#e5e5e7",
+  },
+  forest: {
+    background: "#060f0a",
+    panel: "#0e1a12",
+    raised: "#14271b",
+    text: "#e2ece5",
+  },
   catppuccin: {
     background: "#11111b",
     panel: "#1e1e2e",
@@ -28,6 +58,12 @@ const presetPreviewPalettes: Partial<Record<ThemeMode, PreviewPalette>> = {
     panel: "#06120a",
     raised: "#0b1f10",
     text: "#d7ffe0",
+  },
+  slate: {
+    background: "#0a0e1a",
+    panel: "#0f1729",
+    raised: "#1a2540",
+    text: "#e6ebf2",
   },
   "sand-dune": {
     background: "#131009",
@@ -59,11 +95,59 @@ const presetPreviewPalettes: Partial<Record<ThemeMode, PreviewPalette>> = {
     raised: "#311820",
     text: "#f8e9ed",
   },
+  nord: {
+    background: "#1b2029",
+    panel: "#242a35",
+    raised: "#2e3645",
+    text: "#eceff4",
+  },
+  synthwave: {
+    background: "#0e0919",
+    panel: "#171029",
+    raised: "#23183d",
+    text: "#f5e9ff",
+  },
+  espresso: {
+    background: "#120e0c",
+    panel: "#1b1512",
+    raised: "#271e19",
+    text: "#f5ece4",
+  },
+  icy: {
+    background: "#eaf4fb",
+    panel: "#f8fcff",
+    raised: "#d6eaf8",
+    text: "#18344a",
+  },
   paper: {
     background: "#f7f3ec",
     panel: "#fffefa",
     raised: "#efe8db",
     text: "#302b24",
+  },
+  mint: {
+    background: "#edf7f2",
+    panel: "#f8fdfb",
+    raised: "#dceee4",
+    text: "#22372c",
+  },
+  lavender: {
+    background: "#f3f0fa",
+    panel: "#fcfaff",
+    raised: "#e6def2",
+    text: "#302a39",
+  },
+  cake: {
+    background: "#faf3ef",
+    panel: "#fffdfb",
+    raised: "#f4e6e1",
+    text: "#332a2f",
+  },
+  sunrise: {
+    background: "#fbf6f0",
+    panel: "#fffdf9",
+    raised: "#f3e8db",
+    text: "#2c241d",
   },
 };
 
@@ -94,7 +178,7 @@ function previewPalette(option: ThemeModeOption): PreviewPalette {
   };
 }
 
-function ThemePreview({ option }: { option: ThemeModeOption }) {
+function ThemePreview({ option, selected }: { option: ThemeModeOption; selected: boolean }) {
   const palette = previewPalette(option);
   const system = option.base === "system";
   return (
@@ -110,11 +194,11 @@ function ThemePreview({ option }: { option: ThemeModeOption }) {
         style={{ background: palette.panel }}
       >
         <div
-          className="absolute left-2 top-2 h-1 w-8 rounded-full opacity-70"
+          className="absolute left-2 top-2 h-1.5 w-9 rounded-full"
           style={{ background: option.swatch }}
         />
         <div
-          className="absolute left-2 top-5 h-1 w-12 rounded-full opacity-35"
+          className="absolute left-2 top-5 h-1 w-12 rounded-full opacity-40"
           style={{ background: palette.text }}
         />
         <div
@@ -125,8 +209,20 @@ function ThemePreview({ option }: { option: ThemeModeOption }) {
             className="absolute left-2 top-2 h-1 w-7 rounded-full opacity-45"
             style={{ background: palette.text }}
           />
+          <div
+            className="absolute right-2 top-1.5 h-3 w-3 rounded-full opacity-80"
+            style={{ background: option.swatch }}
+          />
         </div>
       </div>
+      {selected ? (
+        <span
+          className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[rgb(var(--accent-primary))] text-white shadow-sm"
+          aria-hidden
+        >
+          <Check className="h-2.5 w-2.5 stroke-[3]" />
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -149,17 +245,24 @@ export function ThemePresetGrid({ mode, options, disabled, onSelect }: ThemePres
             disabled={disabled}
             onClick={() => onSelect(option.value)}
             className={cn(
-              "min-w-0 rounded-md border p-2 text-left transition-[border-color,background-color,transform]",
+              "min-w-0 rounded-lg border p-2 text-left transition-[border-color,background-color,box-shadow]",
               selected
-                ? "border-[rgb(var(--accent-primary))] bg-[rgba(var(--accent-primary),0.08)]"
-                : "border-[var(--surface-border)] bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)]",
+                ? "border-[rgb(var(--accent-primary))] bg-[rgba(var(--accent-primary),0.09)] shadow-[0_0_0_1px_rgba(var(--accent-primary),0.2)]"
+                : "border-[var(--surface-border)] bg-[var(--surface-panel)] hover:border-[rgba(var(--accent-primary),0.35)] hover:bg-[var(--surface-hover)]",
               disabled && "cursor-not-allowed opacity-60"
             )}
           >
-            <ThemePreview option={option} />
-            <span className="mt-2 flex min-w-0 items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
-              {option.value === "system" && <Monitor className="h-3.5 w-3.5 shrink-0" />}
-              <span className="truncate">{option.label}</span>
+            <ThemePreview option={option} selected={selected} />
+            <span className="mt-2 flex min-w-0 items-center justify-between gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+              <span className="flex min-w-0 items-center gap-1.5">
+                {option.value === "system" && <Monitor className="h-3.5 w-3.5 shrink-0" />}
+                <span className="truncate">{option.label}</span>
+              </span>
+              <span
+                className="h-2 w-2 shrink-0 rounded-full opacity-85"
+                style={{ backgroundColor: option.swatch }}
+                aria-hidden
+              />
             </span>
           </button>
         );

@@ -134,12 +134,16 @@ export type ThemeMode =
   | "oled"
   | "deep-ocean"
   | "burgundy"
+  | "nord"
+  | "synthwave"
+  | "espresso"
   | "light"
   | "icy"
   | "paper"
   | "mint"
   | "lavender"
   | "cake"
+  | "sunrise"
   | "custom";
 
 export interface ThemeModeOption {
@@ -164,12 +168,16 @@ export const themeModeOptions: ThemeModeOption[] = [
   { value: "oled", label: "OLED Black", base: "dark", swatch: "#22d3ee" },
   { value: "deep-ocean", label: "Deep Ocean", base: "dark", swatch: "#2dd4bf" },
   { value: "burgundy", label: "Burgundy", base: "dark", swatch: "#fb7185" },
+  { value: "nord", label: "Nord", base: "dark", swatch: "#88c0d0" },
+  { value: "synthwave", label: "Synthwave", base: "dark", swatch: "#f472b6" },
+  { value: "espresso", label: "Espresso", base: "dark", swatch: "#e2a86b" },
   { value: "light", label: "Light", base: "light", swatch: "#e2e8f0" },
   { value: "icy", label: "Icy", base: "light", swatch: "#0ea5e9" },
   { value: "paper", label: "Paper", base: "light", swatch: "#d9b882" },
   { value: "mint", label: "Mint", base: "light", swatch: "#10b981" },
   { value: "lavender", label: "Lavender", base: "light", swatch: "#a855f7" },
   { value: "cake", label: "Cake", base: "light", swatch: "#f472b6" },
+  { value: "sunrise", label: "Sunrise", base: "light", swatch: "#f97316" },
 ];
 
 const themeModes = new Set<ThemeMode>([
@@ -332,11 +340,15 @@ const TINTED_THEME_MODES = new Set<ThemeMode>([
   "oled",
   "deep-ocean",
   "burgundy",
+  "nord",
+  "synthwave",
+  "espresso",
   "icy",
   "paper",
   "mint",
   "lavender",
   "cake",
+  "sunrise",
 ]);
 
 function applyThemeMode(mode: ThemeMode) {
