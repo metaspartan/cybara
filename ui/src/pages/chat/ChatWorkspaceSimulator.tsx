@@ -8,7 +8,6 @@ import {
   MousePointer2,
   Play,
   Power,
-  RefreshCw,
   RotateCcw,
   Smartphone,
   Volume1,
@@ -621,15 +620,6 @@ export function ChatWorkspaceSimulator({
             <Play className="h-3.5 w-3.5" />
           </button>
         )}
-        <button
-          type="button"
-          aria-label={`Refresh ${label}`}
-          className="rounded-md p-1.5 text-gray-500 hover:bg-white/[0.06] hover:text-gray-200"
-          disabled={busy || installingAutomation}
-          onClick={() => void refresh()}
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", busy && "animate-spin")} />
-        </button>
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-hidden bg-black/25 p-3">

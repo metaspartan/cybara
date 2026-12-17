@@ -884,6 +884,13 @@ const FALLBACK_PROVIDER_OPTIONS: ProviderOption[] = [
     authType: "none",
     requiresApiKey: false,
   },
+  {
+    id: "rad",
+    name: "RAD (Local)",
+    description: "Native Rust inference engine (default :6733)",
+    authType: "none",
+    requiresApiKey: false,
+  },
 ];
 
 const SetupWizard = () => {

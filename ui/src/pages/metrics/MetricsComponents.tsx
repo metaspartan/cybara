@@ -4,119 +4,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import type { SessionRuntimeMetrics } from "@/hooks/useApi";
 import { cacheReadSharePct, formatNumber } from "./metricsFormatting";
 
-export function MetricAreaChart({
-  rows,
-  strokeColor,
-  fillColor,
-  emptyLabel,
-}: {
-  rows: Array<{ label: string; value: number; detail?: string }>;
-  strokeColor: string;
-  fillColor: string;
-  emptyLabel: string;
-}) {
-  const width = 640;
-  const height = 180;
-  const maxValue = Math.max(1, ...rows.map((row) => row.value));
-  const points = rows.map((row, index) => {
-    const x = rows.length <= 1 ? width : (index / (rows.length - 1)) * width;
-    const y = height - (row.value / maxValue) * (height - 12) - 6;
-    return { x, y, row };
-  });
-  const linePath = points
-    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
-    .join(" ");
-  const areaPath =
-    points.length > 0
-      ? `M 0 ${height} ${linePath} L ${width} ${height} Z`
-      : `M 0 ${height} L ${width} ${height}`;
-
-  if (rows.length === 0) {
-    return (
-      <div className="flex h-48 items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] text-sm text-gray-500">
-        {emptyLabel}
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-48 w-full overflow-visible">
-        <path d={areaPath} fill={fillColor} opacity={0.16} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={strokeColor}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth={3}
-        />
-        {points.map((point, index) => (
-          <circle
-            key={`${point.row.label}:${index}`}
-            cx={point.x}
-            cy={point.y}
-            r={2.8}
-            fill={strokeColor}
-          >
-            <title>
-              {point.row.label}: {formatNumber(point.row.value)}
-              {point.row.detail ? ` (${point.row.detail})` : ""}
-            </title>
-          </circle>
-        ))}
-      </svg>
-      <div className="mt-2 flex justify-between text-xs text-gray-500">
-        <span>{rows[0]?.label}</span>
-        <span>{rows[rows.length - 1]?.label}</span>
-      </div>
-    </div>
-  );
-}
-
-export function MetricShareStack({
-  rows,
-  total,
-}: {
-  rows: Array<{ label: string; value: number; color: string }>;
-  total: number;
-}) {
-  const safeTotal =
-    total > 0 ? total : rows.reduce((sum, row) => sum + Math.max(0, row.value), 0) || 1;
-  return (
-    <div className="space-y-4">
-      <div className="flex h-4 overflow-hidden rounded-full bg-white/10">
-        {rows.map((row) => (
-          <div
-            key={row.label}
-            className={row.color}
-            style={{
-              width: `${Math.max(row.value > 0 ? 2 : 0, (row.value / safeTotal) * 100)}%`,
-            }}
-            title={`${row.label}: ${formatNumber(row.value)}`}
-          />
-        ))}
-      </div>
-      <div className="space-y-2">
-        {rows.map((row) => {
-          const pct = safeTotal > 0 ? (row.value / safeTotal) * 100 : 0;
-          return (
-            <div key={row.label} className="flex items-center justify-between gap-3 text-sm">
-              <div className="flex items-center gap-2">
-                <span className={`h-2.5 w-2.5 rounded-full ${row.color}`} />
-                <span className="text-gray-300">{row.label}</span>
-              </div>
-              <span className="text-gray-500">
-                {formatNumber(row.value)} · {pct.toFixed(1)}%
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export function MetricRankedRows({
   rows,
   accentClass,
@@ -127,7 +14,7 @@ export function MetricRankedRows({
   const maxValue = Math.max(1, ...rows.map((row) => row.value));
   if (rows.length === 0) {
     return (
-      <div className="rounded-lg border border-white/10 bg-white/[0.02] p-6 text-center text-sm text-gray-500">
+      <div className="rounded-lg border border-[var(--surface-border)] bg-[var(--glass-surface)] p-6 text-center text-sm text-[var(--text-muted)]">
         No ranked token data yet
       </div>
     );
@@ -139,14 +26,18 @@ export function MetricRankedRows({
         <div key={`${row.label}:${row.detail || ""}`} className="space-y-1.5">
           <div className="flex items-center justify-between gap-3 text-sm">
             <div className="min-w-0">
-              <p className="truncate text-gray-200">{row.label}</p>
-              {row.detail && <p className="truncate text-xs text-gray-500">{row.detail}</p>}
+              <p className="truncate font-medium text-[var(--text-primary)]">{row.label}</p>
+              {row.detail && (
+                <p className="truncate text-xs text-[var(--text-muted)]">{row.detail}</p>
+              )}
             </div>
-            <span className="shrink-0 text-gray-400">{formatNumber(row.value)}</span>
+            <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">
+              {formatNumber(row.value)}
+            </span>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-white/10">
+          <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-raised)]">
             <div
-              className={`h-full rounded-full ${accentClass}`}
+              className={`h-full rounded-full transition-all duration-300 ${accentClass}`}
               style={{ width: `${Math.max(3, (row.value / maxValue) * 100)}%` }}
             />
           </div>
@@ -210,17 +101,17 @@ export function SessionRuntimeTable({
               ))}
             </div>
             <div className="overflow-x-auto">
-              <table className="min-w-[1040px] w-full text-left text-sm">
+              <table className="min-w-[900px] w-full text-left text-sm">
                 <thead className="bg-[var(--surface-raised)] text-[11px] uppercase text-[var(--text-muted)]">
                   <tr>
-                    <th className="px-5 py-3 font-medium">Chat</th>
-                    <th className="px-4 py-3 font-medium">Provider / model</th>
-                    <th className="px-4 py-3 text-right font-medium">Input</th>
-                    <th className="px-4 py-3 text-right font-medium">Output</th>
-                    <th className="px-4 py-3 text-right font-medium">Cache read / write</th>
-                    <th className="px-4 py-3 text-right font-medium">Speed</th>
-                    <th className="px-4 py-3 text-right font-medium">TTFT</th>
-                    <th className="px-5 py-3 text-right font-medium">Compaction</th>
+                    <th className="px-4 py-3 font-medium">Chat</th>
+                    <th className="px-3 py-3 font-medium">Provider / model</th>
+                    <th className="px-3 py-3 text-right font-medium">Input</th>
+                    <th className="px-3 py-3 text-right font-medium">Output</th>
+                    <th className="px-3 py-3 text-right font-medium">Cache read / write</th>
+                    <th className="px-3 py-3 text-right font-medium">Speed</th>
+                    <th className="px-3 py-3 text-right font-medium">TTFT</th>
+                    <th className="px-4 py-3 text-right font-medium">Compaction</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--surface-border)]">
@@ -229,38 +120,38 @@ export function SessionRuntimeTable({
                       key={session.sessionId}
                       className="transition-colors hover:bg-[var(--surface-hover)]"
                     >
-                      <td className="max-w-[280px] px-5 py-3">
+                      <td className="max-w-[220px] px-4 py-3">
                         <p className="truncate font-medium text-gray-100">{session.title}</p>
                         <p className="mt-0.5 truncate text-xs text-gray-500">
                           {session.callCount} call
                           {session.callCount === 1 ? "" : "s"}
                         </p>
                       </td>
-                      <td className="max-w-[220px] px-4 py-3">
+                      <td className="max-w-[180px] px-3 py-3">
                         <p className="truncate text-gray-300">{session.model || "Unknown model"}</p>
                         <p className="truncate text-xs text-gray-500">
                           {session.provider || "Unknown provider"}
                         </p>
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-gray-300">
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-gray-300">
                         {formatNumber(session.inputTokens)}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-gray-300">
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-gray-300">
                         {formatNumber(session.outputTokens)}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-[rgb(var(--accent-primary))]">
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-[rgb(var(--accent-primary))]">
                         {formatNumber(session.cachedInputTokens)} /{" "}
                         {formatNumber(session.cacheWriteTokens)}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-gray-300">
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-gray-300">
                         {session.tokensPerSecond === null
                           ? "--"
                           : `${session.tokensPerSecond} tok/s`}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-gray-300">
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-gray-300">
                         {formatLatency(session.firstTokenMs)}
                       </td>
-                      <td className="px-5 py-3 text-right tabular-nums text-gray-300">
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-gray-300">
                         {session.compactionCount > 0
                           ? `${session.compactionCount} · ${formatNumber(session.compactedTokens)}`
                           : "--"}
@@ -409,16 +300,24 @@ export function StatCard({
   loading?: boolean;
 }) {
   return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="flex items-center gap-2 mb-2">
-          <div className={`p-2 rounded-lg ${bgColor}`}>{icon}</div>
-          <span className="text-sm text-gray-400">{label}</span>
+    <Card
+      className="relative overflow-hidden transition-[border-color,box-shadow] hover:border-[rgba(var(--accent-primary),0.4)] hover:shadow-[0_8px_24px_-14px_rgba(var(--accent-primary),0.3)]"
+      style={{
+        backgroundImage:
+          "radial-gradient(circle at top right, rgba(var(--accent-primary), 0.08), transparent 65%)",
+      }}
+    >
+      <CardContent className="p-3.5">
+        <div className="mb-2 flex items-center gap-2">
+          <div className={`shrink-0 rounded-lg p-1.5 ${bgColor}`}>{icon}</div>
+          <span className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            {label}
+          </span>
         </div>
         {loading ? (
-          <div className="h-8 w-24 animate-pulse rounded bg-white/10" />
+          <div className="h-7 w-24 animate-pulse rounded bg-white/10" />
         ) : (
-          <p className={`text-2xl font-bold ${color}`}>{value}</p>
+          <p className={`text-xl font-bold tracking-tight tabular-nums ${color}`}>{value}</p>
         )}
       </CardContent>
     </Card>

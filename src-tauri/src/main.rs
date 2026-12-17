@@ -342,7 +342,7 @@ fn wait_for_server_ready(
         if gateway::is_compatible_gateway_at(&endpoint.addr, expected_version) {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(150));
+        std::thread::sleep(Duration::from_millis(50));
     }
     false
 }
@@ -436,13 +436,83 @@ fn cybara_api_key() -> Result<Option<String>, String> {
     }
 }
 
-fn file_path_from_args(args: &[String]) -> Option<String> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct IdeLaunchTarget {
+    path: String,
+    is_dir: bool,
+    line: Option<u32>,
+}
+
+fn split_path_and_line(raw: &str) -> (&str, Option<u32>) {
+    let trimmed = raw.trim();
+    if let Some((prefix, suffix)) = trimmed.rsplit_once(':')
+        && !prefix.is_empty()
+        && !(prefix.len() == 1 && prefix.chars().all(|ch| ch.is_ascii_alphabetic()))
+        && !suffix.is_empty()
+        && suffix.chars().all(|ch| ch.is_ascii_digit())
+        && let Ok(line) = suffix.parse::<u32>()
+        && line > 0
+    {
+        return (prefix, Some(line));
+    }
+    (trimmed, None)
+}
+
+fn resolve_candidate_path(raw: &str, cwd: Option<&str>) -> Option<(PathBuf, Option<u32>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(url) = tauri::Url::parse(trimmed)
+        && url.scheme() == "file"
+        && let Ok(file_path) = url.to_file_path()
+    {
+        return Some((file_path, None));
+    }
+    let (candidate_str, line) = split_path_and_line(trimmed);
+    let candidate = PathBuf::from(candidate_str);
+    if candidate.is_absolute() {
+        return Some((candidate, line));
+    }
+    if let Some(base) = cwd.filter(|value| !value.trim().is_empty()) {
+        return Some((PathBuf::from(base).join(candidate), line));
+    }
+    std::env::current_dir().ok().map(|dir| (dir.join(candidate), line))
+}
+
+fn ide_target_from_path(path: &std::path::Path, line: Option<u32>) -> Option<IdeLaunchTarget> {
+    let metadata = std::fs::metadata(path).ok()?;
+    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let normalized = canonical.to_string_lossy();
+    let cleaned = normalized
+        .strip_prefix(r"\\?\")
+        .unwrap_or(normalized.as_ref())
+        .to_string();
+    let is_dir = metadata.is_dir();
+    Some(IdeLaunchTarget {
+        path: cleaned,
+        is_dir,
+        line: if is_dir { None } else { line },
+    })
+}
+
+fn ide_target_from_args(args: &[String], cwd: Option<&str>) -> Option<IdeLaunchTarget> {
     for arg in args.iter().skip(1) {
         if arg.starts_with('-') {
             continue;
         }
-        if std::path::Path::new(arg).exists() {
-            return Some(arg.clone());
+        let Some((candidate, line)) = resolve_candidate_path(arg, cwd) else {
+            continue;
+        };
+        if let Some(target) = ide_target_from_path(&candidate, line) {
+            return Some(target);
+        }
+        if line.is_some()
+            && let Some((raw_candidate, _)) = resolve_candidate_path(arg.trim(), cwd)
+            && raw_candidate != candidate
+            && let Some(target) = ide_target_from_path(&raw_candidate, None)
+        {
+            return Some(target);
         }
     }
     None
@@ -505,36 +575,47 @@ fn get_gateway_url(app: tauri::AppHandle) -> String {
     gateway_endpoint(&app).url
 }
 
-fn ide_url_for_path(base_url: &str, path: &str) -> Option<tauri::Url> {
+fn ide_url_for_target(base_url: &str, target: &IdeLaunchTarget) -> Option<tauri::Url> {
     let mut url = tauri::Url::parse(base_url).ok()?;
     url.set_path("/ide");
-    url.query_pairs_mut().append_pair("path", path);
+    {
+        let mut pairs = url.query_pairs_mut();
+        if target.is_dir {
+            pairs.append_pair("workspacePath", &target.path);
+        } else {
+            pairs.append_pair("path", &target.path);
+            if let Some(line) = target.line {
+                pairs.append_pair("line", &line.to_string());
+            }
+        }
+    }
     Some(url)
 }
 
-fn set_pending_open(app: &tauri::AppHandle, path: String) {
+fn set_pending_open(app: &tauri::AppHandle, target: IdeLaunchTarget) {
     if let Some(state) = app.try_state::<PendingOpen>() {
         if let Ok(mut guard) = state.0.lock() {
-            *guard = Some(path);
+            *guard = Some(target);
         }
     }
 }
 
-fn take_pending_open(app: &tauri::AppHandle) -> Option<String> {
+fn take_pending_open(app: &tauri::AppHandle) -> Option<IdeLaunchTarget> {
     app.try_state::<PendingOpen>()
         .and_then(|state| state.0.lock().ok().and_then(|mut guard| guard.take()))
 }
 
-fn open_path_in_ide(app: &tauri::AppHandle, path: &str) {
+fn open_target_in_ide(app: &tauri::AppHandle, target: IdeLaunchTarget) {
     let endpoint = gateway_endpoint(app);
     if !gateway::is_compatible_gateway_at(&endpoint.addr, env!("CARGO_PKG_VERSION")) {
-        set_pending_open(app, path.to_string());
+        set_pending_open(app, target);
         return;
     }
     if let Some(window) = app.get_webview_window("main") {
-        if let Some(url) = ide_url_for_path(&endpoint.url, path) {
+        if let Some(url) = ide_url_for_target(&endpoint.url, &target) {
             let _ = window.navigate(url);
         }
+        let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
@@ -545,8 +626,8 @@ fn navigate_after_ready(app: &tauri::AppHandle) {
     let endpoint = gateway_endpoint(app);
     if let Some(window) = app.get_webview_window("main") {
         let url = pending
-            .as_deref()
-            .and_then(|path| ide_url_for_path(&endpoint.url, path))
+            .as_ref()
+            .and_then(|target| ide_url_for_target(&endpoint.url, target))
             .or_else(|| {
                 window
                     .url()
@@ -955,10 +1036,10 @@ fn wait_for_existing_gateway(
                     return;
                 }
                 gateway::GatewayProbeStatus::Busy => {
-                    std::thread::sleep(Duration::from_millis(500));
+                    std::thread::sleep(Duration::from_millis(100));
                 }
                 gateway::GatewayProbeStatus::UnhealthyCybara { .. } => {
-                    std::thread::sleep(Duration::from_millis(500));
+                    std::thread::sleep(Duration::from_millis(100));
                 }
                 gateway::GatewayProbeStatus::NonCybara => {
                     release_sidecar_launch(&app, generation);
@@ -1334,10 +1415,11 @@ fn main() {
 
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if let Some(path) = file_path_from_args(&argv) {
-                open_path_in_ide(app, &path);
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            if let Some(target) = ide_target_from_args(&argv, Some(&cwd)) {
+                open_target_in_ide(app, target);
             } else if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
             }
@@ -1419,8 +1501,10 @@ fn main() {
             app.manage(desktop_update::DesktopUpdateManager::default());
             tray::setup(app)?;
 
-            if let Some(path) = file_path_from_args(&std::env::args().collect::<Vec<_>>()) {
-                set_pending_open(app.handle(), path);
+            if let Some(target) =
+                ide_target_from_args(&std::env::args().collect::<Vec<_>>(), None)
+            {
+                set_pending_open(app.handle(), target);
             }
 
             start_gateway_watchdog(app.handle().clone());
@@ -1446,11 +1530,11 @@ fn main() {
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
             for url in urls {
-                if let Ok(path) = url.to_file_path() {
-                    if let Some(path) = path.to_str() {
-                        open_path_in_ide(app_handle, path);
-                        break;
-                    }
+                if let Ok(path) = url.to_file_path()
+                    && let Some(target) = ide_target_from_path(&path, None)
+                {
+                    open_target_in_ide(app_handle, target);
+                    break;
                 }
             }
         }
@@ -1471,7 +1555,7 @@ struct GatewaySupervisionState(std::sync::Mutex<gateway_supervision::GatewaySupe
 
 struct GatewayOwnershipState(std::sync::Mutex<gateway_ownership::GatewayOwnershipController>);
 
-struct PendingOpen(std::sync::Mutex<Option<String>>);
+struct PendingOpen(std::sync::Mutex<Option<IdeLaunchTarget>>);
 
 struct GatewayStartupState(std::sync::Mutex<GatewayStartupStatus>);
 
@@ -1479,7 +1563,10 @@ struct GatewayRuntimeState(std::sync::Mutex<gateway::GatewayEndpoint>);
 
 #[cfg(test)]
 mod tests {
-    use super::{gateway_url_for_location, gateway_version_failure, write_theme_file};
+    use super::{
+        IdeLaunchTarget, gateway_url_for_location, gateway_version_failure, ide_target_from_args,
+        ide_url_for_target, split_path_and_line, write_theme_file,
+    };
 
     #[test]
     fn theme_export_writes_valid_json_to_theme_file() {
@@ -1551,5 +1638,67 @@ mod tests {
         let recovered =
             gateway_url_for_location("http://127.0.0.1:4269", &current).expect("build initial URL");
         assert_eq!(recovered.as_str(), "http://127.0.0.1:4269/");
+    }
+
+    #[test]
+    fn split_path_and_line_handles_drive_letters_and_line_suffixes() {
+        assert_eq!(split_path_and_line("src/main.rs:42"), ("src/main.rs", Some(42)));
+        assert_eq!(
+            split_path_and_line(r"C:\repo\app.ts:18"),
+            (r"C:\repo\app.ts", Some(18))
+        );
+        assert_eq!(split_path_and_line(r"C:\repo\app.ts"), (r"C:\repo\app.ts", None));
+        assert_eq!(split_path_and_line("src/main.rs:0"), ("src/main.rs:0", None));
+    }
+
+    #[test]
+    fn ide_target_from_args_resolves_relative_files_directories_and_lines() {
+        let root = std::env::temp_dir().join(format!("cybara-open-target-{}", std::process::id()));
+        let nested = root.join("src");
+        std::fs::create_dir_all(&nested).expect("create temp workspace");
+        let sample_file = nested.join("hello.ts");
+        std::fs::write(&sample_file, "export const x = 1;\n").expect("write sample file");
+
+        let cwd = root.to_string_lossy().into_owned();
+        let file_target = ide_target_from_args(
+            &[
+                "cybara".into(),
+                "--verbose".into(),
+                "src/hello.ts:12".into(),
+            ],
+            Some(&cwd),
+        )
+        .expect("resolve file target");
+        assert!(!file_target.is_dir);
+        assert_eq!(file_target.line, Some(12));
+        assert!(file_target.path.ends_with("hello.ts"));
+
+        let dir_target =
+            ide_target_from_args(&["cybara".into(), "src".into()], Some(&cwd))
+                .expect("resolve directory target");
+        assert!(dir_target.is_dir);
+        assert_eq!(dir_target.line, None);
+
+        let file_url =
+            ide_url_for_target("http://127.0.0.1:4269", &file_target).expect("build file ide url");
+        assert_eq!(file_url.path(), "/ide");
+        let file_pairs: std::collections::HashMap<_, _> = file_url.query_pairs().collect();
+        assert_eq!(file_pairs.get("line").map(AsRef::as_ref), Some("12"));
+        assert!(file_pairs.contains_key("path"));
+
+        let dir_url = ide_url_for_target(
+            "http://127.0.0.1:4269",
+            &IdeLaunchTarget {
+                path: dir_target.path.clone(),
+                is_dir: true,
+                line: None,
+            },
+        )
+        .expect("build dir ide url");
+        let dir_pairs: std::collections::HashMap<_, _> = dir_url.query_pairs().collect();
+        assert!(dir_pairs.contains_key("workspacePath"));
+        assert!(!dir_pairs.contains_key("path"));
+
+        std::fs::remove_dir_all(root).expect("cleanup temp workspace");
     }
 }

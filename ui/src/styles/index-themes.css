@@ -186,6 +186,36 @@ html.light[data-theme-mode="cake"] body::before {
     radial-gradient(circle at 85% 30%, rgba(250, 205, 170, 0.18) 0%, transparent 50%);
 }
 
+html[data-theme-mode="sunrise"] {
+  --text-secondary: #5c4b3d;
+  --text-muted: #7a6553;
+  --text-subtle: #998270;
+  --icon-muted: #7c6755;
+  --icon-hover: #2c241d;
+  background-color: #fbf6f0;
+  --surface-backdrop: #fbf6f0;
+  --surface-panel: #fffdf9;
+  --surface-raised: #f3e8db;
+  --surface-hover: #f3e8db;
+  --surface-border: rgba(154, 92, 42, 0.14);
+  --glass-border: rgba(154, 92, 42, 0.12);
+  --glass-surface: rgba(249, 115, 22, 0.04);
+  --glass-bg: rgba(255, 253, 249, 0.82);
+  --glass-bg-strong: rgba(251, 246, 240, 0.96);
+  --context-ring-inner: #fffdf9;
+  --context-tooltip-bg: rgba(255, 253, 249, 0.97);
+  --context-tooltip-border: rgba(154, 92, 42, 0.18);
+  --chat-environment-panel-bg: #fffdf9;
+  --chat-environment-panel-border: rgba(154, 92, 42, 0.18);
+  --workspace-open-menu-bg: #fffdf9;
+}
+
+html.light[data-theme-mode="sunrise"] body::before {
+  background:
+    radial-gradient(circle at 14% 46%, rgba(251, 146, 60, 0.18) 0%, transparent 50%),
+    radial-gradient(circle at 86% 26%, rgba(253, 186, 116, 0.18) 0%, transparent 50%);
+}
+
 html[data-theme-mode="midnight"] {
   --text-secondary: #c7c1d5;
   --text-muted: #9991aa;

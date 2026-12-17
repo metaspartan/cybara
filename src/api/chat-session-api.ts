@@ -78,11 +78,16 @@ export interface ChatSessionLoadOptions {
 }
 
 const persistedSessionLoadMemo = new Map<string, PersistedSessionMemoEntry>();
+const sessionMutationVersions = new Map<string, number>();
 const persistedSessionFingerprintStatement = db.prepare(
-  "SELECT COUNT(*) AS count, COALESCE(SUM(length(metadata)), 0) AS metaBytes, COALESCE(SUM(length(content)), 0) AS contentBytes, COALESCE(MAX(created_at), '') AS maxCreated FROM session_messages WHERE session_id = ?"
+  "SELECT COUNT(*) AS count, COALESCE(MAX(id), 0) AS maxId, COALESCE(MAX(created_at), '') AS maxCreated FROM session_messages WHERE session_id = ?"
+);
+const persistedSessionHeaderStatement = db.prepare(
+  "SELECT updated_at AS updatedAt, context_state AS contextState FROM chat_sessions WHERE id = ?"
 );
 
 function clearPersistedSessionLoadMemo(sessionId: string): void {
+  sessionMutationVersions.set(sessionId, (sessionMutationVersions.get(sessionId) ?? 0) + 1);
   persistedSessionLoadMemo.delete(`${sessionId}:full`);
   persistedSessionLoadMemo.delete(`${sessionId}:deferred`);
 }
@@ -93,14 +98,15 @@ async function loadPersistedSessionMemoized(
 ): Promise<PersistedSessionMemoEntry> {
   const row = persistedSessionFingerprintStatement.get(sessionId) as {
     count: number;
-    metaBytes: number;
-    contentBytes: number;
+    maxId: number;
     maxCreated: string;
   };
-  const instructionState = db
-    .prepare("SELECT context_state FROM chat_sessions WHERE id = ?")
-    .get(sessionId) as { context_state: string | null } | null;
-  const fingerprint = `${row.count}:${row.metaBytes}:${row.contentBytes}:${row.maxCreated}:${instructionState?.context_state ?? ""}`;
+  const header = persistedSessionHeaderStatement.get(sessionId) as {
+    updatedAt: string | null;
+    contextState: string | null;
+  } | null;
+  const mutationVersion = sessionMutationVersions.get(sessionId) ?? 0;
+  const fingerprint = `${row.count}:${row.maxId}:${row.maxCreated}:${header?.updatedAt ?? ""}:${header?.contextState ?? ""}:${mutationVersion}`;
   const memoKey = `${sessionId}:${options.deferHistoricalMetadata ? "deferred" : "full"}`;
   const existing = persistedSessionLoadMemo.get(memoKey);
   if (existing?.fingerprint === fingerprint) return existing;

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from "react";
 import {
   ArrowDownUp,
   Brain,
@@ -10,9 +10,10 @@ import {
   FilePlus2,
   FileText,
   FolderOpen,
+  Image as ImageIcon,
+  ImagePlus,
   Moon,
   Plus,
-  RefreshCw,
   Save,
   Search,
   Sparkles,
@@ -27,6 +28,12 @@ import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { PageLayout } from "@/components/layout";
 import { memoryApi } from "@/lib/api";
 import { dreamApi } from "@/lib/api/dream";
+import {
+  memoryImageApi,
+  readImageFileAsDataUrl,
+  resolveMemoryImageUrl,
+  type MemoryImageRef,
+} from "@/lib/api/memory-images";
 import { useMemory, useSearchMemory, useDeleteMemory, useUpdateMemory } from "../hooks/useApi";
 import { useUIStore } from "../stores/uiStore";
 import type { MemoryEntry } from "../types";
@@ -53,6 +60,32 @@ type CreateMode = "existing" | "new";
 type EntrySort = "newest" | "oldest";
 
 const SKELETON_ROWS = ["sk-1", "sk-2", "sk-3", "sk-4"];
+const MEMORY_PAGE_SIZE = 60;
+
+function extractInlineMemoryImages(content: string): MemoryImageRef[] {
+  const refs: MemoryImageRef[] = [];
+  const seen = new Set<string>();
+  for (const match of content.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)) {
+    const url = (match[2] ?? "").trim();
+    if (!url || seen.has(url)) continue;
+    if (!url.startsWith("/api/memory/images/") && !/^https?:\/\//i.test(url)) continue;
+    seen.add(url);
+    refs.push({ alt: (match[1] ?? "").trim() || "Memory image", url });
+  }
+  return refs;
+}
+
+function getEntryImages(entry: MemoryEntry): MemoryImageRef[] {
+  if (Array.isArray(entry.images) && entry.images.length > 0) return entry.images;
+  return extractInlineMemoryImages(entry.content);
+}
+
+function stripImageMarkdown(content: string): string {
+  return content
+    .replace(/!\[[^\]]*\]\([^)\s]+\)/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
 function parseMemoryDate(entry: MemoryEntry): Date | null {
   if (entry.date && entry.timestamp) {
@@ -287,7 +320,10 @@ function MemoryFileSidebar({
                     </span>
                   </div>
                   <p className="mt-0.5 truncate text-xs text-gray-500">
-                    {latest ? latest.content : "Empty file"}
+                    {latest
+                      ? stripImageMarkdown(latest.content) ||
+                        (getEntryImages(latest).length > 0 ? "Visual memory" : "Empty entry")
+                      : "Empty file"}
                   </p>
                 </div>
                 <ChevronRight
@@ -320,6 +356,7 @@ function MemoryEntryCard({
   onStartEdit,
   onCopy,
   onDelete,
+  onOpenImage,
 }: {
   file: string;
   entry: MemoryEntry;
@@ -331,7 +368,11 @@ function MemoryEntryCard({
   onStartEdit: () => void;
   onCopy: () => Promise<void>;
   onDelete: () => void;
+  onOpenImage: (image: MemoryImageRef) => void;
 }) {
+  const images = getEntryImages(entry);
+  const displayText = stripImageMarkdown(entry.content);
+
   return (
     <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4 transition-colors hover:border-white/20">
       {isEditing ? (
@@ -339,13 +380,13 @@ function MemoryEntryCard({
           onSubmit={(e) => {
             e.preventDefault();
             const formData = new FormData(e.currentTarget);
-            void onSaveEdit(file, entry.index, String(formData.get("content") ?? ""));
+            void onSaveEdit(file, entry.index ?? 0, String(formData.get("content") ?? ""));
           }}
           className="space-y-3"
         >
           <Textarea
             name="content"
-            aria-label={`Edit memory entry ${entry.index + 1}`}
+            aria-label={`Edit memory entry ${(entry.index ?? 0) + 1}`}
             defaultValue={entry.content}
             rows={4}
             autoFocus
@@ -375,12 +416,50 @@ function MemoryEntryCard({
         </form>
       ) : (
         <>
-          <p className="whitespace-pre-wrap text-sm leading-6 text-gray-200">{entry.content}</p>
+          {displayText ? (
+            <p className="whitespace-pre-wrap text-sm leading-6 text-gray-200">{displayText}</p>
+          ) : null}
+          {images.length > 0 ? (
+            <div
+              className={`grid gap-2 ${displayText ? "mt-3" : ""} ${
+                images.length === 1 ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-3"
+              }`}
+            >
+              {images.map((image) => (
+                <button
+                  key={image.url}
+                  type="button"
+                  onClick={() => onOpenImage(image)}
+                  className="group relative overflow-hidden rounded-xl border border-white/10 bg-black/30 text-left"
+                >
+                  <img
+                    src={resolveMemoryImageUrl(image.url)}
+                    alt={image.alt}
+                    loading="lazy"
+                    className={`w-full object-cover transition-transform duration-300 group-hover:scale-[1.02] ${
+                      images.length === 1 ? "max-h-72" : "h-36"
+                    }`}
+                  />
+                  {image.alt && image.alt !== "Memory image" ? (
+                    <span className="block truncate bg-black/50 px-2.5 py-1 text-[11px] text-gray-300">
+                      {image.alt}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
             <div className="flex items-center gap-2 text-xs text-gray-500">
               <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-gray-300">
-                #{entry.index + 1}
+                #{(entry.index ?? 0) + 1}
               </span>
+              {images.length > 0 ? (
+                <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                  <ImageIcon className="h-2.5 w-2.5" />
+                  {images.length}
+                </span>
+              ) : null}
               <span title={formatMemoryDate(entry)}>{formatMemoryRelative(entry)}</span>
               <span className="hidden text-gray-600 sm:inline">·</span>
               <span className="hidden text-[11px] text-gray-500 sm:inline">
@@ -392,7 +471,7 @@ function MemoryEntryCard({
                 variant="ghost"
                 size="sm"
                 onClick={() => void onCopy()}
-                aria-label={`Copy memory entry ${entry.index + 1}`}
+                aria-label={`Copy memory entry ${(entry.index ?? 0) + 1}`}
               >
                 {isCopied ? (
                   <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -404,7 +483,7 @@ function MemoryEntryCard({
                 variant="ghost"
                 size="sm"
                 onClick={onStartEdit}
-                aria-label={`Edit memory entry ${entry.index + 1}`}
+                aria-label={`Edit memory entry ${(entry.index ?? 0) + 1}`}
               >
                 <Edit2 className="h-3.5 w-3.5" />
               </Button>
@@ -412,7 +491,7 @@ function MemoryEntryCard({
                 variant="ghost"
                 size="sm"
                 onClick={onDelete}
-                aria-label={`Delete memory entry ${entry.index + 1}`}
+                aria-label={`Delete memory entry ${(entry.index ?? 0) + 1}`}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
@@ -429,6 +508,10 @@ function MemoryCreateModal({
   createMode,
   memory,
   selectedFile,
+  attachedImages,
+  uploadingImage,
+  onAttachFiles,
+  onRemoveImage,
   onClose,
   onChangeMode,
   onSubmit,
@@ -437,10 +520,16 @@ function MemoryCreateModal({
   createMode: CreateMode;
   memory: MemoryFileRecord[];
   selectedFile: string | null;
+  attachedImages: MemoryImageRef[];
+  uploadingImage: boolean;
+  onAttachFiles: (files: FileList | File[]) => Promise<void>;
+  onRemoveImage: (url: string) => void;
   onClose: () => void;
   onChangeMode: (mode: CreateMode) => void;
   onSubmit: (formData: FormData) => Promise<void>;
 }) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   return (
     <Modal
       isOpen={isOpen}
@@ -502,10 +591,68 @@ function MemoryCreateModal({
         <Textarea
           name="content"
           label="Content"
-          placeholder="Enter durable memory content..."
-          rows={6}
-          required
+          placeholder="Enter durable memory content (or attach an image below)..."
+          rows={5}
+          required={attachedImages.length === 0}
         />
+
+        <div className="space-y-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            multiple
+            className="hidden"
+            onChange={(event) => {
+              if (event.target.files?.length) {
+                void onAttachFiles(event.target.files);
+                event.target.value = "";
+              }
+            }}
+          />
+          <div className="flex items-center justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              isLoading={uploadingImage}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImagePlus className="h-4 w-4 text-sky-300" />
+              Attach Image
+            </Button>
+            {attachedImages.length > 0 ? (
+              <span className="text-[11px] text-gray-400">
+                {attachedImages.length} {attachedImages.length === 1 ? "image" : "images"} attached
+              </span>
+            ) : null}
+          </div>
+          {attachedImages.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {attachedImages.map((img) => (
+                <div
+                  key={img.url}
+                  className="relative h-16 w-20 overflow-hidden rounded-lg border border-white/15 bg-black/40"
+                >
+                  <img
+                    src={resolveMemoryImageUrl(img.url)}
+                    alt={img.alt}
+                    className="h-full w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onRemoveImage(img.url)}
+                    aria-label={`Remove ${img.alt}`}
+                    className="absolute right-1 top-1 rounded-full bg-black/70 p-0.5 text-white hover:bg-black"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
         <div className="flex justify-end gap-3">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
@@ -519,14 +666,22 @@ function MemoryCreateModal({
 
 export function Memory() {
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [fileFilter, setFileFilter] = useState("");
+  const deferredFileFilter = useDeferredValue(fileFilter);
   const [entrySort, setEntrySort] = useState<EntrySort>("newest");
+  const [imagesOnly, setImagesOnly] = useState(false);
+  const [visibleEntryLimit, setVisibleEntryLimit] = useState(MEMORY_PAGE_SIZE);
   const [createMode, setCreateMode] = useState<CreateMode>("existing");
   const [quickDraft, setQuickDraft] = useState("");
+  const [quickImages, setQuickImages] = useState<MemoryImageRef[]>([]);
+  const [modalImages, setModalImages] = useState<MemoryImageRef[]>([]);
+  const [uploadingQuickImage, setUploadingQuickImage] = useState(false);
+  const [uploadingModalImage, setUploadingModalImage] = useState(false);
   const [isQuickSaving, setIsQuickSaving] = useState(false);
   const [isDreaming, setIsDreaming] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<MemoryImageRef | null>(null);
   const [memStatus, setMemStatus] = useState<MemoryStoreStatus | null>(null);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<{ file: string; entry: MemoryEntry } | null>(
@@ -538,6 +693,7 @@ export function Memory() {
   const [isCreating, setIsCreating] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const quickImageInputRef = useRef<HTMLInputElement>(null);
 
   const refreshStatus = useCallback(async () => {
     const res = await memoryApi.status();
@@ -578,7 +734,7 @@ export function Memory() {
   }, []);
 
   const { data: memoryData, isLoading, refetch: refetchMemory } = useMemory();
-  const { data: searchResults, isFetching: isSearching } = useSearchMemory(searchQuery);
+  const { data: searchResults, isFetching: isSearching } = useSearchMemory(deferredSearchQuery);
   const { addToast } = useUIStore();
 
   const deleteMemory = useDeleteMemory();
@@ -595,10 +751,10 @@ export function Memory() {
   );
 
   const visibleFiles = useMemo(() => {
-    const needle = fileFilter.trim().toLowerCase();
+    const needle = deferredFileFilter.trim().toLowerCase();
     if (!needle) return memory;
     return memory.filter((mem) => mem.file.toLowerCase().includes(needle));
-  }, [fileFilter, memory]);
+  }, [deferredFileFilter, memory]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -611,14 +767,36 @@ export function Memory() {
     }
   }, [isLoading, memory, selectedFile]);
 
-  const handleRefreshAll = async () => {
-    setIsRefreshing(true);
-    try {
-      await Promise.all([refetchMemory(), refreshStatus()]);
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
+  const uploadImageFiles = useCallback(
+    async (files: FileList | File[], target: "quick" | "modal"): Promise<void> => {
+      const list = Array.from(files).filter((file) => file.type.startsWith("image/"));
+      if (list.length === 0) return;
+      const setBusy = target === "quick" ? setUploadingQuickImage : setUploadingModalImage;
+      const setImages = target === "quick" ? setQuickImages : setModalImages;
+      setBusy(true);
+      try {
+        const uploaded = await Promise.all(
+          list.slice(0, 6).map(async (file): Promise<MemoryImageRef> => {
+            const dataUrl = await readImageFileAsDataUrl(file);
+            const alt = file.name.replace(/\.[^.]+$/, "").trim() || "Memory image";
+            const res = await memoryImageApi.upload({ data_url: dataUrl, alt });
+            if (!res.success || !res.data?.success || !res.data.image) {
+              throw new Error(res.error || "Failed to upload memory image");
+            }
+            return { alt: res.data.image.alt, url: res.data.image.url };
+          })
+        );
+        if (uploaded.length > 0) {
+          setImages((prev) => [...prev, ...uploaded]);
+        }
+      } catch (error) {
+        addToast("error", error instanceof Error ? error.message : "Failed to upload image");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [addToast]
+  );
 
   const handleDreamNow = async () => {
     setIsDreaming(true);
@@ -704,14 +882,18 @@ export function Memory() {
   const handleCreate = async (formData: FormData) => {
     const file = String(formData.get("file") ?? "").trim();
     const content = String(formData.get("content") ?? "").trim();
-    if (!file || !content) return;
+    if (!file || (!content && modalImages.length === 0)) return;
     try {
-      const result = await memoryApi.createFile(file, content);
+      const result =
+        modalImages.length > 0
+          ? await memoryImageApi.createMemoryEntry({ file, content, images: modalImages })
+          : await memoryApi.createFile(file, content);
       if (!result.success || !result.data?.success) {
         throw new Error(result.error || "Failed to create memory");
       }
       addToast("success", result.data.appended ? "Memory entry added" : "Memory file created");
       setSelectedFile(result.data.file);
+      setModalImages([]);
       setIsCreating(false);
       await Promise.all([refetchMemory(), refreshStatus()]);
     } catch (error) {
@@ -721,14 +903,22 @@ export function Memory() {
 
   const handleQuickAppend = async () => {
     const content = quickDraft.trim();
-    if (!selectedFile || !content || isQuickSaving) return;
+    if (!selectedFile || (!content && quickImages.length === 0) || isQuickSaving) return;
     setIsQuickSaving(true);
     try {
-      const result = await memoryApi.createFile(selectedFile, content);
+      const result =
+        quickImages.length > 0
+          ? await memoryImageApi.createMemoryEntry({
+              file: selectedFile,
+              content,
+              images: quickImages,
+            })
+          : await memoryApi.createFile(selectedFile, content);
       if (!result.success || !result.data?.success) {
         throw new Error(result.error || "Failed to add memory entry");
       }
       setQuickDraft("");
+      setQuickImages([]);
       addToast("success", `Added entry to ${selectedFile}`);
       await Promise.all([refetchMemory(), refreshStatus()]);
     } catch (error) {
@@ -740,15 +930,29 @@ export function Memory() {
 
   const openCreateModal = (mode: CreateMode) => {
     setCreateMode(memory.length === 0 ? "new" : mode);
+    setModalImages([]);
     setIsCreating(true);
   };
 
   const selectedMemory = memory.find((m) => m.file === selectedFile);
   const sortedSelectedEntries = useMemo(() => {
     if (!selectedMemory) return [];
-    const list = [...selectedMemory.entries];
+    const base = imagesOnly
+      ? selectedMemory.entries.filter((entry) => getEntryImages(entry).length > 0)
+      : selectedMemory.entries;
+    const list = [...base];
     return entrySort === "newest" ? list.reverse() : list;
-  }, [entrySort, selectedMemory]);
+  }, [entrySort, imagesOnly, selectedMemory]);
+
+  const pagedSelectedEntries = useMemo(
+    () => sortedSelectedEntries.slice(0, visibleEntryLimit),
+    [sortedSelectedEntries, visibleEntryLimit]
+  );
+
+  const handleSelectFile = useCallback((file: string) => {
+    setSelectedFile(file);
+    setVisibleEntryLimit(MEMORY_PAGE_SIZE);
+  }, []);
 
   const semanticSearchActive =
     memStatus?.provider && memStatus.provider !== "none" && memStatus.provider !== "local";
@@ -790,6 +994,10 @@ export function Memory() {
           createMode="new"
           memory={memory}
           selectedFile={selectedFile}
+          attachedImages={modalImages}
+          uploadingImage={uploadingModalImage}
+          onAttachFiles={(files) => uploadImageFiles(files, "modal")}
+          onRemoveImage={(url) => setModalImages((prev) => prev.filter((item) => item.url !== url))}
           onClose={() => setIsCreating(false)}
           onChangeMode={setCreateMode}
           onSubmit={handleCreate}
@@ -801,7 +1009,7 @@ export function Memory() {
   return (
     <PageLayout
       title="Memory"
-      subtitle="Durable markdown knowledge recalled by your agents"
+      subtitle="Durable markdown knowledge and visual notes recalled by your agents"
       actions={
         <div className="flex items-center gap-2">
           <Button
@@ -813,15 +1021,6 @@ export function Memory() {
           >
             <Moon className="h-4 w-4 text-violet-300" />
             Dream Now
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void handleRefreshAll()}
-            aria-label="Refresh memory"
-          >
-            <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
-            Refresh
           </Button>
           <Button variant="secondary" size="sm" onClick={() => openCreateModal("new")}>
             <FilePlus2 className="h-4 w-4" />
@@ -1002,7 +1201,7 @@ export function Memory() {
             totalEntries={totalEntries}
             selectedFile={selectedFile}
             fileFilter={fileFilter}
-            onSelectFile={setSelectedFile}
+            onSelectFile={handleSelectFile}
             onChangeFileFilter={setFileFilter}
           />
 
@@ -1021,7 +1220,20 @@ export function Memory() {
                         {selectedMemory.entries.length === 1 ? "entry" : "entries"}
                       </CardDescription>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        variant={imagesOnly ? "secondary" : "ghost"}
+                        size="sm"
+                        onClick={() => {
+                          setImagesOnly((current) => !current);
+                          setVisibleEntryLimit(MEMORY_PAGE_SIZE);
+                        }}
+                        aria-label="Filter memories with images"
+                        aria-pressed={imagesOnly}
+                      >
+                        <ImageIcon className="h-3.5 w-3.5 text-sky-300" />
+                        Images
+                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -1047,28 +1259,97 @@ export function Memory() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                  <div
+                    className="rounded-xl border border-white/10 bg-white/[0.03] p-3"
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      if (event.dataTransfer.files?.length) {
+                        void uploadImageFiles(event.dataTransfer.files, "quick");
+                      }
+                    }}
+                  >
                     <Textarea
                       aria-label={`Quickly append a durable memory to ${selectedMemory.file}`}
                       value={quickDraft}
                       onChange={(e) => setQuickDraft(e.target.value)}
+                      onPaste={(event) => {
+                        const items = Array.from(event.clipboardData.files);
+                        if (items.some((file) => file.type.startsWith("image/"))) {
+                          void uploadImageFiles(items, "quick");
+                        }
+                      }}
                       onKeyDown={(e) => {
                         if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                           e.preventDefault();
                           void handleQuickAppend();
                         }
                       }}
-                      placeholder={`Quickly append a durable memory to ${selectedMemory.file}...`}
+                      placeholder={`Quickly append a durable memory or drop/paste an image into ${selectedMemory.file}...`}
                       rows={2}
                     />
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-gray-500">
-                        Press Ctrl/⌘ + Enter to save
-                      </span>
+                    {quickImages.length > 0 ? (
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {quickImages.map((img) => (
+                          <div
+                            key={img.url}
+                            className="relative h-14 w-18 overflow-hidden rounded-lg border border-white/15 bg-black/40"
+                          >
+                            <img
+                              src={resolveMemoryImageUrl(img.url)}
+                              alt={img.alt}
+                              className="h-full w-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQuickImages((prev) =>
+                                  prev.filter((item) => item.url !== img.url)
+                                )
+                              }
+                              aria-label={`Remove ${img.alt}`}
+                              className="absolute right-1 top-1 rounded-full bg-black/75 p-0.5 text-white hover:bg-black"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                    <input
+                      ref={quickImageInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      multiple
+                      className="hidden"
+                      onChange={(event) => {
+                        if (event.target.files?.length) {
+                          void uploadImageFiles(event.target.files, "quick");
+                          event.target.value = "";
+                        }
+                      }}
+                    />
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          isLoading={uploadingQuickImage}
+                          onClick={() => quickImageInputRef.current?.click()}
+                          aria-label="Attach image to memory"
+                        >
+                          <ImagePlus className="h-3.5 w-3.5 text-sky-300" />
+                          Add Image
+                        </Button>
+                        <span className="hidden text-[11px] text-gray-500 sm:inline">
+                          Drop/paste image · Ctrl/⌘ + Enter to save
+                        </span>
+                      </div>
                       <Button
                         size="sm"
                         onClick={() => void handleQuickAppend()}
-                        disabled={!quickDraft.trim()}
+                        disabled={!quickDraft.trim() && quickImages.length === 0}
                         isLoading={isQuickSaving}
                       >
                         <Plus className="h-3.5 w-3.5" />
@@ -1078,11 +1359,11 @@ export function Memory() {
                   </div>
 
                   <div className="max-h-[560px] space-y-3 overflow-y-auto pr-1">
-                    {sortedSelectedEntries.map((entry) => {
-                      const entryKey = `${selectedMemory.file}:${entry.index}`;
+                    {pagedSelectedEntries.map((entry) => {
+                      const entryKey = `${selectedMemory.file}:${entry.index ?? 0}`;
                       return (
                         <MemoryEntryCard
-                          key={entry.index}
+                          key={entry.index ?? entryKey}
                           file={selectedMemory.file}
                           entry={entry}
                           isEditing={
@@ -1095,12 +1376,32 @@ export function Memory() {
                           onCancelEdit={() => setEditingEntry(null)}
                           onStartEdit={() => setEditingEntry({ file: selectedMemory.file, entry })}
                           onCopy={() => handleCopyEntry(entryKey, entry.content)}
+                          onOpenImage={setLightboxImage}
                           onDelete={() =>
-                            setDeletingEntry({ file: selectedMemory.file, index: entry.index })
+                            setDeletingEntry({ file: selectedMemory.file, index: entry.index ?? 0 })
                           }
                         />
                       );
                     })}
+                    {sortedSelectedEntries.length === 0 && imagesOnly ? (
+                      <div className="rounded-xl border border-dashed border-white/10 py-8 text-center text-xs text-gray-400">
+                        No entries with images in {selectedMemory.file} yet.
+                      </div>
+                    ) : null}
+                    {sortedSelectedEntries.length > pagedSelectedEntries.length ? (
+                      <div className="flex justify-center pt-1">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            setVisibleEntryLimit((current) => current + MEMORY_PAGE_SIZE)
+                          }
+                        >
+                          Load more ({sortedSelectedEntries.length - pagedSelectedEntries.length}{" "}
+                          remaining)
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>
@@ -1127,10 +1428,31 @@ export function Memory() {
         createMode={createMode}
         memory={memory}
         selectedFile={selectedFile}
+        attachedImages={modalImages}
+        uploadingImage={uploadingModalImage}
+        onAttachFiles={(files) => uploadImageFiles(files, "modal")}
+        onRemoveImage={(url) => setModalImages((prev) => prev.filter((item) => item.url !== url))}
         onClose={() => setIsCreating(false)}
         onChangeMode={setCreateMode}
         onSubmit={handleCreate}
       />
+
+      <Modal
+        isOpen={!!lightboxImage}
+        onClose={() => setLightboxImage(null)}
+        title={lightboxImage?.alt ?? "Memory Image"}
+        size="xl"
+      >
+        {lightboxImage ? (
+          <div className="flex justify-center">
+            <img
+              src={resolveMemoryImageUrl(lightboxImage.url)}
+              alt={lightboxImage.alt}
+              className="max-h-[76vh] w-auto rounded-xl object-contain"
+            />
+          </div>
+        ) : null}
+      </Modal>
 
       <ConfirmDialog
         isOpen={!!deletingEntry}

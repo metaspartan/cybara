@@ -58,4 +58,38 @@ describe("journey edge graph", () => {
       expect(count).toBeLessThanOrEqual(4);
     }
   });
+
+  test("builds edges efficiently for thousands of memories within bounded latency", () => {
+    const topics = [
+      "sqlite database indexing performance",
+      "post quantum cryptography mlkem",
+      "computer use batched perception",
+      "memory dreaming quiet hours consolidation",
+      "ios xcode sdk release pipeline",
+      "react canvas neural constellation layout",
+    ];
+    const events = Array.from({ length: 2500 }, (_, i) => {
+      const topic = topics[i % topics.length];
+      return event(
+        `mem-${i}`,
+        `Note ${i} on ${topic}`,
+        `Cluster ${i % 40} details about ${topic} iteration ${i % 15}`,
+        `cat-${i % 12}`
+      );
+    });
+    const startedAt = performance.now();
+    const edges = buildJourneyEdges(events);
+    const elapsedMs = performance.now() - startedAt;
+
+    expect(edges.length).toBeGreaterThan(100);
+    expect(elapsedMs).toBeLessThan(750);
+    const degree = new Map<string, number>();
+    for (const edge of edges) {
+      degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
+      degree.set(edge.target, (degree.get(edge.target) ?? 0) + 1);
+    }
+    for (const count of degree.values()) {
+      expect(count).toBeLessThanOrEqual(4);
+    }
+  });
 });

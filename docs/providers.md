@@ -123,6 +123,7 @@ sent.
 | `lmstudio` | LM Studio (Local) | None |
 | `sglang` | SGLang (Local) | None |
 | `llamacpp` | llama.cpp (Local) | None |
+| `rad` | RAD (Local) | None |
 | `ds4` | ds4 (Local) | None |
 | `inferrs` | Inferrs (Local) | None |
 | `perplexity` | Perplexity | API key |
@@ -190,6 +191,7 @@ curl -X POST http://localhost:4269/api/providers/oauth/start \
 - `vllm`
 - `ds4` (default `http://127.0.0.1:18000/v1`)
 - `inferrs` (default `http://127.0.0.1:8080/v1`)
+- `rad` (default `http://127.0.0.1:6733/v1`)
 - `litellm` (self-hosted gateway mode)
 
 For Ollama discovery:

@@ -34,6 +34,7 @@ export const IDE_DEFAULT_PREFERENCES: IdePreferences = {
   editorFontSizePx: EDITOR_FONT_SIZE_PX,
   editorLineHeightPx: EDITOR_LINE_HEIGHT_PX,
   showMinimap: true,
+  wordWrap: false,
   enableCompletions: false,
   enableGhostCompletions: false,
   completionDebounceMs: 110,

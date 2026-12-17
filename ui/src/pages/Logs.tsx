@@ -430,14 +430,6 @@ export function Logs() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => void fetchLogs()}
-            leftIcon={<RefreshCw className="h-4 w-4" />}
-          >
-            Refresh
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
             onClick={exportLogs}
             leftIcon={<Download className="h-4 w-4" />}
           >

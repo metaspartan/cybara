@@ -276,17 +276,6 @@ export function NearbySettingsSection() {
             {advertising ? <Badge variant="info">Discoverable now</Badge> : null}
             {discoveryUnavailable ? <Badge variant="error">Discovery unavailable</Badge> : null}
             {discoveryFallback ? <Badge variant="warning">Discovery fallback active</Badge> : null}
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy !== null}
-              isLoading={busy === "refresh"}
-              onClick={() =>
-                void action("refresh", () => nearbyApi.refresh(), "Nearby devices refreshed")
-              }
-            >
-              <RefreshCw className="h-4 w-4" /> Refresh
-            </Button>
           </div>
         ) : null}
 

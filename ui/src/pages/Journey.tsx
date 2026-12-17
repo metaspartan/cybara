@@ -10,15 +10,16 @@ import {
   Link2,
   Moon,
   Network,
-  RefreshCw,
   Rows3,
   Search,
   Sparkles,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { PageLayout } from "@/components/layout";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
+import { resolveMemoryImageUrl } from "@/lib/api/memory-images";
 import { apiFetch } from "@/lib/auth";
 import { type GraphEdge, MemoryGraph } from "./journey/MemoryGraph";
 
@@ -31,6 +32,7 @@ interface JourneyEvent {
   createdAt: string;
   createdAtMs: number;
   source: string;
+  imageUrl?: string;
 }
 
 interface JourneyResponse {
@@ -158,18 +160,19 @@ function buildConnectionMap(
 export function Journey() {
   const [data, setData] = useState<JourneyResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<JourneyFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [view, setView] = useState<JourneyView>("graph");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [timelineLimit, setTimelineLimit] = useState(80);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
 
-  const loadJourney = useCallback(async (manual = false) => {
-    if (manual) setIsRefreshing(true);
+  const loadJourney = useCallback(async () => {
     try {
       const res = await apiFetch("/api/journey");
       if (!res.ok) throw new Error(`Gateway returned ${res.status}`);
@@ -180,16 +183,22 @@ export function Journey() {
       setError(loadError instanceof Error ? loadError.message : "Failed to load journey");
     } finally {
       setIsLoading(false);
-      setIsRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadJourney(false);
+    void loadJourney();
+    const onFocus = () => {
+      if (!document.hidden) void loadJourney();
+    };
+    window.addEventListener("focus", onFocus);
     const interval = setInterval(() => {
-      if (!document.hidden) void loadJourney(false);
+      if (!document.hidden) void loadJourney();
     }, 15_000);
-    return () => clearInterval(interval);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      clearInterval(interval);
+    };
   }, [loadJourney]);
 
   const events = useMemo(() => data?.events ?? [], [data?.events]);
@@ -207,7 +216,7 @@ export function Journey() {
   }, [events]);
 
   const filteredEvents = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
+    const normalizedQuery = deferredQuery.trim().toLowerCase();
     return events.filter((event) => {
       if (filter !== "all" && event.kind !== filter) return false;
       if (categoryFilter !== "all" && event.category.trim() !== categoryFilter) return false;
@@ -216,20 +225,25 @@ export function Journey() {
         .toLowerCase()
         .includes(normalizedQuery);
     });
-  }, [categoryFilter, events, filter, query]);
+  }, [categoryFilter, deferredQuery, events, filter]);
 
   const eventsById = useMemo(() => new Map(events.map((event) => [event.id, event])), [events]);
 
+  const visibleTimelineEvents = useMemo(
+    () => filteredEvents.slice(0, timelineLimit),
+    [filteredEvents, timelineLimit]
+  );
+
   const grouped = useMemo(() => {
     const groups = new Map<string, JourneyEvent[]>();
-    for (const event of filteredEvents) {
+    for (const event of visibleTimelineEvents) {
       const key = dayKey(event.createdAtMs);
       const list = groups.get(key) ?? [];
       list.push(event);
       groups.set(key, list);
     }
     return Array.from(groups.entries());
-  }, [filteredEvents]);
+  }, [visibleTimelineEvents]);
 
   const recentCount = useMemo(() => {
     const threshold = Date.now() - 7 * 86_400_000;
@@ -245,6 +259,7 @@ export function Journey() {
         kind: event.kind,
         title: event.title,
         category: event.category,
+        imageUrl: event.imageUrl,
       })),
     [filteredEvents]
   );
@@ -297,23 +312,13 @@ export function Journey() {
   return (
     <PageLayout
       title="Journey"
-      subtitle="Skills and durable memories learned over time"
-      actions={
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => void loadJourney(true)}
-          aria-label="Refresh journey"
-        >
-          <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
-      }
+      subtitle="Neural map of skills, memories, and dream insights learned over time"
     >
-      <div className="space-y-5">
+      <div className="space-y-4">
         <JourneyOverviewStrip
           skills={data?.counts.skills ?? 0}
           memories={data?.counts.memories ?? 0}
+          dreams={data?.counts.dreams ?? 0}
           recentCount={recentCount}
           spanLabel={timeSpan(data?.firstAt ?? null, data?.lastAt ?? null)}
           momentum={momentum}
@@ -369,7 +374,12 @@ export function Journey() {
               copiedId={copiedId}
               onSelect={setSelectedId}
               onCopy={handleCopy}
+              onOpenImage={(url, title) => setLightboxImage({ url, title })}
               onJumpToTimeline={(id) => {
+                const targetIndex = filteredEvents.findIndex((event) => event.id === id);
+                if (targetIndex >= 0) {
+                  setTimelineLimit((current) => Math.max(current, targetIndex + 1));
+                }
                 setHighlightedId(id);
                 setView("timeline");
               }}
@@ -380,7 +390,7 @@ export function Journey() {
         {error ? (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
             <span>{error}</span>
-            <Button variant="ghost" size="sm" onClick={() => void loadJourney(true)}>
+            <Button variant="ghost" size="sm" onClick={() => void loadJourney()}>
               Retry
             </Button>
           </div>
@@ -414,6 +424,7 @@ export function Journey() {
                     highlighted={highlightedId === event.id}
                     copied={copiedId === event.id}
                     onCopy={() => void handleCopy(event.id, event.detail || event.title)}
+                    onOpenImage={(url, title) => setLightboxImage({ url, title })}
                     onInspectGraph={() => {
                       setSelectedId(event.id);
                       setView("graph");
@@ -423,7 +434,35 @@ export function Journey() {
               </div>
             </section>
           ))}
+          {filteredEvents.length > visibleTimelineEvents.length ? (
+            <div className="flex justify-center pt-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setTimelineLimit((current) => current + 80)}
+              >
+                Load more ({filteredEvents.length - visibleTimelineEvents.length} remaining)
+              </Button>
+            </div>
+          ) : null}
         </div>
+
+        <Modal
+          isOpen={!!lightboxImage}
+          onClose={() => setLightboxImage(null)}
+          title={lightboxImage?.title ?? "Visual Memory"}
+          size="xl"
+        >
+          {lightboxImage ? (
+            <div className="flex justify-center">
+              <img
+                src={resolveMemoryImageUrl(lightboxImage.url)}
+                alt={lightboxImage.title}
+                className="max-h-[76vh] w-auto rounded-xl object-contain"
+              />
+            </div>
+          ) : null}
+        </Modal>
       </div>
     </PageLayout>
   );
@@ -432,12 +471,14 @@ export function Journey() {
 function JourneyOverviewStrip({
   skills,
   memories,
+  dreams,
   recentCount,
   spanLabel,
   momentum,
 }: {
   skills: number;
   memories: number;
+  dreams: number;
   recentCount: number;
   spanLabel: string;
   momentum: DailyMomentumBucket[];
@@ -446,40 +487,53 @@ function JourneyOverviewStrip({
   const totalRecent = momentum.reduce((sum, bucket) => sum + bucket.total, 0);
 
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-border)] sm:grid-cols-4 xl:col-span-8">
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[var(--surface-panel)] xl:flex-row">
+      <div className="grid flex-1 grid-cols-2 divide-x divide-y divide-white/[0.06] sm:grid-cols-5 sm:divide-y-0">
         <JourneyStat
           icon={LibraryBig}
           label="Skills"
-          value={skills}
+          value={skills.toLocaleString()}
           accentClass="text-indigo-400"
         />
-        <JourneyStat icon={Brain} label="Memories" value={memories} accentClass="text-teal-400" />
+        <JourneyStat
+          icon={Brain}
+          label="Memories"
+          value={memories.toLocaleString()}
+          accentClass="text-emerald-400"
+        />
+        <JourneyStat
+          icon={Moon}
+          label="Dreams"
+          value={dreams.toLocaleString()}
+          accentClass="text-fuchsia-400"
+        />
         <JourneyStat
           icon={Sparkles}
-          label="Learned this week"
-          value={recentCount}
+          label="This week"
+          value={recentCount.toLocaleString()}
           accentClass="text-amber-400"
         />
         <JourneyStat
           icon={CalendarDays}
-          label="Learning span"
+          label="Span"
           value={spanLabel}
-          accentClass="text-[rgb(var(--accent-primary))]"
+          accentClass="text-sky-400"
         />
       </div>
 
-      <div className="flex flex-col justify-between rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4 xl:col-span-4">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-medium text-gray-200">14-day momentum</span>
-          <span className="text-[var(--text-muted)]">{totalRecent} learned</span>
+      <div className="flex flex-col justify-between border-t border-white/[0.06] px-4 py-3 xl:w-[270px] xl:shrink-0 xl:border-l xl:border-t-0">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="whitespace-nowrap font-medium text-slate-200">14-day momentum</span>
+          <span className="whitespace-nowrap tabular-nums text-[var(--text-muted)]">
+            {totalRecent} learned
+          </span>
         </div>
-        <div className="mt-3 flex h-12 items-end gap-1" aria-label="14-day learning activity">
+        <div className="mt-2.5 flex h-9 items-end gap-1" aria-label="14-day learning activity">
           {momentum.map((bucket) => {
             const heightPct =
               bucket.total === 0
-                ? 8
-                : Math.max(18, Math.round((bucket.total / maxDailyTotal) * 100));
+                ? 10
+                : Math.max(20, Math.round((bucket.total / maxDailyTotal) * 100));
             const skillPct =
               bucket.total > 0 ? Math.round((bucket.skills / bucket.total) * 100) : 0;
             return (
@@ -491,7 +545,7 @@ function JourneyOverviewStrip({
                 <div
                   style={{ height: `${heightPct}%` }}
                   className={`w-full overflow-hidden rounded-sm transition-all ${
-                    bucket.total === 0 ? "bg-white/10" : "bg-teal-400/75"
+                    bucket.total === 0 ? "bg-white/10" : "bg-emerald-400/80"
                   }`}
                 >
                   {bucket.skills > 0 ? (
@@ -673,6 +727,7 @@ function JourneyInspector({
   copiedId,
   onSelect,
   onCopy,
+  onOpenImage,
   onJumpToTimeline,
 }: {
   selectedEvent: JourneyEvent | null;
@@ -682,11 +737,12 @@ function JourneyInspector({
   copiedId: string | null;
   onSelect: (id: string | null) => void;
   onCopy: (id: string, text: string) => Promise<void>;
+  onOpenImage: (url: string, title: string) => void;
   onJumpToTimeline: (id: string) => void;
 }) {
   if (!selectedEvent) {
     return (
-      <aside className="flex h-[480px] flex-col overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] lg:col-span-4">
+      <aside className="flex h-[608px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[var(--surface-panel)] lg:col-span-4">
         <div className="border-b border-white/10 p-4">
           <h3 className="text-sm font-semibold text-white">Knowledge Hubs</h3>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
@@ -730,7 +786,7 @@ function JourneyInspector({
   }
 
   return (
-    <aside className="flex h-[480px] flex-col overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] lg:col-span-4">
+    <aside className="flex h-[608px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[var(--surface-panel)] lg:col-span-4">
       <div className="flex items-start justify-between gap-2 border-b border-white/10 p-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -774,6 +830,20 @@ function JourneyInspector({
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        {selectedEvent.imageUrl ? (
+          <button
+            type="button"
+            onClick={() => onOpenImage(selectedEvent.imageUrl ?? "", selectedEvent.title)}
+            className="group relative block w-full overflow-hidden rounded-xl border border-white/10 bg-black/30"
+          >
+            <img
+              src={resolveMemoryImageUrl(selectedEvent.imageUrl)}
+              alt={selectedEvent.title}
+              loading="lazy"
+              className="max-h-48 w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+            />
+          </button>
+        ) : null}
         {selectedEvent.detail ? (
           <div>
             <div className="mb-1.5 flex items-center justify-between">
@@ -914,12 +984,16 @@ function JourneyStat({
   accentClass: string;
 }) {
   return (
-    <div className="bg-[var(--surface-panel)] p-4">
-      <div className="flex items-center gap-2">
-        <Icon className={`h-4 w-4 ${accentClass}`} />
-        <span className="text-xs text-[var(--text-muted)]">{label}</span>
+    <div className="flex min-w-0 flex-col justify-between px-4 py-3">
+      <div className="flex items-center gap-1.5">
+        <Icon className={`h-3.5 w-3.5 shrink-0 ${accentClass}`} />
+        <span className="whitespace-nowrap text-[11px] font-medium text-[var(--text-muted)]">
+          {label}
+        </span>
       </div>
-      <p className="mt-1.5 text-xl font-semibold tabular-nums text-gray-100">{value}</p>
+      <p className="mt-1 whitespace-nowrap text-xl font-semibold tracking-tight tabular-nums text-slate-100">
+        {value}
+      </p>
     </div>
   );
 }
@@ -930,6 +1004,7 @@ function JourneyRow({
   highlighted,
   copied,
   onCopy,
+  onOpenImage,
   onInspectGraph,
 }: {
   event: JourneyEvent;
@@ -937,6 +1012,7 @@ function JourneyRow({
   highlighted: boolean;
   copied: boolean;
   onCopy: () => void;
+  onOpenImage: (url: string, title: string) => void;
   onInspectGraph: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -979,6 +1055,20 @@ function JourneyRow({
           {relativeTime(event.createdAtMs)}
         </span>
       </div>
+      {event.imageUrl ? (
+        <button
+          type="button"
+          onClick={() => onOpenImage(event.imageUrl ?? "", event.title)}
+          className="mt-2.5 block overflow-hidden rounded-xl border border-white/10 bg-black/25"
+        >
+          <img
+            src={resolveMemoryImageUrl(event.imageUrl)}
+            alt={event.title}
+            loading="lazy"
+            className="max-h-44 w-auto max-w-full object-cover transition-opacity hover:opacity-90"
+          />
+        </button>
+      ) : null}
       {showDetail ? (
         <div className="mt-2">
           <p

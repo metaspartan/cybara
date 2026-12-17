@@ -155,13 +155,11 @@ function MigrationSettingsSection() {
   const [workspaceTarget, setWorkspaceTarget] = useState("");
   const [migrateSecrets, setMigrateSecrets] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [report, setReport] = useState<SourceMigrationReport | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadSources = useCallback(async () => {
-    setLoading(true);
     const res = await migrationApi.sources();
     if (res.success && res.data?.sources) {
       setSources(res.data.sources);
@@ -173,7 +171,6 @@ function MigrationSettingsSection() {
     } else {
       setError(extractApiError(res, "Could not detect migration sources"));
     }
-    setLoading(false);
   }, [sourcePath]);
 
   useEffect(() => {
@@ -370,9 +367,6 @@ function MigrationSettingsSection() {
           )}
 
           <div className="flex flex-wrap gap-3">
-            <Button variant="secondary" onClick={() => void loadSources()} isLoading={loading}>
-              Refresh Sources
-            </Button>
             <Button variant="secondary" onClick={() => void runPreview()} isLoading={running}>
               Preview
             </Button>

@@ -8,6 +8,7 @@ import type {
   IdeBreadcrumb,
   IdeChatAgentOption,
   IdeCommandItem,
+  IdeFileDocumentInfo,
   IdePendingFileDiff,
   IdePendingFileDiffController,
   IdePreferences,
@@ -59,9 +60,21 @@ export interface IDEViewModel {
   refreshKey: number;
   setRefreshKey: import("react").Dispatch<import("react").SetStateAction<number>>;
   saveRequestToken: number;
-  requestedJumpLine: number;
-  setRequestedJumpLine: import("react").Dispatch<import("react").SetStateAction<number>>;
-  cursorPosition: { line: number; column: number };
+  goToLineRequestToken: number;
+  requestedJumpLine: number | null;
+  setRequestedJumpLine: import("react").Dispatch<import("react").SetStateAction<number | null>>;
+  cursorPosition: { line: number; column: number } | null;
+  activeDocumentInfo: IdeFileDocumentInfo | null;
+  setActiveDocumentInfo: import("react").Dispatch<
+    import("react").SetStateAction<IdeFileDocumentInfo | null>
+  >;
+  isSidebarOpen: boolean;
+  toggleSidebar: () => void;
+  toggleWordWrap: () => void;
+  toggleMinimap: () => void;
+  requestGoToLine: () => void;
+  handleToggleActivePreview: () => void;
+  handleOpenPathInTerminal: (pathValue: string) => Promise<void>;
   gitHistoryStatus: GitHistoryStatus;
   setGitHistoryStatus: import("react").Dispatch<import("react").SetStateAction<GitHistoryStatus>>;
   sidebarWidth: number;
@@ -208,6 +221,7 @@ export interface IDEViewModel {
   handleNavigateToBreadcrumb: (crumb: IdeBreadcrumb) => void;
   runGlobalSearch: () => Promise<void>;
   openGlobalSearchMatch: (filePath: string, line: number) => void;
+  openQuickOpenPalette: () => void;
   closeQuickOpenPalette: () => void;
   openCommandPalette: () => void;
   closeCommandPalette: () => void;
@@ -236,10 +250,10 @@ export interface IDEViewModel {
   breadcrumbs: IdeBreadcrumb[];
   flattenedOutlineRows: FlattenedOutlineSymbol[];
   filteredOutlineRows: FlattenedOutlineSymbol[];
-  statusLanguage: string;
-  statusEncoding: "UTF-8";
-  statusEol: "LF";
-  statusIndent: "Spaces: 2";
+  statusLanguage: string | null;
+  statusEncoding: "UTF-8" | null;
+  statusEol: "LF" | "CRLF" | null;
+  statusIndent: string | null;
   gitHistoryStatusLabel:
     | "Git blame: loading"
     | "Git blame: ready"

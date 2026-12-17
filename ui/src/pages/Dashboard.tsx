@@ -82,10 +82,10 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-[var(--surface-border)] bg-[var(--surface-panel)]">
-      <div className="border-b border-[var(--surface-border)] px-4 py-3 sm:px-5">
-        <h2 className="text-base font-semibold text-[var(--text-primary)]">{title}</h2>
-        <p className="mt-0.5 text-sm text-[var(--text-muted)]">{description}</p>
+    <section className="overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] shadow-[0_8px_28px_-16px_rgba(0,0,0,0.45)]">
+      <div className="border-b border-[var(--surface-border)] bg-[var(--glass-surface)] px-4 py-3 sm:px-5">
+        <h2 className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">{title}</h2>
+        <p className="mt-0.5 text-xs text-[var(--text-muted)]">{description}</p>
       </div>
       {children}
     </section>
@@ -94,26 +94,53 @@ function Panel({
 
 function StatLink({ stat }: { stat: DashboardStat }) {
   const Icon = stat.icon;
+  const active = stat.value > 0;
   return (
     <Link
       to={stat.href}
-      className="group flex min-h-32 flex-col justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4 transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgb(var(--accent-primary))]"
+      className="group relative flex min-h-[7rem] flex-col justify-between overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4 shadow-[0_6px_22px_-16px_rgba(0,0,0,0.45)] transition-[border-color,background-color,box-shadow] duration-200 hover:border-[rgba(var(--accent-primary),0.45)] hover:bg-[var(--surface-hover)] hover:shadow-[0_10px_28px_-14px_rgba(var(--accent-primary),0.32)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgb(var(--accent-primary))]"
+      style={{
+        backgroundImage:
+          "radial-gradient(circle at top right, rgba(var(--accent-primary), 0.11), transparent 62%)",
+      }}
     >
+      <span
+        className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-60 transition-opacity duration-200 group-hover:opacity-100"
+        style={{
+          background:
+            "linear-gradient(90deg, transparent, rgba(var(--accent-primary), 0.7), transparent)",
+        }}
+        aria-hidden
+      />
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-[var(--text-muted)]">{stat.name}</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums text-[var(--text-primary)]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+            {stat.name}
+          </p>
+          <p className="mt-1 text-3xl font-bold tracking-tight tabular-nums text-[var(--text-primary)]">
             {stat.value}
           </p>
         </div>
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[rgba(var(--accent-primary),0.12)] text-[rgb(var(--accent-primary))]">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[rgba(var(--accent-primary),0.24)] bg-[rgba(var(--accent-primary),0.12)] text-[rgb(var(--accent-primary))] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors group-hover:bg-[rgba(var(--accent-primary),0.2)]">
           <Icon className="h-4.5 w-4.5" />
         </div>
       </div>
-      <span className="flex items-center gap-1 text-sm text-[var(--text-muted)] transition-colors group-hover:text-[var(--text-primary)]">
-        Manage
-        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-      </span>
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--surface-border)]/70 pt-2.5 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+          <span
+            className="h-1.5 w-1.5 rounded-full"
+            style={{
+              background: active ? "rgb(var(--accent-primary))" : "var(--surface-border)",
+            }}
+            aria-hidden
+          />
+          {active ? "Configured" : "Not configured"}
+        </span>
+        <span className="flex items-center gap-1 font-medium text-[var(--text-muted)] transition-colors group-hover:text-[rgb(var(--accent-primary))]">
+          Manage
+          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+        </span>
+      </div>
     </Link>
   );
 }
@@ -128,16 +155,16 @@ function QuickStartPanel() {
             <Link
               key={action.title}
               to={action.href}
-              className="group flex min-h-20 items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--surface-hover)] sm:px-5"
+              className="group flex min-h-[4.5rem] items-center gap-3.5 px-4 py-3 transition-colors hover:bg-[var(--surface-hover)] sm:px-5"
             >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[rgba(var(--accent-primary),0.12)] text-[rgb(var(--accent-primary))]">
-                <Icon className="h-4.5 w-4.5" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[rgba(var(--accent-primary),0.2)] bg-[rgba(var(--accent-primary),0.11)] text-[rgb(var(--accent-primary))] transition-colors group-hover:bg-[rgba(var(--accent-primary),0.18)]">
+                <Icon className="h-4 w-4" />
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-medium text-[var(--text-primary)]">{action.title}</h3>
-                <p className="mt-0.5 text-sm text-[var(--text-muted)]">{action.description}</p>
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">{action.description}</p>
               </div>
-              <ArrowRight className="h-4 w-4 shrink-0 text-[var(--icon-muted)] transition-all group-hover:translate-x-0.5 group-hover:text-[var(--icon-hover)]" />
+              <ArrowRight className="h-4 w-4 shrink-0 text-[var(--icon-muted)] transition-all group-hover:translate-x-0.5 group-hover:text-[rgb(var(--accent-primary))]" />
             </Link>
           );
         })}
@@ -167,12 +194,18 @@ function ServiceHealthPanel({ health }: { health: ReturnType<typeof useHealth>["
 
   return (
     <Panel title="Service Health" description="Live gateway component status">
-      <div className="flex min-h-16 items-center justify-between gap-3 border-b border-[var(--surface-border)] px-4 py-3 sm:px-5">
+      <div className="flex min-h-[3.75rem] items-center justify-between gap-3 border-b border-[var(--surface-border)] bg-[var(--glass-surface)] px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
-          <span
-            className="h-2 w-2 shrink-0 rounded-full"
-            style={{ background: dashboardHealthColor(overallStatus) }}
-          />
+          <div
+            className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+            style={statusStyle(overallStatus)}
+          >
+            <Activity className="h-4 w-4" />
+            <span
+              className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[var(--surface-panel)]"
+              style={{ background: dashboardHealthColor(overallStatus) }}
+            />
+          </div>
           <div className="min-w-0">
             <p className="text-sm font-medium text-[var(--text-primary)]">Overall Status</p>
             <p className="text-xs text-[var(--text-muted)]">Gateway and configured services</p>
@@ -187,11 +220,11 @@ function ServiceHealthPanel({ health }: { health: ReturnType<typeof useHealth>["
           return (
             <div
               key={key}
-              className="flex min-h-16 items-center justify-between gap-3 px-4 py-3 sm:px-5"
+              className="flex min-h-[3.5rem] items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-[var(--surface-hover)] sm:px-5"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <div
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
                   style={statusStyle(check.status)}
                 >
                   <Icon className="h-4 w-4" />

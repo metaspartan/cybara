@@ -79,6 +79,10 @@ describe("UI store theme helpers", () => {
     expect(defaultThemeAccentForMode("oled")).toBe("cyan");
     expect(defaultThemeAccentForMode("deep-ocean")).toBe("teal");
     expect(defaultThemeAccentForMode("burgundy")).toBe("rose");
+    expect(defaultThemeAccentForMode("nord")).toBe("cyan");
+    expect(defaultThemeAccentForMode("synthwave")).toBe("pink");
+    expect(defaultThemeAccentForMode("espresso")).toBe("amber");
+    expect(defaultThemeAccentForMode("sunrise")).toBe("orange");
     expect(defaultThemeAccentForMode("forest")).toBe("emerald");
     expect(defaultThemeAccentForMode("lavender")).toBe("purple");
     expect(defaultThemeAccentForMode("cake")).toBe("pink");

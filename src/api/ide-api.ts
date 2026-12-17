@@ -2,7 +2,11 @@ import { constants, existsSync } from "fs";
 import { lstat, mkdir, open, readdir, readFile, rename, stat, writeFile } from "fs/promises";
 import { basename, dirname, extname, join, relative } from "path";
 import { getGitStatus } from "./git-api";
-import { isIdeBinaryExtension as isBinaryExtension } from "./ide-file-policy";
+import {
+  bufferLooksBinary,
+  getIdeImageMimeType,
+  isIdeBinaryExtension as isBinaryExtension,
+} from "./ide-file-policy";
 import {
   IDE_HOME_DIR as HOME_DIR,
   isIdePathAllowed as isPathAllowed,
@@ -12,6 +16,7 @@ import {
 } from "./ide-path-policy";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const LARGE_FILE_PREVIEW_BYTES = 2 * 1024 * 1024;
 
 export interface FileEntry {
   name: string;
@@ -41,6 +46,10 @@ export interface ReadResult {
   size?: number;
   extension?: string;
   isBinary?: boolean;
+  isImage?: boolean;
+  mimeType?: string;
+  truncated?: boolean;
+  previewBytes?: number;
   error?: string;
 }
 
@@ -318,8 +327,55 @@ export async function readFileContent(inputPath: string): Promise<ReadResult> {
     }
 
     const ext = extname(targetPath);
+    const normalizedExt = ext.toLowerCase();
+    const imageMime = getIdeImageMimeType(normalizedExt);
 
     if (isBinaryExtension(ext)) {
+      return {
+        success: true,
+        path: targetPath,
+        size: stats.size,
+        extension: ext,
+        isBinary: true,
+        ...(imageMime ? { isImage: true, mimeType: imageMime } : {}),
+        content: `[Binary file: ${basename(targetPath)} (${formatBytes(stats.size)})]`,
+      };
+    }
+
+    if (stats.size > MAX_FILE_SIZE) {
+      let handle: Awaited<ReturnType<typeof open>> | null = null;
+      try {
+        handle = await open(targetPath, constants.O_RDONLY);
+        const chunk = Buffer.allocUnsafe(LARGE_FILE_PREVIEW_BYTES);
+        const { bytesRead } = await handle.read(chunk, 0, LARGE_FILE_PREVIEW_BYTES, 0);
+        const previewSlice = chunk.subarray(0, bytesRead);
+        if (bufferLooksBinary(previewSlice)) {
+          return {
+            success: true,
+            path: targetPath,
+            size: stats.size,
+            extension: ext,
+            isBinary: true,
+            content: `[Binary file: ${basename(targetPath)} (${formatBytes(stats.size)})]`,
+          };
+        }
+        return {
+          success: true,
+          path: targetPath,
+          content: previewSlice.toString("utf-8"),
+          size: stats.size,
+          extension: ext,
+          truncated: true,
+          previewBytes: bytesRead,
+          ...(imageMime ? { isImage: true, mimeType: imageMime } : {}),
+        };
+      } finally {
+        await handle?.close();
+      }
+    }
+
+    const rawBytes = await readFile(targetPath);
+    if (bufferLooksBinary(rawBytes)) {
       return {
         success: true,
         path: targetPath,
@@ -330,17 +386,7 @@ export async function readFileContent(inputPath: string): Promise<ReadResult> {
       };
     }
 
-    if (stats.size > MAX_FILE_SIZE) {
-      return {
-        success: true,
-        path: targetPath,
-        size: stats.size,
-        extension: ext,
-        content: `[File too large: ${formatBytes(stats.size)}. Max: ${formatBytes(MAX_FILE_SIZE)}]`,
-      };
-    }
-
-    const content = await readFile(targetPath, "utf-8");
+    const content = rawBytes.toString("utf-8");
 
     return {
       success: true,
@@ -348,6 +394,7 @@ export async function readFileContent(inputPath: string): Promise<ReadResult> {
       content,
       size: stats.size,
       extension: ext,
+      ...(imageMime ? { isImage: true, mimeType: imageMime } : {}),
     };
   } catch (err) {
     return {

@@ -17,7 +17,7 @@ interface AdvancedIndexerSettingsModalProps {
   workspacePath: string;
   onChangeSettings: (settings: WorkspaceIndexerSettings) => void;
   onClose: () => void;
-  onRefreshModels: () => void;
+  onRefreshModels?: () => void;
   onReindex: () => void;
   onSave: () => void;
   onStop: () => void;
@@ -43,7 +43,6 @@ export function AdvancedIndexerSettingsModal({
   workspacePath,
   onChangeSettings,
   onClose,
-  onRefreshModels,
   onReindex,
   onSave,
   onStop,
@@ -342,15 +341,6 @@ export function AdvancedIndexerSettingsModal({
               className="h-7 px-2 text-xs"
             >
               Stop
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onRefreshModels}
-              disabled={catalogLoading || actionLoading}
-              className="h-7 px-2 text-xs"
-            >
-              Refresh Models
             </Button>
             <Button
               variant="ghost"

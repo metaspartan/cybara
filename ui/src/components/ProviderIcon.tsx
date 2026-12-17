@@ -117,6 +117,7 @@ const PROVIDER_ICONS: Record<string, IconType> = {
   venice: Venice,
   vllm: Vllm,
   sglang: Vllm,
+  rad: Vllm,
   nous: NousResearch,
   xiaomi: XiaomiMiMo,
   arcee: Arcee,

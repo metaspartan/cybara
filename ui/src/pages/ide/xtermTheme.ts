@@ -12,6 +12,9 @@ const DARK_VARIANT_BACKGROUNDS: Record<string, string> = {
   oled: "#000000",
   "deep-ocean": "#061012",
   burgundy: "#160b0e",
+  nord: "#1b2029",
+  synthwave: "#0e0919",
+  espresso: "#120e0c",
 };
 
 export function buildXtermTheme(background = "#0a0a0f"): ITheme {

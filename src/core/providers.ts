@@ -759,6 +759,7 @@ export function getDefaultModel(providerType: string): string {
     "opencode-go": "deepseek-v4-pro",
     ds4: "deepseek-v4-flash",
     inferrs: "google/gemma-4-E2B-it",
+    rad: "qwen4-35b-a3b",
     bedrock: "anthropic.claude-opus-4-8",
   };
   const resolvedProviderType = resolveProviderType(providerType);

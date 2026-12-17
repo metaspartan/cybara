@@ -1,6 +1,5 @@
 import { readFileSync } from "fs";
 import { join } from "path";
-import { Agent, fetch as undiciFetch } from "undici";
 import { resolveCybaraHome } from "../core/cybara-home";
 
 export const CLI_API_BASE = process.env.CYBARA_API || "http://localhost:4269";
@@ -58,13 +57,33 @@ export interface CliApiRequestContext {
   fetchImpl?: CliFetch;
 }
 
-const longRunningCliDispatcher = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+let longRunningCliTransportPromise:
+  | Promise<{
+      dispatcher: unknown;
+      undiciFetch: (url: string, options?: Record<string, unknown>) => Promise<unknown>;
+    }>
+  | undefined;
+
+function loadLongRunningCliTransport(): Promise<{
+  dispatcher: unknown;
+  undiciFetch: (url: string, options?: Record<string, unknown>) => Promise<unknown>;
+}> {
+  if (!longRunningCliTransportPromise) {
+    longRunningCliTransportPromise = import("undici").then(({ Agent, fetch: undiciFetch }) => ({
+      dispatcher: new Agent({ headersTimeout: 0, bodyTimeout: 0 }),
+      undiciFetch: undiciFetch as unknown as (
+        url: string,
+        options?: Record<string, unknown>
+      ) => Promise<unknown>,
+    }));
+  }
+  return longRunningCliTransportPromise;
+}
 
 const longRunningCliFetch: CliFetch = async (url, init) => {
-  const options = { ...init, dispatcher: longRunningCliDispatcher } as Parameters<
-    typeof undiciFetch
-  >[1];
-  return (await undiciFetch(url, options)) as unknown as Response;
+  const { dispatcher, undiciFetch } = await loadLongRunningCliTransport();
+  const options = { ...(init ?? {}), dispatcher };
+  return (await undiciFetch(url, options)) as Response;
 };
 
 export function buildCliAuthHeaders(

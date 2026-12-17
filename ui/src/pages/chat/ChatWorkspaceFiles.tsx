@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertCircle,
-  Check,
-  ExternalLink,
-  FileCode2,
-  Loader2,
-  RefreshCw,
-  Save,
-  Search,
-} from "lucide-react";
+import { AlertCircle, Check, ExternalLink, FileCode2, Loader2, Save, Search } from "lucide-react";
 import { apiFetch } from "@/lib/auth";
 import { FileTree } from "@/pages/ide/FileTree";
 import { LSPStatus } from "@/pages/ide/LSPStatus";
@@ -173,14 +164,6 @@ export function ChatWorkspaceFiles({
             className="min-w-0 flex-1 bg-transparent text-[11px] text-[var(--context-tooltip-body)] outline-none placeholder:text-[var(--text-subtle)]"
             placeholder="Filter files"
           />
-          <button
-            type="button"
-            onClick={() => setRefreshToken((value) => value + 1)}
-            className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--context-tooltip-body)]"
-            title="Refresh files"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </button>
         </div>
         <div className="min-h-0 flex-1 overflow-auto p-1.5">
           <FileTree

@@ -898,6 +898,13 @@ export const integrationProviderCatalog = {
     authType: "none",
     models: [],
   },
+  rad: {
+    name: "RAD (Local)",
+    baseUrl: "http://127.0.0.1:6733/v1",
+    api: "openai-completions",
+    authType: "none",
+    models: [],
+  },
   perplexity: {
     name: "Perplexity",
     baseUrl: "https://api.perplexity.ai",

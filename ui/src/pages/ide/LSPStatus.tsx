@@ -1,5 +1,5 @@
 import { useCallback, useState, useEffect, useEffectEvent, useRef } from "react";
-import { ChevronDown, RefreshCw, RotateCcw, Zap } from "lucide-react";
+import { ChevronDown, RotateCcw, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/auth";
 import { getActiveLanguageFromExtension } from "./ideLanguageMaps";
@@ -167,19 +167,9 @@ export function LSPStatus({
                 <div className="text-xs font-medium text-gray-200">Language Servers</div>
                 <button
                   type="button"
-                  onClick={() => void refreshStatus()}
-                  disabled={isLoading}
-                  className="ml-auto rounded p-1 text-gray-500 hover:bg-white/5 hover:text-gray-200 disabled:opacity-50"
-                  title="Refresh language server status"
-                  aria-label="Refresh language server status"
-                >
-                  <RefreshCw className={cn("h-3.5 w-3.5", isLoading && "animate-spin")} />
-                </button>
-                <button
-                  type="button"
                   onClick={() => void restartServers()}
                   disabled={!activeFilePath || isRestarting}
-                  className="rounded p-1 text-gray-500 hover:bg-white/5 hover:text-gray-200 disabled:opacity-50"
+                  className="ml-auto rounded p-1 text-gray-500 hover:bg-white/5 hover:text-gray-200 disabled:opacity-50"
                   title="Restart language servers for this workspace"
                   aria-label="Restart language servers for this workspace"
                 >

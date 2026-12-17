@@ -1364,6 +1364,11 @@ html[data-reduce-motion="true"] .animate-bounce {
   min-width: max-content;
 }
 
+.chat-row-offscreen {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+}
+
 /* Print Styles */
 @media print {
   body {

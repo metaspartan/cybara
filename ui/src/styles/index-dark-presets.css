@@ -94,9 +94,89 @@ html[data-theme-mode="burgundy"] {
   --workspace-open-menu-bg: #311820;
 }
 
+html[data-theme-mode="nord"] {
+  --text-primary: #eceff4;
+  --text-secondary: #d8dee9;
+  --text-muted: #9aa7bc;
+  --text-subtle: #6d7b93;
+  --icon-muted: #8896ad;
+  --icon-hover: #f7f9fc;
+  --surface-backdrop: #1b2029;
+  --surface-panel: #242a35;
+  --surface-raised: #2e3645;
+  --surface-hover: #374152;
+  --surface-border: #434e63;
+  --glass-border: #434e63;
+  --glass-surface: rgba(136, 192, 208, 0.045);
+  --glass-bg: rgba(36, 42, 53, 0.84);
+  --glass-bg-strong: rgba(27, 32, 41, 0.97);
+  --context-ring-inner: #242a35;
+  --context-tooltip-bg: #2e3645;
+  --context-tooltip-border: #4c5870;
+  --chat-environment-panel-bg: #242a35;
+  --chat-environment-panel-border: #434e63;
+  --workspace-open-menu-bg: #2e3645;
+}
+
+html[data-theme-mode="synthwave"] {
+  --text-primary: #f5e9ff;
+  --text-secondary: #d9c2ee;
+  --text-muted: #a689c2;
+  --text-subtle: #785d94;
+  --icon-muted: #9376b0;
+  --icon-hover: #ffffff;
+  --surface-backdrop: #0e0919;
+  --surface-panel: #171029;
+  --surface-raised: #23183d;
+  --surface-hover: #2d1f4d;
+  --surface-border: rgba(244, 114, 182, 0.22);
+  --glass-border: rgba(244, 114, 182, 0.18);
+  --glass-surface: rgba(244, 114, 182, 0.045);
+  --glass-bg: rgba(23, 16, 41, 0.84);
+  --glass-bg-strong: rgba(14, 9, 25, 0.97);
+  --context-ring-inner: #171029;
+  --context-tooltip-bg: #23183d;
+  --context-tooltip-border: rgba(244, 114, 182, 0.3);
+  --chat-environment-panel-bg: #171029;
+  --chat-environment-panel-border: rgba(244, 114, 182, 0.22);
+  --workspace-open-menu-bg: #23183d;
+}
+
+html[data-theme-mode="synthwave"] body::before {
+  background:
+    radial-gradient(circle at 16% 36%, rgba(244, 114, 182, 0.14) 0%, transparent 48%),
+    radial-gradient(circle at 86% 24%, rgba(56, 189, 248, 0.11) 0%, transparent 48%);
+}
+
+html[data-theme-mode="espresso"] {
+  --text-primary: #f5ece4;
+  --text-secondary: #d7c5b6;
+  --text-muted: #a68f7d;
+  --text-subtle: #786455;
+  --icon-muted: #947e6d;
+  --icon-hover: #fff7f0;
+  --surface-backdrop: #120e0c;
+  --surface-panel: #1b1512;
+  --surface-raised: #271e19;
+  --surface-hover: #332720;
+  --surface-border: #48382e;
+  --glass-border: #48382e;
+  --glass-surface: rgba(226, 168, 107, 0.04);
+  --glass-bg: rgba(27, 21, 18, 0.86);
+  --glass-bg-strong: rgba(18, 14, 12, 0.97);
+  --context-ring-inner: #1b1512;
+  --context-tooltip-bg: #271e19;
+  --context-tooltip-border: #594539;
+  --chat-environment-panel-bg: #1b1512;
+  --chat-environment-panel-border: #48382e;
+  --workspace-open-menu-bg: #271e19;
+}
+
 html[data-theme-mode="graphite"] body::before,
 html[data-theme-mode="oled"] body::before,
 html[data-theme-mode="deep-ocean"] body::before,
-html[data-theme-mode="burgundy"] body::before {
+html[data-theme-mode="burgundy"] body::before,
+html[data-theme-mode="nord"] body::before,
+html[data-theme-mode="espresso"] body::before {
   background: none;
 }

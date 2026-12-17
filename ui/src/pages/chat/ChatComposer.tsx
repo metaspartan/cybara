@@ -223,7 +223,7 @@ export function ChatComposer({
       {runningTasks}
       <div
         className={cn(
-          "chat-composer-surface relative rounded-[22px] border px-3 py-1.5 shadow-[0_18px_60px_rgba(0,0,0,0.35)] transition-colors",
+          "chat-composer-surface relative rounded-[22px] border border-[var(--surface-border)] px-3.5 py-2 shadow-[0_20px_50px_-16px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.06)] transition-[border-color,box-shadow] focus-within:border-[rgba(var(--accent-primary),0.5)] focus-within:shadow-[0_20px_50px_-16px_rgba(0,0,0,0.42),0_0_0_3px_rgba(var(--accent-primary),0.12)]",
           imageDragActive && "border-[rgba(var(--accent-primary),0.6)]"
         )}
         onDragOver={(event) => {

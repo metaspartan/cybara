@@ -17,6 +17,7 @@ const DYNAMIC_IMPORT_ALLOWLIST = new Set([
   "src/core/tools/handlers/wallet.ts",
   "src/api/routes.ts",
   "src/api/routes/wallet.ts",
+  "src/cli/client.ts",
   "src/cli/index.tsx",
   "src/core/memory/embeddings.ts",
   "src/core/local-speech.ts",

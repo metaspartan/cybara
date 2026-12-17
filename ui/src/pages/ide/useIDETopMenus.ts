@@ -19,8 +19,11 @@ export interface IdeTopMenu {
 interface UseIDETopMenusOptions {
   currentPath: string;
   workspacePath?: string;
+  isSidebarOpen: boolean;
   isIdeChatOpen: boolean;
   isTerminalPanelOpen: boolean;
+  wordWrap: boolean;
+  showMinimap: boolean;
   setSaveRequestToken: Dispatch<SetStateAction<number>>;
   setCreateParentPath: Dispatch<SetStateAction<string | null>>;
   setCreateType: Dispatch<SetStateAction<"file" | "directory" | null>>;
@@ -32,6 +35,12 @@ interface UseIDETopMenusOptions {
   openGlobalSearchPanel: () => void;
   setSidebarMode: Dispatch<SetStateAction<IDESidebarMode>>;
   outlineInputRef: RefObject<HTMLInputElement | null>;
+  toggleSidebar: () => void;
+  toggleWordWrap: () => void;
+  toggleMinimap: () => void;
+  requestGoToLine: () => void;
+  closeActiveTab: () => void;
+  closeOtherTabs: () => void;
   setIsIdeChatOpen: Dispatch<SetStateAction<boolean>>;
   toggleTerminalPanel: () => void;
   openNewTerminal: () => void;
@@ -42,8 +51,11 @@ interface UseIDETopMenusOptions {
 export function useIDETopMenus({
   currentPath,
   workspacePath,
+  isSidebarOpen,
   isIdeChatOpen,
   isTerminalPanelOpen,
+  wordWrap,
+  showMinimap,
   setSaveRequestToken,
   setCreateParentPath,
   setCreateType,
@@ -55,6 +67,12 @@ export function useIDETopMenus({
   openGlobalSearchPanel,
   setSidebarMode,
   outlineInputRef,
+  toggleSidebar,
+  toggleWordWrap,
+  toggleMinimap,
+  requestGoToLine,
+  closeActiveTab,
+  closeOtherTabs,
   setIsIdeChatOpen,
   toggleTerminalPanel,
   openNewTerminal,
@@ -98,6 +116,18 @@ export function useIDETopMenus({
             label: "Open Workspace Folder",
             shortcut: "Ctrl/Cmd+O",
             run: () => void handlePromptOpenWorkspace(),
+          },
+          {
+            id: "close-tab",
+            label: "Close Active Tab",
+            shortcut: "Ctrl/Cmd+W",
+            dividerAbove: true,
+            run: closeActiveTab,
+          },
+          {
+            id: "close-other-tabs",
+            label: "Close Other Tabs",
+            run: closeOtherTabs,
           },
           {
             id: "refresh-workspace",
@@ -145,9 +175,16 @@ export function useIDETopMenus({
         widthClassName: "w-72",
         items: [
           {
+            id: "toggle-sidebar",
+            label: isSidebarOpen ? "Hide Sidebar" : "Show Sidebar",
+            shortcut: "Ctrl/Cmd+B",
+            run: toggleSidebar,
+          },
+          {
             id: "show-explorer",
             label: "Show Explorer",
             shortcut: "Ctrl/Cmd+Shift+E",
+            dividerAbove: true,
             run: () => setSidebarMode("explorer"),
           },
           {
@@ -172,6 +209,19 @@ export function useIDETopMenus({
             id: "show-problems",
             label: "Show Problems",
             run: () => setSidebarMode("problems"),
+          },
+          {
+            id: "toggle-word-wrap",
+            label: wordWrap ? "Disable Word Wrap" : "Enable Word Wrap",
+            shortcut: "Alt+Z",
+            dividerAbove: true,
+            run: toggleWordWrap,
+          },
+          {
+            id: "toggle-minimap",
+            label: showMinimap ? "Hide Minimap" : "Show Minimap",
+            shortcut: "Ctrl/Cmd+Shift+M",
+            run: toggleMinimap,
           },
           {
             id: "toggle-chat",
@@ -207,9 +257,16 @@ export function useIDETopMenus({
         widthClassName: "w-72",
         items: [
           {
+            id: "go-to-line",
+            label: "Go to Line",
+            shortcut: "Ctrl/Cmd+G",
+            run: requestGoToLine,
+          },
+          {
             id: "next-tab",
             label: "Next Tab",
             shortcut: "Ctrl/Cmd+Tab",
+            dividerAbove: true,
             run: () => handleCycleTabs(1),
           },
           {
@@ -228,12 +285,15 @@ export function useIDETopMenus({
       },
     ],
     [
+      closeActiveTab,
+      closeOtherTabs,
       currentPath,
       handleCycleTabs,
       handleGoHome,
       handlePromptOpenWorkspace,
       handleRefresh,
       isIdeChatOpen,
+      isSidebarOpen,
       isTerminalPanelOpen,
       openCommandPalette,
       openGlobalSearchPanel,
@@ -241,12 +301,18 @@ export function useIDETopMenus({
       openNewTerminal,
       openQuickOpenPalette,
       outlineInputRef,
+      requestGoToLine,
       setCreateParentPath,
       setCreateType,
       setIsIdeChatOpen,
       setSaveRequestToken,
       setSidebarMode,
+      showMinimap,
+      toggleMinimap,
+      toggleSidebar,
       toggleTerminalPanel,
+      toggleWordWrap,
+      wordWrap,
       workspacePath,
     ]
   );

@@ -27,7 +27,7 @@ import {
   User,
   X,
 } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   Image,
   Modal,
@@ -253,7 +253,7 @@ function InlineMarkdown({
   );
 }
 
-function MarkdownText({
+const MarkdownText = memo(function MarkdownText({
   appearance,
   content,
 }: {
@@ -353,7 +353,7 @@ function MarkdownText({
       })}
     </View>
   );
-}
+});
 
 function MessageActionsRow({
   alignEnd,
@@ -774,7 +774,7 @@ export function ClarifyQuestionCard({
   );
 }
 
-export function ChatMessageRow({
+const ChatMessageRowComponent = function ChatMessageRow({
   accentColor,
   appearance,
   message,
@@ -910,7 +910,9 @@ export function ChatMessageRow({
       </View>
     </View>
   );
-}
+};
+
+export const ChatMessageRow = memo(ChatMessageRowComponent);
 
 function MessageAuthorLabel({ message }: { message: SessionMessageSummary }) {
   const label = mobileMessageAuthorLabel(message);
@@ -1045,7 +1047,7 @@ function MobileActivityRow({
   );
 }
 
-export function WorkTimeline({
+const WorkTimelineComponent = function WorkTimeline({
   appearance,
   live = false,
   message,
@@ -1159,9 +1161,11 @@ export function WorkTimeline({
       ))}
     </View>
   );
-}
+};
 
-export function MessageContent({
+export const WorkTimeline = memo(WorkTimelineComponent);
+
+const MessageContentComponent = function MessageContent({
   appearance,
   content,
 }: {
@@ -1184,9 +1188,11 @@ export function MessageContent({
       )}
     </View>
   );
-}
+};
 
-function MobileCodeBlock({
+export const MessageContent = memo(MessageContentComponent);
+
+const MobileCodeBlock = memo(function MobileCodeBlock({
   appearance,
   content,
   language,
@@ -1245,7 +1251,7 @@ function MobileCodeBlock({
       </ScrollView>
     </View>
   );
-}
+});
 
 export function UnicodeText({
   content,
