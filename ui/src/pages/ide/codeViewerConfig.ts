@@ -1,20 +1,23 @@
-import type { GitHistoryStatus, IdePendingFileDiff } from "./ideTypes";
+import type { GitHistoryStatus, IdeFileDocumentInfo, IdePendingFileDiff } from "./ideTypes";
 
 export interface CodeViewerProps {
   path: string | null;
   previewMode?: boolean;
   autoRefresh: boolean;
   jumpToLineRequest?: number | null;
+  goToLineRequestToken?: number;
   externalRefreshKey?: number;
   saveRequestToken?: number;
   onSaveSuccess?: () => void;
   onCursorChange?: (position: { line: number; column: number } | null) => void;
+  onDocumentInfoChange?: (info: IdeFileDocumentInfo | null) => void;
   onGitHistoryStatusChange?: (status: GitHistoryStatus) => void;
   onOpenLocation?: (filePath: string, line: number) => void;
   completionAgentId?: string | null;
   editorFontSizePx?: number;
   editorLineHeightPx?: number;
   showMinimap?: boolean;
+  wordWrap?: boolean;
   enableCompletions?: boolean;
   enableGhostCompletions?: boolean;
   completionDebounceMs?: number;

@@ -2,6 +2,7 @@ export type IdeActionId =
   | "commandPalette"
   | "quickOpen"
   | "openSettings"
+  | "toggleSidebar"
   | "toggleTerminal"
   | "newTerminal"
   | "searchInFiles"
@@ -9,6 +10,13 @@ export type IdeActionId =
   | "focusOutline"
   | "openWorkspace"
   | "newFile"
+  | "closeTab"
+  | "goToLine"
+  | "toggleWordWrap"
+  | "toggleMinimap"
+  | "zoomIn"
+  | "zoomOut"
+  | "resetZoom"
   | "toggleChat";
 
 export interface IdeActionDef {
@@ -26,15 +34,20 @@ export const IDE_ACTIONS: readonly IdeActionDef[] = [
     defaultBinding: "mod+shift+p",
   },
   { id: "quickOpen", label: "Go to File", category: "Navigation", defaultBinding: "mod+p" },
+  { id: "goToLine", label: "Go to Line", category: "Navigation", defaultBinding: "mod+g" },
   { id: "openSettings", label: "Open IDE Settings", category: "General", defaultBinding: "mod+," },
-  { id: "toggleTerminal", label: "Toggle Terminal", category: "Panels", defaultBinding: "mod+`" },
-  { id: "newTerminal", label: "New Terminal", category: "Panels", defaultBinding: "mod+shift+`" },
+  { id: "openWorkspace", label: "Open Workspace…", category: "General", defaultBinding: "mod+o" },
+  { id: "newFile", label: "New File", category: "General", defaultBinding: "mod+n" },
+  { id: "closeTab", label: "Close Active Tab", category: "Tabs", defaultBinding: "mod+w" },
   {
     id: "searchInFiles",
     label: "Search in Files",
     category: "Navigation",
     defaultBinding: "mod+shift+f",
   },
+  { id: "toggleSidebar", label: "Toggle Sidebar", category: "Panels", defaultBinding: "mod+b" },
+  { id: "toggleTerminal", label: "Toggle Terminal", category: "Panels", defaultBinding: "mod+`" },
+  { id: "newTerminal", label: "New Terminal", category: "Panels", defaultBinding: "mod+shift+`" },
   {
     id: "focusExplorer",
     label: "Focus Explorer",
@@ -42,15 +55,31 @@ export const IDE_ACTIONS: readonly IdeActionDef[] = [
     defaultBinding: "mod+shift+e",
   },
   { id: "focusOutline", label: "Focus Outline", category: "Panels", defaultBinding: "mod+shift+o" },
-  { id: "openWorkspace", label: "Open Workspace…", category: "General", defaultBinding: "mod+o" },
-  { id: "newFile", label: "New File", category: "General", defaultBinding: "mod+n" },
   { id: "toggleChat", label: "Toggle AI Chat", category: "Panels", defaultBinding: "mod+\\" },
+  {
+    id: "toggleWordWrap",
+    label: "Toggle Word Wrap",
+    category: "Editor",
+    defaultBinding: "alt+z",
+  },
+  {
+    id: "toggleMinimap",
+    label: "Toggle Minimap",
+    category: "Editor",
+    defaultBinding: "mod+shift+m",
+  },
+  { id: "zoomIn", label: "Zoom In Editor", category: "Editor", defaultBinding: "mod+=" },
+  { id: "zoomOut", label: "Zoom Out Editor", category: "Editor", defaultBinding: "mod+-" },
+  { id: "resetZoom", label: "Reset Editor Zoom", category: "Editor", defaultBinding: "mod+0" },
 ];
 
 const KEYMAP_STORAGE_KEY = "cybara.ide.keymap.v1";
 
 function normalizeKeyToken(event: KeyboardEvent): string {
   if (event.code === "Backquote") return "`";
+  if (event.code === "Equal") return "=";
+  if (event.code === "Minus") return "-";
+  if (event.code === "Digit0") return "0";
   const key = event.key;
   if (key === " " || key === "Spacebar") return "space";
   if (key.length === 1) return key.toLowerCase();

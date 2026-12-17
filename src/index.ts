@@ -18,6 +18,7 @@ import {
 } from "./api/gateway-network";
 import { gatewayRequestIdleTimeoutSeconds } from "./api/gateway-request-timeout";
 import { createLivenessPayload, isLivenessProbe } from "./api/health-probe";
+import { readIdeRawImage } from "./api/ide-file-policy";
 import { createLazyApiRouteHandler } from "./api/lazy-route-handler";
 import {
   createCachedStaticAssetResponse,
@@ -740,6 +741,54 @@ function createGatewayServer(
             "Content-Type": asset.contentType,
             "Cache-Control": "private, max-age=31536000, immutable",
             ...commonSecurityHeaders,
+            ...security.headers,
+          },
+        });
+      }
+
+      if (pathname === "/api/ide/raw" && req.method === "GET") {
+        const mediaHeaders = withOptionalQueryToken(requestHeaders, url);
+        const security = securityCheck(req.method, pathname, mediaHeaders, clientIp);
+        if (!security.passed) {
+          return new Response(JSON.stringify({ error: security.error }), {
+            status: security.statusCode || 403,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        const rawPath = url.searchParams.get("path");
+        if (!rawPath) {
+          return new Response(JSON.stringify({ error: "Missing 'path' parameter" }), {
+            status: 400,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        const asset = await readIdeRawImage(rawPath);
+        if (!asset.success) {
+          return new Response(JSON.stringify({ error: asset.error }), {
+            status: asset.status,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        const extraHeaders: Record<string, string> =
+          asset.contentType === "image/svg+xml" ? { "Content-Security-Policy": "sandbox" } : {};
+        return new Response(asset.data, {
+          headers: {
+            "Content-Type": asset.contentType,
+            "Cache-Control": "private, no-cache",
+            ...commonSecurityHeaders,
+            ...extraHeaders,
             ...security.headers,
           },
         });

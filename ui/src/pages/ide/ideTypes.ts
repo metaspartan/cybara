@@ -30,7 +30,22 @@ export interface ReadResult {
   size?: number;
   extension?: string;
   isBinary?: boolean;
+  isImage?: boolean;
+  mimeType?: string;
+  truncated?: boolean;
+  previewBytes?: number;
   error?: string;
+}
+
+export interface IdeFileDocumentInfo {
+  size?: number;
+  lineCount: number;
+  eol: "LF" | "CRLF";
+  indentation: string;
+  isLargeFile: boolean;
+  truncated: boolean;
+  previewBytes?: number;
+  dirty: boolean;
 }
 
 export interface Diagnostic {
@@ -391,6 +406,7 @@ export interface IdePreferences {
   editorFontSizePx: number;
   editorLineHeightPx: number;
   showMinimap: boolean;
+  wordWrap: boolean;
   enableCompletions: boolean;
   enableGhostCompletions: boolean;
   completionDebounceMs: number;

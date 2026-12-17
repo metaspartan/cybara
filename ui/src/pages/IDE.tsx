@@ -12,8 +12,14 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { treeBrowseCache } from "./ide/FileTree";
-import { IDE_TERMINAL_MIN_HEIGHT } from "./ide/ideConstants";
+import {
+  EDITOR_FONT_SIZE_PX,
+  EDITOR_LINE_HEIGHT_PX,
+  IDE_TERMINAL_MIN_HEIGHT,
+} from "./ide/ideConstants";
 import { isSameIdePath } from "./ide/ideDiffHelpers";
+import { parseQuickOpenInput } from "./ide/ideEditorActions";
+import { describeIdeFile } from "./ide/ideFileTypes";
 import { bindingFromEvent, type IdeActionId, resolveKeymap } from "./ide/ideKeymap";
 import {
   clampChatWidth,
@@ -38,7 +44,7 @@ import type {
   FileEntry,
   GitHistoryStatus,
   IdeBreadcrumb,
-  IdeCommandItem,
+  IdeFileDocumentInfo,
   IdeOutlineResponse,
   IdeOutlineSymbol,
   IdePendingFileDiff,
@@ -55,12 +61,12 @@ import type {
 import {
   fileEntryFromPath,
   flattenOutlineSymbols,
-  getPrismLanguage,
   scoreQuickOpenResult,
   splitPathForBreadcrumbs,
 } from "./ide/ideUtils";
 import { IDEView } from "./ide/IDEView";
 import { useIDEAgents } from "./ide/useIDEAgents";
+import { useIDECommandItems } from "./ide/useIDECommandItems";
 import { useIDEIndexer } from "./ide/useIDEIndexer";
 import { useIDESettings } from "./ide/useIDESettings";
 import { useIDETopMenus } from "./ide/useIDETopMenus";
@@ -108,11 +114,14 @@ export function IDE() {
   const [createParentPath, setCreateParentPath] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [saveRequestToken, setSaveRequestToken] = useState(0);
+  const [goToLineRequestToken, setGoToLineRequestToken] = useState(0);
   const [requestedJumpLine, setRequestedJumpLine] = useState<number | null>(null);
   const [cursorPosition, setCursorPosition] = useState<{
     line: number;
     column: number;
   } | null>(null);
+  const [activeDocumentInfo, setActiveDocumentInfo] = useState<IdeFileDocumentInfo | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [gitHistoryStatus, setGitHistoryStatus] = useState<GitHistoryStatus>("idle");
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => readPersistedSidebarWidth());
   const [sidebarMode, setSidebarMode] = useState<IDESidebarMode>("explorer");
@@ -441,6 +450,37 @@ export function IDE() {
     [activeTabPath]
   );
 
+  const handleCloseOtherTabs = useCallback(() => {
+    const keepPath = activeTabPath || selectedFile?.path || null;
+    if (!keepPath) return;
+    setOpenTabs((previous) => previous.filter((tab) => tab.path === keepPath));
+  }, [activeTabPath, selectedFile?.path]);
+
+  const handleCloseAllTabs = useCallback(() => {
+    setOpenTabs([]);
+    setSelectedFile(null);
+    setActiveTabPath(null);
+    setRequestedJumpLine(null);
+  }, []);
+
+  const handleToggleActivePreview = useCallback(() => {
+    const targetPath = activeTabPath || selectedFile?.path;
+    if (!targetPath) return;
+    setOpenTabs((previous) =>
+      previous.map((tab) =>
+        tab.path === targetPath ? { ...tab, previewMode: !tab.previewMode } : tab
+      )
+    );
+  }, [activeTabPath, selectedFile?.path]);
+
+  const handleOpenPathInTerminal = useCallback(async (pathValue: string) => {
+    await apiFetch("/api/ide/open-terminal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: pathValue }),
+    });
+  }, []);
+
   const handleCycleTabs = useCallback(
     (direction: 1 | -1) => {
       if (openTabs.length === 0) return;
@@ -475,7 +515,18 @@ export function IDE() {
     updateTreeFilter("");
 
     if (directoryPath) {
-      setCurrentPath((previous) => (previous === directoryPath ? previous : directoryPath));
+      setCurrentPath((previous) => {
+        const normalizedPrev = previous.replace(/\\/g, "/").replace(/\/+$/, "");
+        const normalizedTarget = targetPath.replace(/\\/g, "/");
+        if (
+          normalizedPrev &&
+          normalizedPrev !== "~" &&
+          normalizedTarget.startsWith(`${normalizedPrev}/`)
+        ) {
+          return previous;
+        }
+        return previous === directoryPath ? previous : directoryPath;
+      });
       setExpandedDirs((previous) => {
         const next = new Set(previous);
         next.add(directoryPath);
@@ -811,11 +862,33 @@ export function IDE() {
 
   useEffect(() => {
     if (!showQuickOpen) return;
+    const parsed = parseQuickOpenInput(quickOpenQuery);
+    if (parsed.kind === "commands") {
+      setShowQuickOpen(false);
+      setShowCommandPalette(true);
+      setCommandQuery(parsed.query);
+      setCommandSelectedIndex(0);
+      window.requestAnimationFrame(() => {
+        commandInputRef.current?.focus();
+      });
+      return;
+    }
+    if (parsed.kind === "line") {
+      setQuickOpenResults([]);
+      setQuickOpenLoading(false);
+      setQuickOpenError(null);
+      setQuickOpenNotice(
+        selectedFile
+          ? `Press Enter to jump to line ${parsed.line} in ${selectedFile.name}`
+          : "Open a file first to jump to a line."
+      );
+      return;
+    }
     const timeout = window.setTimeout(() => {
       void runQuickOpenSearch(quickOpenQuery);
     }, 120);
     return () => window.clearTimeout(timeout);
-  }, [quickOpenQuery, runQuickOpenSearch, showQuickOpen]);
+  }, [quickOpenQuery, runQuickOpenSearch, selectedFile, showQuickOpen]);
 
   const openQuickOpenPalette = useCallback(() => {
     setShowQuickOpen(true);
@@ -855,8 +928,57 @@ export function IDE() {
     setTerminalCreateRequestToken((previous) => previous + 1);
   }, []);
 
+  const toggleSidebar = useCallback(() => {
+    setIsSidebarOpen((previous) => !previous);
+  }, []);
+
+  const toggleWordWrap = useCallback(() => {
+    updateIdePreferences({ wordWrap: !idePreferences.wordWrap });
+  }, [idePreferences.wordWrap, updateIdePreferences]);
+
+  const toggleMinimap = useCallback(() => {
+    updateIdePreferences({ showMinimap: !idePreferences.showMinimap });
+  }, [idePreferences.showMinimap, updateIdePreferences]);
+
+  const requestGoToLine = useCallback(() => {
+    if (!selectedFile?.path) return;
+    setGoToLineRequestToken((previous) => previous + 1);
+  }, [selectedFile?.path]);
+
+  const adjustEditorZoom = useCallback(
+    (delta: number | null) => {
+      if (delta === null) {
+        updateIdePreferences({
+          editorFontSizePx: EDITOR_FONT_SIZE_PX,
+          editorLineHeightPx: EDITOR_LINE_HEIGHT_PX,
+        });
+        return;
+      }
+      const nextFontSize = Math.max(11, Math.min(22, idePreferences.editorFontSizePx + delta));
+      const nextLineHeight = Math.max(16, Math.min(38, Math.round(nextFontSize * 1.57)));
+      updateIdePreferences({
+        editorFontSizePx: nextFontSize,
+        editorLineHeightPx: nextLineHeight,
+      });
+    },
+    [idePreferences.editorFontSizePx, updateIdePreferences]
+  );
+
+  const closeActiveTab = useCallback(() => {
+    const targetPath = activeTabPath || selectedFile?.path;
+    if (targetPath) handleCloseTab(targetPath);
+  }, [activeTabPath, handleCloseTab, selectedFile?.path]);
+
   const handleQuickOpenConfirm = useCallback(
     (index?: number) => {
+      const parsed = parseQuickOpenInput(quickOpenQuery);
+      if (parsed.kind === "line") {
+        if (selectedFile?.path) {
+          setRequestedJumpLine(parsed.line);
+        }
+        closeQuickOpenPalette();
+        return;
+      }
       if (quickOpenResults.length === 0) return;
       const safeIndex =
         typeof index === "number"
@@ -875,165 +997,49 @@ export function IDE() {
       quickOpenQuery,
       quickOpenResults,
       quickOpenSelectedIndex,
+      selectedFile?.path,
     ]
   );
 
-  const commandItems = useMemo<IdeCommandItem[]>(
-    () => [
-      {
-        id: "save",
-        label: "Save Active File",
-        shortcut: "Ctrl/Cmd+S",
-        run: () => setSaveRequestToken((previous) => previous + 1),
-      },
-      {
-        id: "quick-open",
-        label: "Quick Open",
-        shortcut: "Ctrl/Cmd+P",
-        run: () => openQuickOpenPalette(),
-      },
-      {
-        id: "ide-settings",
-        label: "IDE Settings",
-        shortcut: "Ctrl/Cmd+,",
-        run: () => openIdeSettings("general"),
-      },
-      {
-        id: "new-file",
-        label: "New File",
-        shortcut: "Ctrl/Cmd+N",
-        run: () => {
-          setCreateParentPath(rootInfo?.path || currentPath);
-          setCreateType("file");
-        },
-      },
-      {
-        id: "new-folder",
-        label: "New Folder",
-        shortcut: "Ctrl/Cmd+Shift+N",
-        run: () => {
-          setCreateParentPath(rootInfo?.path || currentPath);
-          setCreateType("directory");
-        },
-      },
-      {
-        id: "open-workspace",
-        label: "Open Workspace Folder",
-        shortcut: "Ctrl/Cmd+O",
-        run: () => {
-          void handlePromptOpenWorkspace();
-        },
-      },
-      {
-        id: "show-search",
-        label: "Show Global Search",
-        shortcut: "Ctrl/Cmd+Shift+F",
-        run: () => {
-          setSidebarMode("search");
-          window.requestAnimationFrame(() => {
-            globalSearchInputRef.current?.focus();
-            globalSearchInputRef.current?.select();
-          });
-        },
-      },
-      {
-        id: "show-explorer",
-        label: "Show Explorer",
-        shortcut: "Ctrl/Cmd+Shift+E",
-        run: () => setSidebarMode("explorer"),
-      },
-      {
-        id: "show-outline",
-        label: "Show Outline",
-        shortcut: "Ctrl/Cmd+Shift+O",
-        run: () => {
-          setSidebarMode("outline");
-          window.requestAnimationFrame(() => {
-            outlineInputRef.current?.focus();
-            outlineInputRef.current?.select();
-          });
-        },
-      },
-      {
-        id: "toggle-chat",
-        label: isIdeChatOpen ? "Hide IDE Chat" : "Show IDE Chat",
-        shortcut: "Ctrl/Cmd+\\",
-        run: () => setIsIdeChatOpen((previous) => !previous),
-      },
-      {
-        id: "new-terminal",
-        label: "New Terminal",
-        shortcut: "Ctrl/Cmd+Shift+`",
-        run: () => openNewTerminal(),
-      },
-      {
-        id: "toggle-terminal-panel",
-        label: isTerminalPanelOpen ? "Hide Terminal Panel" : "Show Terminal Panel",
-        shortcut: "Ctrl/Cmd+`",
-        run: () => toggleTerminalPanel(),
-      },
-      {
-        id: "refresh-workspace",
-        label: "Refresh Workspace",
-        run: () => handleRefresh(),
-      },
-      {
-        id: "workspace-indexer",
-        label: "Indexer Settings",
-        run: () => {
-          setShowIndexerSettings(true);
-          setIndexSettingsError(null);
-          setIndexSettingsDirty(false);
-          void fetchIndexStatus(workspaceSearchPath);
-        },
-      },
-      {
-        id: "expand-folders",
-        label: "Expand Top-Level Folders",
-        run: () => handleExpandTopLevel(),
-      },
-      {
-        id: "collapse-folders",
-        label: "Collapse All Folders",
-        run: () => handleCollapseAll(),
-      },
-      {
-        id: "go-home",
-        label: "Go Home Workspace",
-        run: () => handleGoHome(),
-      },
-      {
-        id: "cycle-tab-next",
-        label: "Next Tab",
-        shortcut: "Ctrl/Cmd+Tab",
-        run: () => handleCycleTabs(1),
-      },
-      {
-        id: "cycle-tab-prev",
-        label: "Previous Tab",
-        shortcut: "Ctrl/Cmd+Shift+Tab",
-        run: () => handleCycleTabs(-1),
-      },
-    ],
-    [
-      currentPath,
-      handleCollapseAll,
-      handleCycleTabs,
-      handleExpandTopLevel,
-      handleGoHome,
-      handleRefresh,
-      handlePromptOpenWorkspace,
-      fetchIndexStatus,
-      isIdeChatOpen,
-      isTerminalPanelOpen,
-      openIdeSettings,
-      openNewTerminal,
-      openQuickOpenPalette,
-      rootInfo?.path,
-      toggleTerminalPanel,
-      workspaceSearchPath,
-    ]
-  );
+  const commandItems = useIDECommandItems({
+    currentPath,
+    workspacePath: rootInfo?.path,
+    workspaceSearchPath,
+    isIdeChatOpen,
+    isSidebarOpen,
+    isTerminalPanelOpen,
+    wordWrap: idePreferences.wordWrap,
+    showMinimap: idePreferences.showMinimap,
+    setSaveRequestToken,
+    openQuickOpenPalette,
+    openIdeSettings,
+    setCreateParentPath,
+    setCreateType,
+    handlePromptOpenWorkspace,
+    setSidebarMode,
+    globalSearchInputRef,
+    outlineInputRef,
+    setIsIdeChatOpen,
+    openNewTerminal,
+    toggleTerminalPanel,
+    handleRefresh,
+    setShowIndexerSettings,
+    setIndexSettingsError,
+    setIndexSettingsDirty,
+    fetchIndexStatus,
+    handleExpandTopLevel,
+    handleCollapseAll,
+    handleGoHome,
+    toggleSidebar,
+    toggleWordWrap,
+    toggleMinimap,
+    requestGoToLine,
+    closeActiveTab,
+    handleCloseOtherTabs,
+    handleCloseAllTabs,
+    adjustEditorZoom,
+    handleCycleTabs,
+  });
 
   const filteredCommandItems = useMemo(() => {
     const normalizedQuery = commandQuery.trim().toLowerCase();
@@ -1211,12 +1217,18 @@ export function IDE() {
       const shellActions: Record<IdeActionId, () => void> = {
         commandPalette: openCommandPalette,
         quickOpen: openQuickOpenPalette,
+        goToLine: requestGoToLine,
         openSettings: () => openIdeSettings("general"),
+        toggleSidebar,
         toggleTerminal: toggleTerminalPanel,
         newTerminal: openNewTerminal,
         searchInFiles: openGlobalSearchPanel,
-        focusExplorer: () => setSidebarMode("explorer"),
+        focusExplorer: () => {
+          setIsSidebarOpen(true);
+          setSidebarMode("explorer");
+        },
         focusOutline: () => {
+          setIsSidebarOpen(true);
           setSidebarMode("outline");
           window.requestAnimationFrame(() => {
             outlineInputRef.current?.focus();
@@ -1230,6 +1242,12 @@ export function IDE() {
           setCreateParentPath(rootInfo?.path || currentPath);
           setCreateType("file");
         },
+        closeTab: closeActiveTab,
+        toggleWordWrap,
+        toggleMinimap,
+        zoomIn: () => adjustEditorZoom(1),
+        zoomOut: () => adjustEditorZoom(-1),
+        resetZoom: () => adjustEditorZoom(null),
         toggleChat: () => setIsIdeChatOpen((previous) => !previous),
       };
       const matchedShellAction = (Object.keys(shellActions) as IdeActionId[]).find(
@@ -1279,6 +1297,8 @@ export function IDE() {
     window.addEventListener("keydown", handleGlobalSearchShortcut);
     return () => window.removeEventListener("keydown", handleGlobalSearchShortcut);
   }, [
+    adjustEditorZoom,
+    closeActiveTab,
     closeCommandPalette,
     closeQuickOpenPalette,
     currentPath,
@@ -1293,11 +1313,15 @@ export function IDE() {
     openNewTerminal,
     openQuickOpenPalette,
     keymapOverrides,
+    requestGoToLine,
     rootInfo?.path,
     sidebarMode,
     showCommandPalette,
     showQuickOpen,
+    toggleMinimap,
+    toggleSidebar,
     toggleTerminalPanel,
+    toggleWordWrap,
   ]);
 
   const handleSidebarResizeStart = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
@@ -1583,10 +1607,12 @@ export function IDE() {
       return haystack.includes(query);
     });
   }, [flattenedOutlineRows, outlineFilter]);
-  const statusLanguage = selectedFile?.extension ? getPrismLanguage(selectedFile.extension) : null;
+  const statusLanguage = selectedFile
+    ? describeIdeFile(selectedFile.extension, selectedFile.name || selectedFile.path).label
+    : null;
   const statusEncoding = selectedFile ? "UTF-8" : null;
-  const statusEol = selectedFile ? "LF" : null;
-  const statusIndent = selectedFile ? "Spaces: 2" : null;
+  const statusEol = selectedFile ? (activeDocumentInfo?.eol ?? "LF") : null;
+  const statusIndent = selectedFile ? (activeDocumentInfo?.indentation ?? "Spaces: 2") : null;
   const gitHistoryStatusLabel = useMemo(() => {
     if (!selectedFile?.path) return null;
     if (gitHistoryStatus === "loading") return "Git blame: loading";
@@ -1610,8 +1636,11 @@ export function IDE() {
   const topMenus = useIDETopMenus({
     currentPath,
     workspacePath: rootInfo?.path,
+    isSidebarOpen,
     isIdeChatOpen,
     isTerminalPanelOpen,
+    wordWrap: idePreferences.wordWrap,
+    showMinimap: idePreferences.showMinimap,
     setSaveRequestToken,
     setCreateParentPath,
     setCreateType,
@@ -1623,6 +1652,12 @@ export function IDE() {
     openGlobalSearchPanel,
     setSidebarMode,
     outlineInputRef,
+    toggleSidebar,
+    toggleWordWrap,
+    toggleMinimap,
+    requestGoToLine,
+    closeActiveTab,
+    closeOtherTabs: handleCloseOtherTabs,
     setIsIdeChatOpen,
     toggleTerminalPanel,
     openNewTerminal,
@@ -1654,9 +1689,19 @@ export function IDE() {
         refreshKey,
         setRefreshKey,
         saveRequestToken,
+        goToLineRequestToken,
         requestedJumpLine,
         setRequestedJumpLine,
         cursorPosition,
+        activeDocumentInfo,
+        setActiveDocumentInfo,
+        isSidebarOpen,
+        toggleSidebar,
+        toggleWordWrap,
+        toggleMinimap,
+        requestGoToLine,
+        handleToggleActivePreview,
+        handleOpenPathInTerminal,
         gitHistoryStatus,
         setGitHistoryStatus,
         sidebarWidth,
@@ -1787,6 +1832,7 @@ export function IDE() {
         handleNavigateToBreadcrumb,
         runGlobalSearch,
         openGlobalSearchMatch,
+        openQuickOpenPalette,
         closeQuickOpenPalette,
         openCommandPalette,
         closeCommandPalette,
