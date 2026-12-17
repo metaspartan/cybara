@@ -376,6 +376,10 @@ export function Journey() {
               onCopy={handleCopy}
               onOpenImage={(url, title) => setLightboxImage({ url, title })}
               onJumpToTimeline={(id) => {
+                const targetIndex = filteredEvents.findIndex((event) => event.id === id);
+                if (targetIndex >= 0) {
+                  setTimelineLimit((current) => Math.max(current, targetIndex + 1));
+                }
                 setHighlightedId(id);
                 setView("timeline");
               }}

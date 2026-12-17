@@ -195,7 +195,19 @@ export async function handleMemoryCreate(
   if (images !== undefined && !Array.isArray(images)) {
     throw new Error("Validation error: images must be an array");
   }
-  const safeImages = (Array.isArray(images) ? images : [])
+  const rawImages = Array.isArray(images) ? images : [];
+  for (const img of rawImages) {
+    if (
+      img &&
+      typeof img === "object" &&
+      "alt" in img &&
+      (img as { alt?: unknown }).alt !== undefined &&
+      typeof (img as { alt?: unknown }).alt !== "string"
+    ) {
+      throw new Error("Validation error: image alt must be a string");
+    }
+  }
+  const safeImages = rawImages
     .filter((img): img is { alt?: string; url: string } => {
       return (
         Boolean(img) &&
@@ -205,7 +217,8 @@ export async function handleMemoryCreate(
       );
     })
     .map((img) => {
-      const alt = (img.alt ?? "Memory image")
+      const rawAlt = typeof img.alt === "string" ? img.alt : "Memory image";
+      const alt = rawAlt
         .replace(/[\r\n[\]()]/g, " ")
         .replace(/\s+/g, " ")
         .trim()

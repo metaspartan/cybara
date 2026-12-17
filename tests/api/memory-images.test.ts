@@ -91,12 +91,15 @@ describe("memory image storage and validation", () => {
     expect(isAllowedMemoryImageUrl("javascript:alert(1)")).toBe(false);
   });
 
-  test("rejects non-array images payloads with a validation error instead of throwing TypeError", async () => {
+  test("rejects non-array images payloads and non-string alt fields with validation errors", async () => {
     await expect(
       handleMemoryCreate("notes.md", "hello", "http://example.com/a.png")
     ).rejects.toThrow(/Validation error: images must be an array/i);
     await expect(handleMemoryCreate("notes.md", "hello", { url: "x" })).rejects.toThrow(
       /Validation error: images must be an array/i
     );
+    await expect(
+      handleMemoryCreate("notes.md", "hello", [{ url: "/api/memory/images/img_x.png", alt: 42 }])
+    ).rejects.toThrow(/Validation error: image alt must be a string/i);
   });
 });

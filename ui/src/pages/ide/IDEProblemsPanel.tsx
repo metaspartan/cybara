@@ -1,5 +1,4 @@
 import { apiFetch } from "@/lib/auth";
-import { cn } from "@/lib/utils";
 import { AlertCircle, AlertTriangle, Info, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import type { Diagnostic } from "./ideTypes";
