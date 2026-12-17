@@ -19,7 +19,10 @@ import {
 import { gatewayRequestIdleTimeoutSeconds } from "./api/gateway-request-timeout";
 import { createLivenessPayload, isLivenessProbe } from "./api/health-probe";
 import { createLazyApiRouteHandler } from "./api/lazy-route-handler";
-import { createCompressedApiResponse } from "./api/http-compression";
+import {
+  createCachedStaticAssetResponse,
+  createCompressedApiResponse,
+} from "./api/http-compression";
 import { classifyRequestBodyReadFailure, readRequestText } from "./api/request-body";
 import {
   getGatewayAuthSettings,
@@ -893,7 +896,12 @@ function createGatewayServer(
 
       if (!uiExists) {
         if (pathname === "/" || pathname === "/index.html" || !fileLikePath) {
-          return new Response(readUiIndex(), { headers: htmlHeaders() });
+          return createCompressedApiResponse(readUiIndex(), {
+            status: 200,
+            headers: htmlHeaders(),
+            acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+            method: req.method,
+          });
         }
         return new Response("Static asset not found", {
           status: 404,
@@ -905,7 +913,12 @@ function createGatewayServer(
       }
 
       if (pathname === "/" || pathname === "/index.html" || !fileLikePath) {
-        return new Response(readUiIndex(), { headers: htmlHeaders() });
+        return createCompressedApiResponse(readUiIndex(), {
+          status: 200,
+          headers: htmlHeaders(),
+          acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+          method: req.method,
+        });
       }
 
       if (!externalUiExists) {
@@ -922,12 +935,15 @@ function createGatewayServer(
         const ext = pathname.substring(pathname.lastIndexOf("."));
         const contentType = mimeTypes[ext] || "application/octet-stream";
         try {
-          return new Response(readFileSync(embeddedAssetPath), {
+          return createCachedStaticAssetResponse(embeddedAssetPath, {
+            contentType,
             headers: {
-              "Content-Type": contentType,
               "Cache-Control": cacheControlForStaticAsset(ext),
               ...commonSecurityHeaders,
             },
+            acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+            ifNoneMatch: req.headers.get("if-none-match") ?? undefined,
+            method: req.method,
           });
         } catch {
           return new Response("File error", {
@@ -957,13 +973,15 @@ function createGatewayServer(
         const ext = pathname.substring(pathname.lastIndexOf("."));
         const contentType = mimeTypes[ext] || "application/octet-stream";
         try {
-          const content = readFileSync(filePath);
-          return new Response(content, {
+          return createCachedStaticAssetResponse(filePath, {
+            contentType,
             headers: {
-              "Content-Type": contentType,
               "Cache-Control": cacheControlForStaticAsset(ext),
               ...commonSecurityHeaders,
             },
+            acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+            ifNoneMatch: req.headers.get("if-none-match") ?? undefined,
+            method: req.method,
           });
         } catch {
           return new Response("File error", {
@@ -986,7 +1004,12 @@ function createGatewayServer(
         });
       }
 
-      return new Response(uiContent, { headers: htmlHeaders() });
+      return createCompressedApiResponse(uiContent, {
+        status: 200,
+        headers: htmlHeaders(),
+        acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+        method: req.method,
+      });
     },
     websocket: {
       open(ws) {

@@ -175,4 +175,19 @@ describe("CLI TUI terminal behavior", () => {
     expect(transcriptOffsetAfterMessageChange(0, 20, 23)).toBe(0);
     expect(transcriptOffsetAfterMessageChange(2, 20, 10)).toBe(0);
   });
+
+  test("caches repeated transcriptWindow layouts and handles large ASCII and unicode transcripts", () => {
+    const largeContent = Array.from({ length: 120 }, (_, index) =>
+      index % 10 === 0
+        ? `Section ${index} — 🚀 multilingual line with café and 日本語 text`
+        : `Line ${index}: repeated diagnostic payload for fast TUI windowing`
+    ).join("\n");
+
+    const first = transcriptWindow(largeContent, 12, 48);
+    const second = transcriptWindow(largeContent, 12, 48);
+    expect(second).toBe(first);
+    expect(first.some((line) => line.hidden)).toBe(true);
+    expect(first[0]?.text).toContain("Section 0");
+    expect(first.at(-1)?.text).toContain("Line 119");
+  });
 });
