@@ -1,0 +1,125 @@
+import { describe, expect, test } from "bun:test";
+import { isDecisionModelKnown, listDecisionModels } from "../../src/core/decisions/registry";
+import {
+  assessOverlayActionRisk,
+  matchInstantOverlayCommand,
+  parsePlannerOutput,
+  stopLiveOverlay,
+} from "../../src/core/live-overlay";
+
+describe("decision model registry expansion", () => {
+  test("includes kev-4b, laya, and accepts custom typesafe model refs", () => {
+    const ids = listDecisionModels().map((model) => model.id);
+    expect(ids).toContain("typesafe/kev-4b");
+    expect(ids).toContain("typesafe/laya-latest");
+    expect(ids).toContain("typesafe/laya");
+    expect(isDecisionModelKnown("typesafe/kev-4b")).toBe(true);
+    expect(isDecisionModelKnown("typesafe/custom-rad-decider:v2")).toBe(true);
+    expect(isDecisionModelKnown("typesafe/bad model with spaces")).toBe(false);
+    expect(isDecisionModelKnown("other/kev-4b")).toBe(false);
+  });
+});
+
+describe("Live Overlay instant command grammar", () => {
+  test("matches scroll, tab switching, zoom, hotkeys, typing, and stop", () => {
+    const scroll = matchInstantOverlayCommand("scroll down 8");
+    expect(scroll?.actions[0]).toMatchObject({
+      action: "scroll",
+      direction: "down",
+      amount: 8,
+      source: "instant",
+    });
+
+    const nextTab = matchInstantOverlayCommand("next tab");
+    expect(nextTab?.actions[0]).toMatchObject({
+      action: "key",
+      keys: ["Control", "Tab"],
+    });
+
+    const press = matchInstantOverlayCommand("press Ctrl+Shift+P");
+    expect(press?.actions[0]).toMatchObject({
+      action: "key",
+      keys: ["Ctrl", "Shift", "P"],
+    });
+
+    const typeCmd = matchInstantOverlayCommand("type hello world");
+    expect(typeCmd?.actions[0]).toMatchObject({
+      action: "type",
+      text: "hello world",
+      risky: false,
+    });
+
+    const stopCmd = matchInstantOverlayCommand("stop");
+    expect(stopCmd?.isStop).toBe(true);
+
+    expect(matchInstantOverlayCommand("What is open on my screen?")).toBeNull();
+  });
+});
+
+describe("Live Overlay safety gate and planner parser", () => {
+  test("flags destructive, send, payment, and decision-flagged actions for confirmation", () => {
+    const riskyUtterance = assessOverlayActionRisk("delete all files in downloads", []);
+    expect(riskyUtterance.requiresConfirmation).toBe(true);
+
+    const riskyDecision = assessOverlayActionRisk("click the blue button", [], {
+      used: true,
+      model: "typesafe/kev-4b",
+      elapsedMs: 120,
+      riskLevel: "confirm",
+    });
+    expect(riskyDecision.requiresConfirmation).toBe(true);
+
+    const safeAction = assessOverlayActionRisk(
+      "scroll down",
+      [
+        {
+          action: "scroll",
+          label: "Scroll down",
+          direction: "down",
+          amount: 5,
+          source: "instant",
+          status: "planned",
+        },
+      ],
+      {
+        used: true,
+        model: "typesafe/kev-4b",
+        elapsedMs: 110,
+        riskLevel: "safe",
+      }
+    );
+    expect(safeAction.requiresConfirmation).toBe(false);
+  });
+
+  test("extracts structured JSON action plans and falls back cleanly on plain text", () => {
+    const fenced = [
+      "```json",
+      JSON.stringify({
+        reply: "Clicking the search bar.",
+        actions: [
+          { action: "click", label: "Click search", x: 420.4, y: 120.7, risky: false },
+          { action: "type", label: "Type query", text: "Cybara", risky: false },
+        ],
+      }),
+      "```",
+    ].join("\n");
+
+    const parsed = parsePlannerOutput(fenced, 6);
+    expect(parsed.reply).toBe("Clicking the search bar.");
+    expect(parsed.actions).toHaveLength(2);
+    expect(parsed.actions[0]).toMatchObject({ action: "click", x: 420, y: 121, source: "planner" });
+    expect(parsed.actions[1]).toMatchObject({ action: "type", text: "Cybara" });
+
+    const fallback = parsePlannerOutput("You currently have your IDE open.", 6);
+    expect(fallback).toEqual({
+      reply: "You currently have your IDE open.",
+      actions: [],
+    });
+  });
+
+  test("stopLiveOverlay resets phase to idle", () => {
+    const state = stopLiveOverlay();
+    expect(state.phase).toBe("idle");
+    expect(state.pendingConfirmation).toBeNull();
+  });
+});

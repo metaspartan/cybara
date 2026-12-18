@@ -55,6 +55,7 @@ import {
 } from "../../core/tools/handlers/browser";
 import { isSessionStatusActive, type RouteContext, type RouteHandler } from "./_shared";
 import { browserImportRoutes } from "./browser-import";
+import { liveOverlayRoutes } from "./live-overlay";
 import { normalizeBrowserPointerButton } from "../../../shared/browser-preview-input";
 
 function quotePosix(value: string): string {
@@ -615,4 +616,6 @@ export const runtimeRoutes: Record<string, RouteHandler> = {
     }, 400);
     return { success: true, supervised, message: "Gateway restarting" };
   },
+
+  ...liveOverlayRoutes,
 };

@@ -1,0 +1,183 @@
+import { fetchApi } from "@/lib/api-client";
+
+export type LiveOverlayMode = "dry-run" | "guide" | "drive";
+export type LiveOverlayPlannerSource = "provider" | "agent";
+export type LiveOverlayPhase =
+  | "idle"
+  | "listening"
+  | "deciding"
+  | "planning"
+  | "acting"
+  | "awaiting_confirmation";
+
+export interface LiveOverlaySettingsData {
+  enabled: boolean;
+  mode: LiveOverlayMode;
+  decisionEnabled: boolean;
+  decisionModel: string;
+  plannerSource: LiveOverlayPlannerSource;
+  plannerAgentId: string;
+  plannerProviderId: string;
+  plannerModel: string;
+  voiceInputEnabled: boolean;
+  speakReplies: boolean;
+  pushToTalkHotkey: string;
+  confirmRiskyActions: boolean;
+  maxStepsPerTurn: number;
+  captureScreen: boolean;
+  autoLaunchWindow: boolean;
+}
+
+export interface LiveOverlayReadiness {
+  decision_ready: boolean;
+  computer_use_ready: boolean;
+  computer_use_available: boolean;
+  computer_use_message: string;
+  providers_count: number;
+  agents_count: number;
+}
+
+export interface LiveOverlayDecisionModelOption {
+  id: string;
+  name: string;
+  provider: string;
+  questionTypes: string[];
+}
+
+export interface LiveOverlayProviderOption {
+  id: string;
+  name: string;
+  provider: string;
+  base_url?: string | null;
+  is_default: boolean;
+}
+
+export interface LiveOverlayAgentOption {
+  id: string;
+  name: string;
+  provider: string;
+  model: string;
+  type?: string;
+}
+
+export interface LiveOverlaySettingsResponse {
+  success?: boolean;
+  settings: LiveOverlaySettingsData;
+  readiness: LiveOverlayReadiness;
+  decision_models: LiveOverlayDecisionModelOption[];
+  providers: LiveOverlayProviderOption[];
+  agents: LiveOverlayAgentOption[];
+}
+
+export interface OverlayPlannedAction {
+  action: string;
+  label: string;
+  x?: number;
+  y?: number;
+  text?: string;
+  key?: string;
+  keys?: string[];
+  direction?: "up" | "down" | "left" | "right";
+  amount?: number;
+  risky?: boolean;
+  source: "instant" | "planner";
+  status: "planned" | "dry-run" | "guide" | "executed" | "blocked" | "failed";
+  detail?: string;
+}
+
+export interface OverlayDecisionTelemetry {
+  used: boolean;
+  model: string;
+  elapsedMs: number;
+  actionableProbability?: number;
+  needsVisionProbability?: number;
+  riskLevel?: "safe" | "confirm" | "block";
+  confidence?: number;
+  error?: string;
+}
+
+export interface OverlayPendingConfirmation {
+  id: string;
+  turnId: string;
+  utterance: string;
+  reason: string;
+  mode: LiveOverlayMode;
+  actions: OverlayPlannedAction[];
+  createdAt: string;
+}
+
+export interface OverlayTurnRecord {
+  id: string;
+  createdAt: string;
+  utterance: string;
+  mode: LiveOverlayMode;
+  source: "instant" | "planner" | "decision-only";
+  status: "completed" | "dry-run" | "guide" | "awaiting_confirmation" | "cancelled" | "error";
+  reply: string;
+  plannerModel?: string;
+  plannerProvider?: string;
+  decision?: OverlayDecisionTelemetry;
+  actions: OverlayPlannedAction[];
+  screenshotPath?: string;
+  screenshotWidth?: number;
+  screenshotHeight?: number;
+  totalElapsedMs: number;
+  plannerElapsedMs?: number;
+  executionElapsedMs?: number;
+  confirmationId?: string;
+  error?: string;
+}
+
+export interface LiveOverlayStateResponse {
+  success?: boolean;
+  phase: LiveOverlayPhase;
+  activeTurnId: string | null;
+  pendingConfirmation: OverlayPendingConfirmation | null;
+  turns: OverlayTurnRecord[];
+  latestScreenshotPath: string | null;
+}
+
+export interface LiveOverlayTurnResponse {
+  success: boolean;
+  turn: OverlayTurnRecord;
+  state: LiveOverlayStateResponse;
+}
+
+export interface LiveOverlayTestDecisionResponse {
+  success: boolean;
+  decision: OverlayDecisionTelemetry;
+}
+
+export const liveOverlayApi = {
+  getSettings: () => fetchApi<LiveOverlaySettingsResponse>("/live-overlay/settings"),
+  updateSettings: (patch: Partial<LiveOverlaySettingsData>) =>
+    fetchApi<LiveOverlaySettingsResponse>("/live-overlay/settings", {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+  getState: () => fetchApi<LiveOverlayStateResponse>("/live-overlay/state"),
+  runTurn: (payload: {
+    text: string;
+    mode?: LiveOverlayMode;
+    captureScreen?: boolean;
+    approvedRisk?: boolean;
+  }) =>
+    fetchApi<LiveOverlayTurnResponse>("/live-overlay/turn", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  confirm: (confirmationId: string, approve: boolean) =>
+    fetchApi<LiveOverlayTurnResponse>("/live-overlay/confirm", {
+      method: "POST",
+      body: JSON.stringify({ confirmationId, approve }),
+    }),
+  stop: () =>
+    fetchApi<LiveOverlayStateResponse>("/live-overlay/stop", {
+      method: "POST",
+    }),
+  testDecision: (model?: string) =>
+    fetchApi<LiveOverlayTestDecisionResponse>("/live-overlay/test-decision", {
+      method: "POST",
+      body: JSON.stringify(model ? { model } : {}),
+    }),
+};

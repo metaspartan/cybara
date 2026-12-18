@@ -128,14 +128,26 @@ export function DecisionModelSettings() {
         <div className="space-y-3.5">
           <label className="grid gap-1.5">
             <span className="text-sm font-medium text-[var(--text-primary)]">Model</span>
-            <Select value={model} onChange={setModel} aria-label="Decision model">
-              <option value="">None</option>
-              {settings.models.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name} ({model.provider})
+            <Select
+              value={settings.models.some((m) => m.id === model) ? model : ""}
+              onChange={(next) => {
+                if (next) setModel(next);
+              }}
+              aria-label="Decision model"
+            >
+              <option value="">{model ? `Custom (${model})` : "None"}</option>
+              {settings.models.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} ({item.provider})
                 </option>
               ))}
             </Select>
+            <Input
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+              placeholder="typesafe/kev-4b, typesafe/laya, or typesafe/jev-latest"
+              aria-label="Custom decision model reference"
+            />
           </label>
 
           <label className="grid gap-1.5">

@@ -28,8 +28,10 @@ import {
 import { isTauriDesktopRuntime } from "@/lib/desktopHost";
 import { preventFileDropNavigation } from "@/lib/fileDrop";
 import { readSetupComplete, resolveSetupGate, writeSetupComplete } from "@/lib/setupGate";
+import { isLiveOverlayWindow } from "@/lib/tauriLiveOverlay";
 import { isPetWindow } from "@/lib/tauriPet";
 import { cn } from "@/lib/utils";
+import { LiveOverlay } from "@/pages/LiveOverlay";
 import { PetOverlay } from "@/pages/PetOverlay";
 import { isMultiChatSearch } from "@/pages/chat/multiChatLayout";
 import {
@@ -92,6 +94,11 @@ function ChatRoute() {
     return <MultiChatWorkspace key="multi-chat" />;
   }
   return <Chat key={location.search} />;
+}
+
+function LiveOverlayRoute() {
+  const navigate = useNavigate();
+  return <LiveOverlay onOpenSettings={() => navigate("/settings?section=safety")} />;
 }
 
 function SetupGuard({ children }: { children: React.ReactNode }) {
@@ -304,6 +311,7 @@ function AppRoutes() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/chat" element={<ChatRoute />} />
         <Route path="/voice" element={<Voice />} />
+        <Route path="/live-overlay" element={<LiveOverlayRoute />} />
         <Route path="/logs" element={<Navigate to="/settings?section=logs" replace />} />
         <Route path="/sessions" element={<Sessions />} />
         <Route path="/wallet" element={<Wallet />} />
@@ -355,6 +363,9 @@ function ThemeConfigSync() {
 function App() {
   if (isPetWindow()) {
     return <PetOverlay />;
+  }
+  if (isLiveOverlayWindow()) {
+    return <LiveOverlay />;
   }
 
   return (

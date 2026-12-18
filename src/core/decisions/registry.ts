@@ -42,6 +42,24 @@ export const TYPESAFE_DECISION_MODELS: DecisionModelDescriptor[] = [
     provider: "typesafe",
     questionTypes: decisionQuestionTypes(),
   },
+  {
+    id: "typesafe/kev-4b",
+    name: "Kev 4B",
+    provider: "typesafe",
+    questionTypes: decisionQuestionTypes(),
+  },
+  {
+    id: "typesafe/laya-latest",
+    name: "Laya",
+    provider: "typesafe",
+    questionTypes: decisionQuestionTypes(),
+  },
+  {
+    id: "typesafe/laya",
+    name: "Laya (Local)",
+    provider: "typesafe",
+    questionTypes: decisionQuestionTypes(),
+  },
 ];
 
 export function listDecisionModels(): DecisionModelDescriptor[] {
@@ -99,8 +117,16 @@ export function decisionProviderById(providerId: string): DecisionProvider | nul
   return null;
 }
 
+const SAFE_CUSTOM_DECISION_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
 export function isDecisionModelKnown(ref: string): boolean {
-  return TYPESAFE_DECISION_MODELS.some((model) => model.id === ref.trim());
+  const trimmed = ref.trim();
+  if (TYPESAFE_DECISION_MODELS.some((model) => model.id === trimmed)) {
+    return true;
+  }
+  const parsed = parseDecisionModelRef(trimmed);
+  if ("error" in parsed) return false;
+  return parsed.providerId === "typesafe" && SAFE_CUSTOM_DECISION_MODEL_RE.test(parsed.model);
 }
 
 export interface RunDecisionOptions {
