@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { isDecisionModelKnown, listDecisionModels } from "../../src/core/decisions/registry";
+import {
+  isCustomDecisionModelRef,
+  isDecisionModelKnown,
+  listDecisionModels,
+} from "../../src/core/decisions/registry";
 import {
   assessOverlayActionRisk,
   matchInstantOverlayCommand,
@@ -8,15 +12,16 @@ import {
 } from "../../src/core/live-overlay";
 
 describe("decision model registry expansion", () => {
-  test("includes kev-4b, laya, and accepts custom typesafe model refs", () => {
+  test("includes kev-4b, laya, and validates custom local typesafe model refs", () => {
     const ids = listDecisionModels().map((model) => model.id);
     expect(ids).toContain("typesafe/kev-4b");
     expect(ids).toContain("typesafe/laya-latest");
     expect(ids).toContain("typesafe/laya");
     expect(isDecisionModelKnown("typesafe/kev-4b")).toBe(true);
-    expect(isDecisionModelKnown("typesafe/custom-rad-decider:v2")).toBe(true);
-    expect(isDecisionModelKnown("typesafe/bad model with spaces")).toBe(false);
-    expect(isDecisionModelKnown("other/kev-4b")).toBe(false);
+    expect(isDecisionModelKnown("typesafe/not-a-model")).toBe(false);
+    expect(isCustomDecisionModelRef("typesafe/custom-rad-decider:v2")).toBe(true);
+    expect(isCustomDecisionModelRef("typesafe/bad model with spaces")).toBe(false);
+    expect(isCustomDecisionModelRef("other/kev-4b")).toBe(false);
   });
 });
 

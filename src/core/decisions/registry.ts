@@ -121,10 +121,11 @@ const SAFE_CUSTOM_DECISION_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 export function isDecisionModelKnown(ref: string): boolean {
   const trimmed = ref.trim();
-  if (TYPESAFE_DECISION_MODELS.some((model) => model.id === trimmed)) {
-    return true;
-  }
-  const parsed = parseDecisionModelRef(trimmed);
+  return TYPESAFE_DECISION_MODELS.some((model) => model.id === trimmed);
+}
+
+export function isCustomDecisionModelRef(ref: string): boolean {
+  const parsed = parseDecisionModelRef(ref);
   if ("error" in parsed) return false;
   return parsed.providerId === "typesafe" && SAFE_CUSTOM_DECISION_MODEL_RE.test(parsed.model);
 }

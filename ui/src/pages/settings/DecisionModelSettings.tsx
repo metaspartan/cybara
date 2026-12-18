@@ -136,9 +136,9 @@ export function DecisionModelSettings() {
               aria-label="Decision model"
             >
               <option value="">{model ? `Custom (${model})` : "None"}</option>
-              {settings.models.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} ({item.provider})
+              {settings.models.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.name} ({model.provider})
                 </option>
               ))}
             </Select>
