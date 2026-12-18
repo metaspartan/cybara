@@ -28,7 +28,8 @@ import {
 import { isTauriDesktopRuntime } from "@/lib/desktopHost";
 import { preventFileDropNavigation } from "@/lib/fileDrop";
 import { readSetupComplete, resolveSetupGate, writeSetupComplete } from "@/lib/setupGate";
-import { isLiveOverlayWindow } from "@/lib/tauriLiveOverlay";
+import { liveOverlayApi } from "@/lib/api/live-overlay";
+import { ensureLiveOverlayWindow, isLiveOverlayWindow } from "@/lib/tauriLiveOverlay";
 import { isPetWindow } from "@/lib/tauriPet";
 import { cn } from "@/lib/utils";
 import { LiveOverlay } from "@/pages/LiveOverlay";
@@ -360,6 +361,28 @@ function ThemeConfigSync() {
   return null;
 }
 
+function LiveOverlayAutoLaunch() {
+  useEffect(() => {
+    if (!isTauriDesktopRuntime()) return;
+    let active = true;
+    void liveOverlayApi
+      .getSettings()
+      .then((res) => {
+        if (!active || !res.success || !res.data?.settings.enabled) return;
+        void ensureLiveOverlayWindow({
+          compact: res.data.settings.compactByDefault,
+          minimizeMain: false,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return null;
+}
+
 function App() {
   if (isPetWindow()) {
     return <PetOverlay />;
@@ -389,6 +412,7 @@ function App() {
                         <AppRoutes />
                       </MainContent>
                       <CybaraPet />
+                      <LiveOverlayAutoLaunch />
                     </SetupGuard>
                   }
                 />

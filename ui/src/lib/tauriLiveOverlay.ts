@@ -4,6 +4,7 @@ import {
   availableMonitors,
   currentMonitor,
   getCurrentWindow,
+  LogicalPosition,
   LogicalSize,
   type Monitor,
 } from "@tauri-apps/api/window";
@@ -80,10 +81,9 @@ async function resolveInitialOverlayPosition(
     const left = active.position.x / scale;
     const top = active.position.y / scale;
     const monitorWidth = active.size.width / scale;
-    const monitorHeight = active.size.height / scale;
     return {
       x: Math.round(left + (monitorWidth - width) / 2),
-      y: Math.round(top + monitorHeight - height - 72),
+      y: Math.round(top + 14),
     };
   } catch {
     return readStoredPosition();
@@ -235,6 +235,32 @@ export function watchLiveOverlayMove(): () => void {
     if (timer) clearTimeout(timer);
     unlisten?.();
   };
+}
+
+export async function snapLiveOverlayToTopCenter(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const win = getCurrentWindow();
+    const monitor = (await currentMonitor()) ?? (await availableMonitors())[0] ?? null;
+    if (!monitor) return;
+    const scale = monitor.scaleFactor || 1;
+    const left = monitor.position.x / scale;
+    const top = monitor.position.y / scale;
+    const monitorWidth = monitor.size.width / scale;
+    const outer = await win.outerSize();
+    const winWidth = outer.width / scale;
+    const nextX = Math.round(left + (monitorWidth - winWidth) / 2);
+    const nextY = Math.round(top + 14);
+    await win.setPosition(new LogicalPosition(nextX, nextY));
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(
+        LIVE_OVERLAY_POSITION_KEY,
+        JSON.stringify({ x: nextX, y: nextY })
+      );
+    }
+  } catch {
+    return;
+  }
 }
 
 export async function setLiveOverlaySizeMode(mode: LiveOverlaySizeMode): Promise<void> {

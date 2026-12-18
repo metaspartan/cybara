@@ -236,7 +236,7 @@ fn show_live_overlay_window(app: &AppHandle) {
     let Ok(url) = format!("{}/?live-overlay=1", endpoint.url).parse() else {
         return;
     };
-    let builder = tauri::WebviewWindowBuilder::new(
+    let mut builder = tauri::WebviewWindowBuilder::new(
         app,
         "live-overlay",
         tauri::WebviewUrl::External(url),
@@ -250,6 +250,15 @@ fn show_live_overlay_window(app: &AppHandle) {
     .skip_taskbar(true)
     .shadow(false)
     .resizable(true);
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let scale = monitor.scale_factor().max(1.0);
+        let left = monitor.position().x as f64 / scale;
+        let top = monitor.position().y as f64 / scale;
+        let width = monitor.size().width as f64 / scale;
+        let x = left + ((width - 456.0) / 2.0).max(0.0);
+        let y = top + 14.0;
+        builder = builder.position(x, y);
+    }
     if let Ok(window) = builder.build() {
         let _ = window.set_always_on_top(true);
         let _ = window.set_visible_on_all_workspaces(true);

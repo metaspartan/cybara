@@ -105,24 +105,32 @@ describe("Live Overlay safety gate and planner parser", () => {
       "```json",
       JSON.stringify({
         reply: "Clicking the search bar.",
+        done: false,
         actions: [
           { action: "click", label: "Click search", x: 420.4, y: 120.7, risky: false },
           { action: "type", label: "Type query", text: "Cybara", risky: false },
         ],
+        annotations: [{ kind: "box", x: 400, y: 100, width: 120, height: 40, label: "Search" }],
       }),
       "```",
     ].join("\n");
 
     const parsed = parsePlannerOutput(fenced, 6);
     expect(parsed.reply).toBe("Clicking the search bar.");
+    expect(parsed.done).toBe(false);
     expect(parsed.actions).toHaveLength(2);
     expect(parsed.actions[0]).toMatchObject({ action: "click", x: 420, y: 121, source: "planner" });
     expect(parsed.actions[1]).toMatchObject({ action: "type", text: "Cybara" });
+    expect(parsed.annotations).toEqual([
+      { kind: "box", x: 400, y: 100, width: 120, height: 40, label: "Search" },
+    ]);
 
     const fallback = parsePlannerOutput("You currently have your IDE open.", 6);
     expect(fallback).toEqual({
       reply: "You currently have your IDE open.",
+      done: true,
       actions: [],
+      annotations: [],
     });
   });
 
@@ -132,8 +140,11 @@ describe("Live Overlay safety gate and planner parser", () => {
     expect(state.pendingConfirmation).toBeNull();
   });
 
-  test("matches hands-free voice confirmations and defaults to compact view", () => {
+  test("matches hands-free voice confirmations, expanded grammar, and compact defaults", () => {
     expect(DEFAULT_LIVE_OVERLAY_SETTINGS.compactByDefault).toBe(true);
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.autoLaunchWindow).toBe(true);
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.autoApproveAll).toBe(false);
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.maxRoundsPerTurn).toBe(4);
     expect(DEFAULT_LIVE_OVERLAY_SETTINGS.handsFreeEnabled).toBe(false);
     expect(DEFAULT_LIVE_OVERLAY_SETTINGS.minimizeMainOnLaunch).toBe(false);
 
@@ -144,6 +155,18 @@ describe("Live Overlay safety gate and planner parser", () => {
     expect(matchOverlayVoiceConfirmation("No, stop")).toBeNull();
     expect(matchOverlayVoiceConfirmation("never mind")).toBe("cancel");
     expect(matchOverlayVoiceConfirmation("open settings")).toBeNull();
+
+    expect(matchInstantOverlayCommand("switch to drive mode")?.settingsPatch).toEqual({
+      mode: "drive",
+    });
+    expect(matchInstantOverlayCommand("always approve")?.settingsPatch).toEqual({
+      autoApproveAll: true,
+    });
+    expect(matchInstantOverlayCommand("require confirmation")?.settingsPatch).toEqual({
+      autoApproveAll: false,
+    });
+    expect(matchInstantOverlayCommand("new tab")?.actions[0]?.label).toBe("New tab");
+    expect(matchInstantOverlayCommand("scroll to top")?.actions[0]?.label).toBe("Scroll to top");
   });
 
   test("Tauri capability grants live-overlay multi-display drag, sizing, and main minimize", () => {

@@ -38,11 +38,24 @@ export interface LiveOverlaySettings {
   speakReplies: boolean;
   pushToTalkHotkey: string;
   confirmRiskyActions: boolean;
+  autoApproveAll: boolean;
   maxStepsPerTurn: number;
+  maxRoundsPerTurn: number;
   captureScreen: boolean;
   compactByDefault: boolean;
   minimizeMainOnLaunch: boolean;
   autoLaunchWindow: boolean;
+}
+
+export interface OverlayAnnotation {
+  kind: "ring" | "box" | "arrow" | "label";
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  x2?: number;
+  y2?: number;
+  label?: string;
 }
 
 export interface OverlayPlannedAction {
@@ -103,6 +116,8 @@ export interface OverlayTurnRecord {
   plannerProvider?: string;
   decision?: OverlayDecisionTelemetry;
   actions: OverlayPlannedAction[];
+  annotations?: OverlayAnnotation[];
+  roundsExecuted?: number;
   screenshotPath?: string;
   screenshotWidth?: number;
   screenshotHeight?: number;
@@ -115,6 +130,9 @@ export interface OverlayTurnRecord {
 
 export interface LiveOverlayStateSnapshot {
   phase: LiveOverlayPhase;
+  phaseDetail: string;
+  currentRound: number;
+  maxRounds: number;
   activeTurnId: string | null;
   pendingConfirmation: OverlayPendingConfirmation | null;
   turns: OverlayTurnRecord[];
@@ -145,14 +163,19 @@ export const DEFAULT_LIVE_OVERLAY_SETTINGS: LiveOverlaySettings = {
   speakReplies: false,
   pushToTalkHotkey: "Ctrl+Space",
   confirmRiskyActions: true,
+  autoApproveAll: false,
   maxStepsPerTurn: 6,
+  maxRoundsPerTurn: 4,
   captureScreen: true,
   compactByDefault: true,
   minimizeMainOnLaunch: false,
-  autoLaunchWindow: false,
+  autoLaunchWindow: true,
 };
 
 let currentPhase: LiveOverlayPhase = "idle";
+let currentPhaseDetail = "";
+let currentRound = 0;
+let currentMaxRounds = 1;
 let activeTurnId: string | null = null;
 let activeAbortController: AbortController | null = null;
 let pendingConfirmation: OverlayPendingConfirmation | null = null;
@@ -170,6 +193,12 @@ function clampSteps(value: unknown, fallback: number): number {
   const num = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(1, Math.min(12, Math.round(num)));
+}
+
+function clampRounds(value: unknown, fallback: number): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(1, Math.min(8, Math.round(num)));
 }
 
 function normalizeMode(value: unknown, fallback: LiveOverlayMode): LiveOverlayMode {
@@ -233,7 +262,15 @@ export function getLiveOverlaySettings(): LiveOverlaySettings {
       typeof raw.confirmRiskyActions === "boolean"
         ? raw.confirmRiskyActions
         : DEFAULT_LIVE_OVERLAY_SETTINGS.confirmRiskyActions,
+    autoApproveAll:
+      typeof raw.autoApproveAll === "boolean"
+        ? raw.autoApproveAll
+        : DEFAULT_LIVE_OVERLAY_SETTINGS.autoApproveAll,
     maxStepsPerTurn: clampSteps(raw.maxStepsPerTurn, DEFAULT_LIVE_OVERLAY_SETTINGS.maxStepsPerTurn),
+    maxRoundsPerTurn: clampRounds(
+      raw.maxRoundsPerTurn,
+      DEFAULT_LIVE_OVERLAY_SETTINGS.maxRoundsPerTurn
+    ),
     captureScreen:
       typeof raw.captureScreen === "boolean"
         ? raw.captureScreen
@@ -287,7 +324,10 @@ export function updateLiveOverlaySettings(patch: unknown): LiveOverlaySettings {
       typeof data.confirmRiskyActions === "boolean"
         ? data.confirmRiskyActions
         : current.confirmRiskyActions,
+    autoApproveAll:
+      typeof data.autoApproveAll === "boolean" ? data.autoApproveAll : current.autoApproveAll,
     maxStepsPerTurn: clampSteps(data.maxStepsPerTurn, current.maxStepsPerTurn),
+    maxRoundsPerTurn: clampRounds(data.maxRoundsPerTurn, current.maxRoundsPerTurn),
     captureScreen:
       typeof data.captureScreen === "boolean" ? data.captureScreen : current.captureScreen,
     compactByDefault:
@@ -327,9 +367,13 @@ export function matchInstantOverlayCommand(utterance: string): {
   reply: string;
   actions: OverlayPlannedAction[];
   isStop?: boolean;
+  settingsPatch?: Partial<LiveOverlaySettings>;
 } | null {
   const normalized = utterance.trim();
-  const lower = normalized.toLowerCase();
+  const lower = normalized
+    .toLowerCase()
+    .replace(/[.!?]+$/g, "")
+    .trim();
   if (!lower) return null;
 
   if (/^(stop|cancel|abort|halt|never mind|nevermind)$/.test(lower)) {
@@ -337,6 +381,116 @@ export function matchInstantOverlayCommand(utterance: string): {
       reply: "Stopped active overlay actions.",
       actions: [],
       isStop: true,
+    };
+  }
+
+  if (/^(switch to |enable )?drive mode$/.test(lower)) {
+    return {
+      reply: "Switched to Drive mode.",
+      actions: [],
+      settingsPatch: { mode: "drive" },
+    };
+  }
+  if (/^(switch to |enable )?guide mode$/.test(lower)) {
+    return {
+      reply: "Switched to Guide mode.",
+      actions: [],
+      settingsPatch: { mode: "guide" },
+    };
+  }
+  if (/^(switch to |enable )?dry[- ]?run( mode)?$/.test(lower)) {
+    return {
+      reply: "Switched to Dry-run mode.",
+      actions: [],
+      settingsPatch: { mode: "dry-run" },
+    };
+  }
+  if (/^(always approve|enable auto[- ]?approve|turn on auto[- ]?approve)$/.test(lower)) {
+    return {
+      reply: "Auto-approve enabled for all overlay actions.",
+      actions: [],
+      settingsPatch: { autoApproveAll: true },
+    };
+  }
+  if (/^(require confirmation|disable auto[- ]?approve|turn off auto[- ]?approve)$/.test(lower)) {
+    return {
+      reply: "Safety confirmations re-enabled.",
+      actions: [],
+      settingsPatch: { autoApproveAll: false },
+    };
+  }
+
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+
+  const simpleShortcuts: Record<
+    string,
+    { reply: string; label: string; keys: string[]; risky?: boolean }
+  > = {
+    "new tab": { reply: "Opening a new tab.", label: "New tab", keys: [mod, "t"] },
+    "close tab": { reply: "Closing current tab.", label: "Close tab", keys: [mod, "w"] },
+    "reopen tab": {
+      reply: "Reopening closed tab.",
+      label: "Reopen tab",
+      keys: [mod, "Shift", "t"],
+    },
+    "go back": {
+      reply: "Navigating back.",
+      label: "Navigate back",
+      keys: process.platform === "darwin" ? ["Meta", "BracketLeft"] : ["Alt", "ArrowLeft"],
+    },
+    "go forward": {
+      reply: "Navigating forward.",
+      label: "Navigate forward",
+      keys: process.platform === "darwin" ? ["Meta", "BracketRight"] : ["Alt", "ArrowRight"],
+    },
+    refresh: { reply: "Refreshing page.", label: "Refresh", keys: [mod, "r"] },
+    reload: { reply: "Reloading page.", label: "Reload", keys: [mod, "r"] },
+    "reset zoom": { reply: "Resetting zoom.", label: "Reset zoom", keys: [mod, "0"] },
+    copy: { reply: "Copied selection.", label: "Copy", keys: [mod, "c"] },
+    paste: { reply: "Pasted clipboard.", label: "Paste", keys: [mod, "v"] },
+    cut: { reply: "Cut selection.", label: "Cut", keys: [mod, "x"] },
+    "select all": { reply: "Selected all.", label: "Select all", keys: [mod, "a"] },
+    undo: { reply: "Undid last action.", label: "Undo", keys: [mod, "z"] },
+    redo: { reply: "Redid action.", label: "Redo", keys: [mod, "Shift", "z"] },
+    save: { reply: "Saved.", label: "Save", keys: [mod, "s"] },
+    find: { reply: "Opened find bar.", label: "Find", keys: [mod, "f"] },
+    "switch app": {
+      reply: "Switching application.",
+      label: "Switch app",
+      keys: process.platform === "darwin" ? ["Meta", "Tab"] : ["Alt", "Tab"],
+    },
+    "switch window": {
+      reply: "Switching window.",
+      label: "Switch window",
+      keys: process.platform === "darwin" ? ["Meta", "Tab"] : ["Alt", "Tab"],
+    },
+    "scroll to top": {
+      reply: "Scrolling to top.",
+      label: "Scroll to top",
+      keys: process.platform === "darwin" ? ["Meta", "ArrowUp"] : ["Control", "Home"],
+    },
+    "scroll to bottom": {
+      reply: "Scrolling to bottom.",
+      label: "Scroll to bottom",
+      keys: process.platform === "darwin" ? ["Meta", "ArrowDown"] : ["Control", "End"],
+    },
+    "page down": { reply: "Paging down.", label: "Page Down", keys: ["PageDown"] },
+    "page up": { reply: "Paging up.", label: "Page Up", keys: ["PageUp"] },
+  };
+  const shortcut = simpleShortcuts[lower];
+  if (shortcut) {
+    return {
+      reply: shortcut.reply,
+      actions: [
+        {
+          action: "key",
+          label: shortcut.label,
+          keys: shortcut.keys,
+          risky: shortcut.risky === true,
+          source: "instant",
+          status: "planned",
+        },
+      ],
     };
   }
 
@@ -510,7 +664,12 @@ export function assessOverlayActionRisk(
 export function parsePlannerOutput(
   rawText: string,
   maxSteps: number
-): { reply: string; actions: OverlayPlannedAction[] } {
+): {
+  reply: string;
+  done: boolean;
+  actions: OverlayPlannedAction[];
+  annotations: OverlayAnnotation[];
+} {
   const trimmed = rawText.trim();
   const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fencedMatch?.[1]?.trim() || trimmed;
@@ -574,7 +733,47 @@ export function parsePlannerOutput(
             status: "planned",
           });
         }
-        return { reply, actions };
+        const rawAnnotations = Array.isArray(parsed.annotations) ? parsed.annotations : [];
+        const annotations: OverlayAnnotation[] = [];
+        for (const ann of rawAnnotations.slice(0, 8)) {
+          if (!isRecord(ann)) continue;
+          const kind =
+            ann.kind === "ring" ||
+            ann.kind === "box" ||
+            ann.kind === "arrow" ||
+            ann.kind === "label"
+              ? ann.kind
+              : "ring";
+          const x = typeof ann.x === "number" && Number.isFinite(ann.x) ? Math.round(ann.x) : null;
+          const y = typeof ann.y === "number" && Number.isFinite(ann.y) ? Math.round(ann.y) : null;
+          if (x === null || y === null) continue;
+          const width =
+            typeof ann.width === "number" && Number.isFinite(ann.width)
+              ? Math.round(ann.width)
+              : undefined;
+          const height =
+            typeof ann.height === "number" && Number.isFinite(ann.height)
+              ? Math.round(ann.height)
+              : undefined;
+          const x2 =
+            typeof ann.x2 === "number" && Number.isFinite(ann.x2) ? Math.round(ann.x2) : undefined;
+          const y2 =
+            typeof ann.y2 === "number" && Number.isFinite(ann.y2) ? Math.round(ann.y2) : undefined;
+          const label =
+            typeof ann.label === "string" && ann.label.trim() ? ann.label.trim() : undefined;
+          annotations.push({
+            kind,
+            x,
+            y,
+            ...(width !== undefined ? { width } : {}),
+            ...(height !== undefined ? { height } : {}),
+            ...(x2 !== undefined ? { x2 } : {}),
+            ...(y2 !== undefined ? { y2 } : {}),
+            ...(label ? { label } : {}),
+          });
+        }
+        const done = typeof parsed.done === "boolean" ? parsed.done : true;
+        return { reply, done, actions, annotations };
       }
     } catch {
       void 0;
@@ -582,7 +781,9 @@ export function parsePlannerOutput(
   }
   return {
     reply: trimmed || "Done.",
+    done: true,
     actions: [],
+    annotations: [],
   };
 }
 
@@ -820,7 +1021,9 @@ function resolvePlannerTarget(settings: LiveOverlaySettings): {
 function buildOverlayPlannerPrompt(
   mode: LiveOverlayMode,
   maxSteps: number,
-  screen: OverlayScreenCapture | null
+  screen: OverlayScreenCapture | null,
+  round = 1,
+  maxRounds = 1
 ): string {
   const screenMeta =
     screen?.width && screen?.height
@@ -828,11 +1031,12 @@ function buildOverlayPlannerPrompt(
       : "Screen dimensions are unknown; prefer keyboard/scroll/text actions or explain clearly.";
   return [
     "You are Cybara Live Overlay, a fast voice-and-vision desktop assistant.",
-    `Active mode: ${mode}. Max actions: ${maxSteps}.`,
+    `Active mode: ${mode}. Max actions this round: ${maxSteps}. Round ${round}/${maxRounds}.`,
     screenMeta,
     "Respond ONLY with a valid JSON object matching this exact schema (no markdown outside JSON):",
     JSON.stringify({
       reply: "concise 1-2 sentence spoken-friendly answer",
+      done: true,
       actions: [
         {
           action: "click|double_click|right_click|move|type|key|hotkey|scroll|wait",
@@ -847,11 +1051,25 @@ function buildOverlayPlannerPrompt(
           risky: false,
         },
       ],
+      annotations: [
+        {
+          kind: "ring|box|arrow|label",
+          x: 640,
+          y: 360,
+          width: 140,
+          height: 44,
+          x2: 720,
+          y2: 360,
+          label: "Target button",
+        },
+      ],
     }),
     "Rules:",
-    "1. If the user is asking a question about what is on screen, answer concisely in `reply` and set `actions` to [].",
-    "2. Set `risky: true` on any action that sends messages/emails, deletes files, submits payments, or enters credentials.",
-    "3. Keep `reply` concise and natural so it sounds crisp if spoken aloud.",
+    "1. If the user is asking a question about what is on screen, answer concisely in `reply`, set `done: true`, and set `actions` to [].",
+    "2. In `drive` mode, if more visual steps are needed after this batch finishes, set `done: false` so the overlay captures the updated screen and continues.",
+    "3. Include `annotations` when pointing out UI regions (especially in `guide` or `dry-run` mode).",
+    "4. Set `risky: true` on any action that sends messages/emails, deletes files, submits payments, or enters credentials.",
+    "5. Keep `reply` concise and natural so it sounds crisp if spoken aloud.",
   ].join("\n");
 }
 
@@ -949,6 +1167,90 @@ function recordTurn(turn: OverlayTurnRecord): OverlayTurnRecord {
   return turn;
 }
 
+async function runSinglePlannerRound(input: {
+  utterance: string;
+  mode: LiveOverlayMode;
+  settings: LiveOverlaySettings;
+  screen: OverlayScreenCapture | null;
+  round: number;
+  maxRounds: number;
+  previousSteps: string[];
+  signal: AbortSignal;
+}): Promise<{
+  reply: string;
+  done: boolean;
+  actions: OverlayPlannedAction[];
+  annotations: OverlayAnnotation[];
+  plannerModel: string;
+  plannerProvider: string;
+  elapsedMs: number;
+}> {
+  const target = resolvePlannerTarget(input.settings);
+  const started = performance.now();
+  const userParts = [
+    `User request: ${input.utterance}`,
+    input.previousSteps.length > 0
+      ? `Completed actions in prior rounds:\n${input.previousSteps.map((step, i) => `${i + 1}. ${step}`).join("\n")}\nInspect the updated screen and set done: true if the request is finished.`
+      : "",
+    input.screen?.elementsSummary
+      ? `Visible UI elements summary: ${input.screen.elementsSummary}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const systemPrompt = buildOverlayPlannerPrompt(
+    input.mode,
+    input.settings.maxStepsPerTurn,
+    input.screen,
+    input.round,
+    input.maxRounds
+  );
+  const directVisionReply = await callOpenAiCompatibleVisionPlanner({
+    providerId: target.providerId,
+    model: target.model,
+    systemPrompt,
+    userText: userParts,
+    screenshotBase64: input.screen?.base64,
+    signal: input.signal,
+  }).catch(() => null);
+  const rawReply =
+    directVisionReply ??
+    (
+      await agentManager.execute(
+        target.agentId,
+        [
+          { role: "system", content: systemPrompt },
+          {
+            role: "user",
+            content: userParts,
+            ...(input.screen?.base64
+              ? { images: [{ data: input.screen.base64, mimeType: "image/png" }] }
+              : {}),
+          },
+        ],
+        {
+          stream: false,
+          useTools: false,
+          useMemory: false,
+          useModelRouter: false,
+          providerIdOverride: target.providerId,
+          modelOverride: target.model,
+          maxOutputTokens: 768,
+          abortSignal: input.signal,
+        }
+      )
+    ).content ??
+    "";
+  const elapsedMs = Math.round(performance.now() - started);
+  const parsed = parsePlannerOutput(rawReply, input.settings.maxStepsPerTurn);
+  return {
+    ...parsed,
+    plannerModel: target.modelLabel,
+    plannerProvider: target.providerName,
+    elapsedMs,
+  };
+}
+
 export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<OverlayTurnRecord> {
   const utterance = input.text.trim();
   if (!utterance) {
@@ -972,6 +1274,8 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
   const controller = new AbortController();
   activeAbortController = controller;
   activeTurnId = turnId;
+  currentRound = 1;
+  currentMaxRounds = mode === "drive" ? settings.maxRoundsPerTurn : 1;
 
   const instant = matchInstantOverlayCommand(utterance);
   if (instant?.isStop) {
@@ -989,19 +1293,40 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
     });
   }
 
+  if (instant?.settingsPatch) {
+    const updated = updateLiveOverlaySettings(instant.settingsPatch);
+    currentPhase = "idle";
+    currentPhaseDetail = "";
+    currentRound = 0;
+    return recordTurn({
+      id: turnId,
+      createdAt: new Date().toISOString(),
+      utterance,
+      mode: updated.mode,
+      source: "instant",
+      status: "completed",
+      reply: instant.reply,
+      actions: [],
+      totalElapsedMs: Math.round(performance.now() - started),
+    });
+  }
+
   try {
     let decision: OverlayDecisionTelemetry | undefined;
     if (settings.decisionEnabled) {
       currentPhase = "deciding";
+      currentPhaseDetail = `Deciding (${settings.decisionModel})…`;
       decision = await evaluateOverlayDecision(utterance, settings, controller.signal);
     }
 
     let reply = "";
     let plannedActions: OverlayPlannedAction[] = [];
+    let annotations: OverlayAnnotation[] = [];
+    let plannerDone = true;
     let source: OverlayTurnRecord["source"] = "planner";
     let plannerModel: string | undefined;
     let plannerProvider: string | undefined;
-    let plannerElapsedMs: number | undefined;
+    let plannerElapsedMs = 0;
     let capturedScreen: OverlayScreenCapture | null = null;
 
     if (instant) {
@@ -1009,6 +1334,7 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       reply = instant.reply;
       plannedActions = instant.actions;
       if (shouldCapture && mode !== "drive") {
+        currentPhaseDetail = "Capturing screen…";
         capturedScreen = await captureOverlayScreen(controller.signal);
       }
     } else {
@@ -1019,89 +1345,53 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
           decision.needsVisionProbability === undefined ||
           decision.needsVisionProbability >= 0.35);
       if (wantsVision) {
+        currentPhaseDetail = "Capturing screen…";
         capturedScreen = await captureOverlayScreen(controller.signal);
       }
-      const target = resolvePlannerTarget(settings);
-      plannerModel = target.modelLabel;
-      plannerProvider = target.providerName;
-      const plannerStart = performance.now();
-      const userParts = [
-        `User request: ${utterance}`,
-        capturedScreen?.elementsSummary
-          ? `Visible UI elements summary: ${capturedScreen.elementsSummary}`
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-      const systemPrompt = buildOverlayPlannerPrompt(
+      currentPhaseDetail = `Planning (${currentRound}/${currentMaxRounds})…`;
+      const plan = await runSinglePlannerRound({
+        utterance,
         mode,
-        settings.maxStepsPerTurn,
-        capturedScreen
-      );
-      const directVisionReply = await callOpenAiCompatibleVisionPlanner({
-        providerId: target.providerId,
-        model: target.model,
-        systemPrompt,
-        userText: userParts,
-        screenshotBase64: capturedScreen?.base64,
+        settings,
+        screen: capturedScreen,
+        round: 1,
+        maxRounds: currentMaxRounds,
+        previousSteps: [],
         signal: controller.signal,
-      }).catch(() => null);
-      const rawReply =
-        directVisionReply ??
-        (
-          await agentManager.execute(
-            target.agentId,
-            [
-              {
-                role: "system",
-                content: systemPrompt,
-              },
-              {
-                role: "user",
-                content: userParts,
-                ...(capturedScreen?.base64
-                  ? { images: [{ data: capturedScreen.base64, mimeType: "image/png" }] }
-                  : {}),
-              },
-            ],
-            {
-              stream: false,
-              useTools: false,
-              useMemory: false,
-              useModelRouter: false,
-              providerIdOverride: target.providerId,
-              modelOverride: target.model,
-              maxOutputTokens: 768,
-              abortSignal: controller.signal,
-            }
-          )
-        ).content ??
-        "";
-      plannerElapsedMs = Math.round(performance.now() - plannerStart);
-      const parsedPlan = parsePlannerOutput(rawReply, settings.maxStepsPerTurn);
-      reply = parsedPlan.reply;
-      plannedActions = parsedPlan.actions;
+      });
+      plannerModel = plan.plannerModel;
+      plannerProvider = plan.plannerProvider;
+      plannerElapsedMs = plan.elapsedMs;
+      reply = plan.reply;
+      plannedActions = plan.actions;
+      annotations = plan.annotations;
+      plannerDone = plan.done;
     }
 
-    const risk = assessOverlayActionRisk(utterance, plannedActions, decision);
-    if (
-      mode === "drive" &&
-      plannedActions.length > 0 &&
-      settings.confirmRiskyActions &&
-      risk.requiresConfirmation &&
-      !input.approvedRisk
-    ) {
+    const shouldRequireConfirmation = (
+      actionsToCheck: OverlayPlannedAction[],
+      activeDecision?: OverlayDecisionTelemetry
+    ): { requiresConfirmation: boolean; reason: string } => {
+      if (settings.autoApproveAll || !settings.confirmRiskyActions || input.approvedRisk) {
+        return { requiresConfirmation: false, reason: "" };
+      }
+      return assessOverlayActionRisk(utterance, actionsToCheck, activeDecision);
+    };
+
+    const initialRisk = shouldRequireConfirmation(plannedActions, decision);
+    if (mode === "drive" && plannedActions.length > 0 && initialRisk.requiresConfirmation) {
       const confirmationId = randomUUID();
       pendingConfirmation = {
         id: confirmationId,
         turnId,
         utterance,
-        reason: risk.reason,
+        reason: initialRisk.reason,
         mode,
         actions: plannedActions.map((item) => ({ ...item, status: "blocked" })),
         createdAt: new Date().toISOString(),
       };
       currentPhase = "awaiting_confirmation";
+      currentPhaseDetail = initialRisk.reason;
       return recordTurn({
         id: turnId,
         createdAt: new Date().toISOString(),
@@ -1109,16 +1399,18 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         mode,
         source,
         status: "awaiting_confirmation",
-        reply: `${reply} Waiting for confirmation: ${risk.reason}`,
+        reply: `${reply} Waiting for confirmation: ${initialRisk.reason}`,
         plannerModel,
         plannerProvider,
         decision,
         actions: pendingConfirmation.actions,
+        annotations,
+        roundsExecuted: 1,
         screenshotPath: capturedScreen?.filePath,
         screenshotWidth: capturedScreen?.width,
         screenshotHeight: capturedScreen?.height,
         totalElapsedMs: Math.round(performance.now() - started),
-        plannerElapsedMs,
+        plannerElapsedMs: plannerElapsedMs || undefined,
         confirmationId,
       });
     }
@@ -1128,6 +1420,8 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       const turnStatus: OverlayTurnRecord["status"] =
         plannedActions.length === 0 ? "completed" : mode === "guide" ? "guide" : "dry-run";
       currentPhase = "idle";
+      currentPhaseDetail = "";
+      currentRound = 0;
       return recordTurn({
         id: turnId,
         createdAt: new Date().toISOString(),
@@ -1140,38 +1434,146 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         plannerProvider,
         decision,
         actions: plannedActions.map((item) => ({ ...item, status: actionStatus })),
+        annotations,
+        roundsExecuted: 1,
         screenshotPath: capturedScreen?.filePath,
         screenshotWidth: capturedScreen?.width,
         screenshotHeight: capturedScreen?.height,
         totalElapsedMs: Math.round(performance.now() - started),
-        plannerElapsedMs,
+        plannerElapsedMs: plannerElapsedMs || undefined,
       });
     }
 
-    currentPhase = "acting";
-    const execution = await executeOverlayActions(plannedActions, controller.signal);
+    const allExecutedActions: OverlayPlannedAction[] = [];
+    let totalExecutionMs = 0;
+    let lastScreenshotPath = capturedScreen?.filePath;
+    let lastScreenshotWidth = capturedScreen?.width;
+    let lastScreenshotHeight = capturedScreen?.height;
+    let roundsExecuted = 0;
+    let roundActions = plannedActions;
+
+    while (
+      roundActions.length > 0 &&
+      roundsExecuted < currentMaxRounds &&
+      !controller.signal.aborted
+    ) {
+      roundsExecuted += 1;
+      currentRound = roundsExecuted;
+      currentPhase = "acting";
+      currentPhaseDetail = `Acting: ${roundActions[0]?.label || "running"} (${roundsExecuted}/${currentMaxRounds})`;
+      const execution = await executeOverlayActions(roundActions, controller.signal);
+      allExecutedActions.push(...execution.actions);
+      totalExecutionMs += execution.elapsedMs;
+      if (execution.screenshotPath) lastScreenshotPath = execution.screenshotPath;
+      if (execution.screenshotWidth) lastScreenshotWidth = execution.screenshotWidth;
+      if (execution.screenshotHeight) lastScreenshotHeight = execution.screenshotHeight;
+
+      if (
+        source === "instant" ||
+        plannerDone ||
+        roundsExecuted >= currentMaxRounds ||
+        controller.signal.aborted ||
+        execution.actions.some((item) => item.status === "failed")
+      ) {
+        break;
+      }
+
+      currentPhase = "planning";
+      currentPhaseDetail = `Verifying screen (${roundsExecuted + 1}/${currentMaxRounds})…`;
+      const nextScreen = shouldCapture ? await captureOverlayScreen(controller.signal) : null;
+      if (controller.signal.aborted) break;
+      const nextPlan = await runSinglePlannerRound({
+        utterance,
+        mode,
+        settings,
+        screen: nextScreen,
+        round: roundsExecuted + 1,
+        maxRounds: currentMaxRounds,
+        previousSteps: allExecutedActions.map((item) => item.label),
+        signal: controller.signal,
+      });
+      plannerElapsedMs += nextPlan.elapsedMs;
+      reply = nextPlan.reply;
+      plannerDone = nextPlan.done;
+      if (nextPlan.annotations.length > 0) annotations = nextPlan.annotations;
+      if (nextScreen?.filePath) {
+        lastScreenshotPath = nextScreen.filePath;
+        lastScreenshotWidth = nextScreen.width;
+        lastScreenshotHeight = nextScreen.height;
+      }
+
+      const nextRisk = shouldRequireConfirmation(nextPlan.actions);
+      if (nextPlan.actions.length > 0 && nextRisk.requiresConfirmation) {
+        const confirmationId = randomUUID();
+        pendingConfirmation = {
+          id: confirmationId,
+          turnId,
+          utterance,
+          reason: nextRisk.reason,
+          mode,
+          actions: nextPlan.actions.map((item) => ({ ...item, status: "blocked" })),
+          createdAt: new Date().toISOString(),
+        };
+        currentPhase = "awaiting_confirmation";
+        currentPhaseDetail = nextRisk.reason;
+        return recordTurn({
+          id: turnId,
+          createdAt: new Date().toISOString(),
+          utterance,
+          mode,
+          source,
+          status: "awaiting_confirmation",
+          reply: `${reply} Waiting for confirmation: ${nextRisk.reason}`,
+          plannerModel,
+          plannerProvider,
+          decision,
+          actions: [...allExecutedActions, ...pendingConfirmation.actions],
+          annotations,
+          roundsExecuted,
+          screenshotPath: lastScreenshotPath,
+          screenshotWidth: lastScreenshotWidth,
+          screenshotHeight: lastScreenshotHeight,
+          totalElapsedMs: Math.round(performance.now() - started),
+          plannerElapsedMs: plannerElapsedMs || undefined,
+          executionElapsedMs: totalExecutionMs,
+          confirmationId,
+        });
+      }
+      roundActions = nextPlan.actions;
+    }
+
     currentPhase = "idle";
+    currentPhaseDetail = "";
+    currentRound = 0;
     return recordTurn({
       id: turnId,
       createdAt: new Date().toISOString(),
       utterance,
       mode,
       source,
-      status: execution.actions.some((item) => item.status === "failed") ? "error" : "completed",
+      status: controller.signal.aborted
+        ? "cancelled"
+        : allExecutedActions.some((item) => item.status === "failed")
+          ? "error"
+          : "completed",
       reply,
       plannerModel,
       plannerProvider,
       decision,
-      actions: execution.actions,
-      screenshotPath: execution.screenshotPath || capturedScreen?.filePath,
-      screenshotWidth: execution.screenshotWidth || capturedScreen?.width,
-      screenshotHeight: execution.screenshotHeight || capturedScreen?.height,
+      actions: allExecutedActions,
+      annotations,
+      roundsExecuted,
+      screenshotPath: lastScreenshotPath,
+      screenshotWidth: lastScreenshotWidth,
+      screenshotHeight: lastScreenshotHeight,
       totalElapsedMs: Math.round(performance.now() - started),
-      plannerElapsedMs,
-      executionElapsedMs: execution.elapsedMs,
+      plannerElapsedMs: plannerElapsedMs || undefined,
+      executionElapsedMs: totalExecutionMs,
     });
   } catch (error) {
     currentPhase = "idle";
+    currentPhaseDetail = "";
+    currentRound = 0;
     const message = error instanceof Error ? error.message : String(error);
     return recordTurn({
       id: turnId,
@@ -1243,12 +1645,17 @@ export function stopLiveOverlay(): LiveOverlayStateSnapshot {
   activeTurnId = null;
   pendingConfirmation = null;
   currentPhase = "idle";
+  currentPhaseDetail = "";
+  currentRound = 0;
   return getLiveOverlayState();
 }
 
 export function getLiveOverlayState(): LiveOverlayStateSnapshot {
   return {
     phase: currentPhase,
+    phaseDetail: currentPhaseDetail,
+    currentRound,
+    maxRounds: currentMaxRounds,
     activeTurnId,
     pendingConfirmation,
     turns: [...turnHistory],

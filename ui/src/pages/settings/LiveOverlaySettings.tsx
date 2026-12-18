@@ -14,21 +14,8 @@ import { closeLiveOverlayWindow, ensureLiveOverlayWindow } from "@/lib/tauriLive
 import { isTauriRuntime } from "@/lib/tauriPet";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/stores/uiStore";
-import {
-  AudioLines,
-  Brain,
-  ExternalLink,
-  Loader2,
-  Mic,
-  Minimize2,
-  MonitorPlay,
-  PanelTopClose,
-  Play,
-  Save,
-  ShieldCheck,
-  Sparkles,
-  Volume2,
-} from "lucide-react";
+import { Brain, ExternalLink, Loader2, MonitorPlay, Play, Save, Sparkles } from "lucide-react";
+import { LiveOverlayToggles } from "./LiveOverlayToggles";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -94,12 +81,12 @@ export function LiveOverlaySettings(): ReactElement {
       setData(res.data);
       setDraft(res.data.settings);
       if (isDesktop) {
-        if (res.data.settings.enabled && res.data.settings.autoLaunchWindow) {
+        if (res.data.settings.enabled) {
           await ensureLiveOverlayWindow({
             compact: res.data.settings.compactByDefault,
             minimizeMain: res.data.settings.minimizeMainOnLaunch,
           });
-        } else if (!res.data.settings.enabled) {
+        } else {
           await closeLiveOverlayWindow();
         }
       }
@@ -442,84 +429,7 @@ export function LiveOverlaySettings(): ReactElement {
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
-            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
-              <AudioLines className="h-3.5 w-3.5 text-emerald-400" />
-              Hands-free continuous listening (auto-VAD)
-            </span>
-            <Switch
-              checked={draft.handsFreeEnabled}
-              onChange={(handsFreeEnabled) => updateDraft({ handsFreeEnabled })}
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
-            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
-              <PanelTopClose className="h-3.5 w-3.5 text-[rgb(var(--accent-primary))]" />
-              Compact floating pill view by default
-            </span>
-            <Switch
-              checked={draft.compactByDefault}
-              onChange={(compactByDefault) => updateDraft({ compactByDefault })}
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
-            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
-              <Minimize2 className="h-3.5 w-3.5 text-sky-400" />
-              Minimize Cybara when launching floating HUD
-            </span>
-            <Switch
-              checked={draft.minimizeMainOnLaunch}
-              onChange={(minimizeMainOnLaunch) => updateDraft({ minimizeMainOnLaunch })}
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
-            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
-              <Mic className="h-3.5 w-3.5 text-[rgb(var(--accent-primary))]" />
-              Voice input (Push-to-Talk)
-            </span>
-            <Switch
-              checked={draft.voiceInputEnabled}
-              onChange={(voiceInputEnabled) => updateDraft({ voiceInputEnabled })}
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
-            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
-              <Volume2 className="h-3.5 w-3.5 text-[rgb(var(--accent-primary))]" />
-              Speak replies aloud (TTS)
-            </span>
-            <Switch
-              checked={draft.speakReplies}
-              onChange={(speakReplies) => updateDraft({ speakReplies })}
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
-            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              Confirm risky actions (sends, deletes, payments)
-            </span>
-            <Switch
-              checked={draft.confirmRiskyActions}
-              onChange={(confirmRiskyActions) => updateDraft({ confirmRiskyActions })}
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
-            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
-              <MonitorPlay className="h-3.5 w-3.5 text-sky-400" />
-              Capture screen frames for VLM
-            </span>
-            <Switch
-              checked={draft.captureScreen}
-              onChange={(captureScreen) => updateDraft({ captureScreen })}
-            />
-          </div>
-        </div>
+        <LiveOverlayToggles draft={draft} onUpdate={updateDraft} />
 
         <div className="flex items-center justify-end gap-2 pt-1">
           <Button size="sm" onClick={() => void handleSave()} disabled={saving}>

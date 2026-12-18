@@ -24,7 +24,9 @@ export interface LiveOverlaySettingsData {
   speakReplies: boolean;
   pushToTalkHotkey: string;
   confirmRiskyActions: boolean;
+  autoApproveAll: boolean;
   maxStepsPerTurn: number;
+  maxRoundsPerTurn: number;
   captureScreen: boolean;
   compactByDefault: boolean;
   minimizeMainOnLaunch: boolean;
@@ -109,6 +111,17 @@ export interface OverlayPendingConfirmation {
   createdAt: string;
 }
 
+export interface OverlayAnnotation {
+  kind: "ring" | "box" | "arrow" | "label";
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  x2?: number;
+  y2?: number;
+  label?: string;
+}
+
 export interface OverlayTurnRecord {
   id: string;
   createdAt: string;
@@ -121,6 +134,8 @@ export interface OverlayTurnRecord {
   plannerProvider?: string;
   decision?: OverlayDecisionTelemetry;
   actions: OverlayPlannedAction[];
+  annotations?: OverlayAnnotation[];
+  roundsExecuted?: number;
   screenshotPath?: string;
   screenshotWidth?: number;
   screenshotHeight?: number;
@@ -134,6 +149,9 @@ export interface OverlayTurnRecord {
 export interface LiveOverlayStateResponse {
   success?: boolean;
   phase: LiveOverlayPhase;
+  phaseDetail?: string;
+  currentRound?: number;
+  maxRounds?: number;
   activeTurnId: string | null;
   pendingConfirmation: OverlayPendingConfirmation | null;
   turns: OverlayTurnRecord[];
