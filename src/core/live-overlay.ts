@@ -34,11 +34,14 @@ export interface LiveOverlaySettings {
   plannerProviderId: string;
   plannerModel: string;
   voiceInputEnabled: boolean;
+  handsFreeEnabled: boolean;
   speakReplies: boolean;
   pushToTalkHotkey: string;
   confirmRiskyActions: boolean;
   maxStepsPerTurn: number;
   captureScreen: boolean;
+  compactByDefault: boolean;
+  minimizeMainOnLaunch: boolean;
   autoLaunchWindow: boolean;
 }
 
@@ -138,11 +141,14 @@ export const DEFAULT_LIVE_OVERLAY_SETTINGS: LiveOverlaySettings = {
   plannerProviderId: "",
   plannerModel: "",
   voiceInputEnabled: true,
+  handsFreeEnabled: false,
   speakReplies: false,
   pushToTalkHotkey: "Ctrl+Space",
   confirmRiskyActions: true,
   maxStepsPerTurn: 6,
   captureScreen: true,
+  compactByDefault: true,
+  minimizeMainOnLaunch: false,
   autoLaunchWindow: false,
 };
 
@@ -211,6 +217,10 @@ export function getLiveOverlaySettings(): LiveOverlaySettings {
       typeof raw.voiceInputEnabled === "boolean"
         ? raw.voiceInputEnabled
         : DEFAULT_LIVE_OVERLAY_SETTINGS.voiceInputEnabled,
+    handsFreeEnabled:
+      typeof raw.handsFreeEnabled === "boolean"
+        ? raw.handsFreeEnabled
+        : DEFAULT_LIVE_OVERLAY_SETTINGS.handsFreeEnabled,
     speakReplies:
       typeof raw.speakReplies === "boolean"
         ? raw.speakReplies
@@ -228,6 +238,14 @@ export function getLiveOverlaySettings(): LiveOverlaySettings {
       typeof raw.captureScreen === "boolean"
         ? raw.captureScreen
         : DEFAULT_LIVE_OVERLAY_SETTINGS.captureScreen,
+    compactByDefault:
+      typeof raw.compactByDefault === "boolean"
+        ? raw.compactByDefault
+        : DEFAULT_LIVE_OVERLAY_SETTINGS.compactByDefault,
+    minimizeMainOnLaunch:
+      typeof raw.minimizeMainOnLaunch === "boolean"
+        ? raw.minimizeMainOnLaunch
+        : DEFAULT_LIVE_OVERLAY_SETTINGS.minimizeMainOnLaunch,
     autoLaunchWindow:
       typeof raw.autoLaunchWindow === "boolean"
         ? raw.autoLaunchWindow
@@ -258,6 +276,8 @@ export function updateLiveOverlaySettings(patch: unknown): LiveOverlaySettings {
       typeof data.voiceInputEnabled === "boolean"
         ? data.voiceInputEnabled
         : current.voiceInputEnabled,
+    handsFreeEnabled:
+      typeof data.handsFreeEnabled === "boolean" ? data.handsFreeEnabled : current.handsFreeEnabled,
     speakReplies: typeof data.speakReplies === "boolean" ? data.speakReplies : current.speakReplies,
     pushToTalkHotkey:
       typeof data.pushToTalkHotkey === "string" && data.pushToTalkHotkey.trim()
@@ -270,11 +290,37 @@ export function updateLiveOverlaySettings(patch: unknown): LiveOverlaySettings {
     maxStepsPerTurn: clampSteps(data.maxStepsPerTurn, current.maxStepsPerTurn),
     captureScreen:
       typeof data.captureScreen === "boolean" ? data.captureScreen : current.captureScreen,
+    compactByDefault:
+      typeof data.compactByDefault === "boolean" ? data.compactByDefault : current.compactByDefault,
+    minimizeMainOnLaunch:
+      typeof data.minimizeMainOnLaunch === "boolean"
+        ? data.minimizeMainOnLaunch
+        : current.minimizeMainOnLaunch,
     autoLaunchWindow:
       typeof data.autoLaunchWindow === "boolean" ? data.autoLaunchWindow : current.autoLaunchWindow,
   };
   config.set(LIVE_OVERLAY_CONFIG_KEY, next);
   return next;
+}
+
+export function matchOverlayVoiceConfirmation(utterance: string): "approve" | "cancel" | null {
+  const cleaned = utterance
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?,]+$/g, "")
+    .trim();
+  if (!cleaned) return null;
+  if (
+    /^(yes|yeah|yep|confirm|confirmed|approve|approved|proceed|go ahead|do it|run it|ok|okay)$/.test(
+      cleaned
+    )
+  ) {
+    return "approve";
+  }
+  if (/^(no|nope|cancel|abort|deny|reject|stop|don't|do not|never mind|nevermind)$/.test(cleaned)) {
+    return "cancel";
+  }
+  return null;
 }
 
 export function matchInstantOverlayCommand(utterance: string): {
@@ -907,6 +953,13 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
   const utterance = input.text.trim();
   if (!utterance) {
     throw new Error("Validation error: text is required");
+  }
+
+  if (pendingConfirmation) {
+    const voiceDecision = matchOverlayVoiceConfirmation(utterance);
+    if (voiceDecision) {
+      return confirmLiveOverlayAction(pendingConfirmation.id, voiceDecision === "approve");
+    }
   }
 
   const settings = getLiveOverlaySettings();

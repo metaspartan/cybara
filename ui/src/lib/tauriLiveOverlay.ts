@@ -1,16 +1,33 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import {
+  availableMonitors,
+  currentMonitor,
+  getCurrentWindow,
+  LogicalSize,
+  type Monitor,
+} from "@tauri-apps/api/window";
 import { isTauriRuntime } from "@/lib/tauriPet";
 
-export const LIVE_OVERLAY_WINDOW_LABEL = "live-overlay";
+const LIVE_OVERLAY_WINDOW_LABEL = "live-overlay";
 const LIVE_OVERLAY_POSITION_KEY = "cybara.liveOverlay.position";
-const COMPACT_SIZE = { width: 420, height: 88 };
-const EXPANDED_SIZE = { width: 440, height: 540 };
+
+export type LiveOverlaySizeMode = "compact" | "compact-confirm" | "expanded";
+
+const OVERLAY_SIZES: Record<LiveOverlaySizeMode, { width: number; height: number }> = {
+  compact: { width: 456, height: 72 },
+  "compact-confirm": { width: 456, height: 148 },
+  expanded: { width: 468, height: 556 },
+};
 
 interface StoredOverlayPosition {
   x: number;
   y: number;
+}
+
+export interface LaunchLiveOverlayOptions {
+  compact?: boolean;
+  minimizeMain?: boolean;
 }
 
 function readStoredPosition(): StoredOverlayPosition | null {
@@ -28,43 +45,138 @@ function readStoredPosition(): StoredOverlayPosition | null {
   }
 }
 
+function isPositionVisibleOnMonitors(
+  pos: StoredOverlayPosition,
+  monitors: Monitor[],
+  width: number,
+  height: number
+): boolean {
+  if (monitors.length === 0) return true;
+  const centerX = pos.x + width / 2;
+  const centerY = pos.y + height / 2;
+  return monitors.some((monitor) => {
+    const scale = monitor.scaleFactor || 1;
+    const left = monitor.position.x / scale;
+    const top = monitor.position.y / scale;
+    const right = left + monitor.size.width / scale;
+    const bottom = top + monitor.size.height / scale;
+    return centerX >= left && centerX <= right && centerY >= top && centerY <= bottom;
+  });
+}
+
+async function resolveInitialOverlayPosition(
+  width: number,
+  height: number
+): Promise<StoredOverlayPosition | null> {
+  try {
+    const monitors = await availableMonitors();
+    const saved = readStoredPosition();
+    if (saved && isPositionVisibleOnMonitors(saved, monitors, width, height)) {
+      return saved;
+    }
+    const active = (await currentMonitor()) ?? monitors[0] ?? null;
+    if (!active) return saved;
+    const scale = active.scaleFactor || 1;
+    const left = active.position.x / scale;
+    const top = active.position.y / scale;
+    const monitorWidth = active.size.width / scale;
+    const monitorHeight = active.size.height / scale;
+    return {
+      x: Math.round(left + (monitorWidth - width) / 2),
+      y: Math.round(top + monitorHeight - height - 72),
+    };
+  } catch {
+    return readStoredPosition();
+  }
+}
+
 export function isLiveOverlayWindow(): boolean {
   if (typeof window === "undefined") return false;
   return new URLSearchParams(window.location.search).has("live-overlay");
 }
 
-export async function ensureLiveOverlayWindow(): Promise<boolean> {
+export async function minimizeMainWindow(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
+  try {
+    const main = await WebviewWindow.getByLabel("main");
+    if (!main) return false;
+    await main.minimize();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function restoreMainWindow(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    const main = await WebviewWindow.getByLabel("main");
+    if (!main) return false;
+    await main.unminimize();
+    await main.show();
+    await main.setFocus();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function isMainWindowMinimized(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    const main = await WebviewWindow.getByLabel("main");
+    if (!main) return false;
+    return await main.isMinimized();
+  } catch {
+    return false;
+  }
+}
+
+export async function ensureLiveOverlayWindow(
+  options: LaunchLiveOverlayOptions = {}
+): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  const compact = options.compact ?? true;
+  const initialDims = compact ? OVERLAY_SIZES.compact : OVERLAY_SIZES.expanded;
   const existing = await WebviewWindow.getByLabel(LIVE_OVERLAY_WINDOW_LABEL);
   if (existing) {
     await existing.show();
+    await existing.unminimize().catch(() => undefined);
     await existing.setFocus();
     try {
       await existing.setVisibleOnAllWorkspaces(true);
       await existing.setAlwaysOnTop(true);
+      await existing.setSkipTaskbar(true);
     } catch {
       void 0;
     }
+    if (options.minimizeMain) {
+      await minimizeMainWindow();
+    }
     return true;
   }
-  const saved = readStoredPosition();
+  const initialPos = await resolveInitialOverlayPosition(initialDims.width, initialDims.height);
   const gatewayUrl = await invoke<string>("get_gateway_url");
   const overlayWindow = new WebviewWindow(LIVE_OVERLAY_WINDOW_LABEL, {
     url: `${gatewayUrl}/?live-overlay=1`,
-    width: EXPANDED_SIZE.width,
-    height: EXPANDED_SIZE.height,
-    ...(saved ? { x: saved.x, y: saved.y } : {}),
+    width: initialDims.width,
+    height: initialDims.height,
+    ...(initialPos ? { x: initialPos.x, y: initialPos.y } : {}),
     transparent: true,
     decorations: false,
     alwaysOnTop: true,
     visibleOnAllWorkspaces: true,
-    skipTaskbar: false,
+    skipTaskbar: true,
     resizable: true,
     shadow: false,
     title: "Cybara Live Overlay",
   });
   overlayWindow.once("tauri://created", () => {
     void overlayWindow.setVisibleOnAllWorkspaces(true).catch(() => undefined);
+    void overlayWindow.setAlwaysOnTop(true).catch(() => undefined);
+    if (options.minimizeMain) {
+      void minimizeMainWindow();
+    }
   });
   return true;
 }
@@ -86,20 +198,49 @@ export async function startLiveOverlayDrag(): Promise<void> {
   }
 }
 
-export async function persistLiveOverlayPosition(): Promise<void> {
+async function persistLiveOverlayPosition(): Promise<void> {
   if (!isTauriRuntime() || typeof window === "undefined") return;
   try {
-    const pos = await getCurrentWindow().outerPosition();
-    window.localStorage.setItem(LIVE_OVERLAY_POSITION_KEY, JSON.stringify({ x: pos.x, y: pos.y }));
+    const win = getCurrentWindow();
+    const [pos, scale] = await Promise.all([win.outerPosition(), win.scaleFactor()]);
+    const factor = scale || 1;
+    window.localStorage.setItem(
+      LIVE_OVERLAY_POSITION_KEY,
+      JSON.stringify({ x: Math.round(pos.x / factor), y: Math.round(pos.y / factor) })
+    );
   } catch {
     return;
   }
 }
 
-export async function setLiveOverlayExpanded(expanded: boolean): Promise<void> {
+export function watchLiveOverlayMove(): () => void {
+  if (!isTauriRuntime()) return () => undefined;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let unlisten: (() => void) | null = null;
+  let disposed = false;
+  void getCurrentWindow()
+    .onMoved(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void persistLiveOverlayPosition();
+      }, 160);
+    })
+    .then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    })
+    .catch(() => undefined);
+  return () => {
+    disposed = true;
+    if (timer) clearTimeout(timer);
+    unlisten?.();
+  };
+}
+
+export async function setLiveOverlaySizeMode(mode: LiveOverlaySizeMode): Promise<void> {
   if (!isTauriRuntime()) return;
   try {
-    const dims = expanded ? EXPANDED_SIZE : COMPACT_SIZE;
+    const dims = OVERLAY_SIZES[mode];
     await getCurrentWindow().setSize(new LogicalSize(dims.width, dims.height));
   } catch {
     return;

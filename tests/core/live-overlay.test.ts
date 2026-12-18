@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   isCustomDecisionModelRef,
   isDecisionModelKnown,
   listDecisionModels,
 } from "../../src/core/decisions/registry";
 import {
+  DEFAULT_LIVE_OVERLAY_SETTINGS,
   assessOverlayActionRisk,
   matchInstantOverlayCommand,
+  matchOverlayVoiceConfirmation,
   parsePlannerOutput,
   stopLiveOverlay,
 } from "../../src/core/live-overlay";
@@ -126,5 +130,34 @@ describe("Live Overlay safety gate and planner parser", () => {
     const state = stopLiveOverlay();
     expect(state.phase).toBe("idle");
     expect(state.pendingConfirmation).toBeNull();
+  });
+
+  test("matches hands-free voice confirmations and defaults to compact view", () => {
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.compactByDefault).toBe(true);
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.handsFreeEnabled).toBe(false);
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.minimizeMainOnLaunch).toBe(false);
+
+    expect(matchOverlayVoiceConfirmation("confirm")).toBe("approve");
+    expect(matchOverlayVoiceConfirmation("Yes!")).toBe("approve");
+    expect(matchOverlayVoiceConfirmation("go ahead.")).toBe("approve");
+    expect(matchOverlayVoiceConfirmation("cancel")).toBe("cancel");
+    expect(matchOverlayVoiceConfirmation("No, stop")).toBeNull();
+    expect(matchOverlayVoiceConfirmation("never mind")).toBe("cancel");
+    expect(matchOverlayVoiceConfirmation("open settings")).toBeNull();
+  });
+
+  test("Tauri capability grants live-overlay multi-display drag, sizing, and main minimize", () => {
+    const capPath = resolve(process.cwd(), "src-tauri/capabilities/default.json");
+    const cap = JSON.parse(readFileSync(capPath, "utf8")) as {
+      windows: string[];
+      permissions: string[];
+    };
+    expect(cap.windows).toContain("live-overlay");
+    expect(cap.permissions).toContain("core:window:allow-start-dragging");
+    expect(cap.permissions).toContain("core:window:allow-set-always-on-top");
+    expect(cap.permissions).toContain("core:window:allow-set-visible-on-all-workspaces");
+    expect(cap.permissions).toContain("core:window:allow-minimize");
+    expect(cap.permissions).toContain("core:window:allow-unminimize");
+    expect(cap.permissions).toContain("core:window:allow-available-monitors");
   });
 });

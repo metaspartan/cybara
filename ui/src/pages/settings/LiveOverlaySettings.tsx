@@ -15,11 +15,14 @@ import { isTauriRuntime } from "@/lib/tauriPet";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/stores/uiStore";
 import {
+  AudioLines,
   Brain,
   ExternalLink,
   Loader2,
   Mic,
+  Minimize2,
   MonitorPlay,
+  PanelTopClose,
   Play,
   Save,
   ShieldCheck,
@@ -92,7 +95,10 @@ export function LiveOverlaySettings(): ReactElement {
       setDraft(res.data.settings);
       if (isDesktop) {
         if (res.data.settings.enabled && res.data.settings.autoLaunchWindow) {
-          await ensureLiveOverlayWindow();
+          await ensureLiveOverlayWindow({
+            compact: res.data.settings.compactByDefault,
+            minimizeMain: res.data.settings.minimizeMainOnLaunch,
+          });
         } else if (!res.data.settings.enabled) {
           await closeLiveOverlayWindow();
         }
@@ -133,11 +139,14 @@ export function LiveOverlaySettings(): ReactElement {
 
   const handleLaunchOverlay = useCallback(async () => {
     if (isDesktop) {
-      await ensureLiveOverlayWindow();
+      await ensureLiveOverlayWindow({
+        compact: draft?.compactByDefault ?? true,
+        minimizeMain: draft?.minimizeMainOnLaunch ?? false,
+      });
       return;
     }
     navigate("/live-overlay");
-  }, [isDesktop, navigate]);
+  }, [draft?.compactByDefault, draft?.minimizeMainOnLaunch, isDesktop, navigate]);
 
   if (loading || !draft || !data) {
     return (
@@ -434,6 +443,39 @@ export function LiveOverlaySettings(): ReactElement {
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
+            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+              <AudioLines className="h-3.5 w-3.5 text-emerald-400" />
+              Hands-free continuous listening (auto-VAD)
+            </span>
+            <Switch
+              checked={draft.handsFreeEnabled}
+              onChange={(handsFreeEnabled) => updateDraft({ handsFreeEnabled })}
+            />
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
+            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+              <PanelTopClose className="h-3.5 w-3.5 text-[rgb(var(--accent-primary))]" />
+              Compact floating pill view by default
+            </span>
+            <Switch
+              checked={draft.compactByDefault}
+              onChange={(compactByDefault) => updateDraft({ compactByDefault })}
+            />
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
+            <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+              <Minimize2 className="h-3.5 w-3.5 text-sky-400" />
+              Minimize Cybara when launching floating HUD
+            </span>
+            <Switch
+              checked={draft.minimizeMainOnLaunch}
+              onChange={(minimizeMainOnLaunch) => updateDraft({ minimizeMainOnLaunch })}
+            />
+          </div>
+
           <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
             <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
               <Mic className="h-3.5 w-3.5 text-[rgb(var(--accent-primary))]" />

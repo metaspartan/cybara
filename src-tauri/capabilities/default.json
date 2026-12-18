@@ -3,7 +3,8 @@
     "description": "Default capabilities for the Cybara desktop app",
     "windows": [
         "main",
-        "pet"
+        "pet",
+        "live-overlay"
     ],
     "remote": {
         "urls": [
@@ -27,13 +28,21 @@
         "core:webview:allow-create-webview-window",
         "core:window:allow-start-dragging",
         "core:window:allow-set-always-on-top",
+        "core:window:allow-set-visible-on-all-workspaces",
+        "core:window:allow-set-skip-taskbar",
         "core:window:allow-set-size",
         "core:window:allow-set-position",
         "core:window:allow-set-focus",
         "core:window:allow-show",
         "core:window:allow-hide",
+        "core:window:allow-minimize",
+        "core:window:allow-unminimize",
+        "core:window:allow-is-minimized",
         "core:window:allow-close",
         "core:window:allow-outer-position",
+        "core:window:allow-outer-size",
+        "core:window:allow-available-monitors",
+        "core:window:allow-current-monitor",
         "shell:default",
         "notification:default",
         "notification:allow-is-permission-granted",

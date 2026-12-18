@@ -20,11 +20,14 @@ export interface LiveOverlaySettingsData {
   plannerProviderId: string;
   plannerModel: string;
   voiceInputEnabled: boolean;
+  handsFreeEnabled: boolean;
   speakReplies: boolean;
   pushToTalkHotkey: string;
   confirmRiskyActions: boolean;
   maxStepsPerTurn: number;
   captureScreen: boolean;
+  compactByDefault: boolean;
+  minimizeMainOnLaunch: boolean;
   autoLaunchWindow: boolean;
 }
 
