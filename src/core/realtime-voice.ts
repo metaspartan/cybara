@@ -85,8 +85,20 @@ function buildOpenAiApiRoot(baseUrl?: string | null): string {
   return `${raw}/v1`;
 }
 
+function resolveLocalRealtimeTarget(settings: SpeechRealtimeSettings): {
+  provider: Provider | null;
+  rawUrl: string;
+} {
+  const trimmedUrl = settings.serverUrl.trim();
+  const provider = trimmedUrl && !settings.providerId ? null : resolveCredentialProvider(settings);
+  return {
+    provider,
+    rawUrl: trimmedUrl || provider?.base_url || "",
+  };
+}
+
 function toRealtimeWebSocketEndpoint(baseUrl: string, model: string): string {
-  const normalized = normalizeRealtimeServerUrl(baseUrl);
+  const normalized = normalizeRealtimeServerUrl(baseUrl, "Local realtime");
   const parsed = new URL(normalized);
   parsed.protocol = parsed.protocol === "https:" || parsed.protocol === "wss:" ? "wss:" : "ws:";
   const cleanPath = parsed.pathname.replace(/\/+$/, "");
@@ -103,15 +115,19 @@ function toRealtimeWebSocketEndpoint(baseUrl: string, model: string): string {
   return parsed.toString();
 }
 
-export function normalizeRealtimeServerUrl(value: string): string {
+export function normalizeRealtimeServerUrl(value: string, label = "Moshi"): string {
   const trimmed = value.trim();
-  if (!trimmed) throw new Error("A Moshi server URL is required");
+  if (!trimmed) {
+    throw new Error(
+      label === "Moshi" ? "A Moshi server URL is required" : `${label} server URL is required`
+    );
+  }
   const parsed = new URL(trimmed);
   if (!["http:", "https:", "ws:", "wss:"].includes(parsed.protocol)) {
-    throw new Error("Moshi server URL must use HTTP, HTTPS, WS, or WSS");
+    throw new Error(`${label} server URL must use HTTP, HTTPS, WS, or WSS`);
   }
   if (parsed.username || parsed.password) {
-    throw new Error("Moshi server URL cannot contain embedded credentials");
+    throw new Error(`${label} server URL cannot contain embedded credentials`);
   }
   return parsed.toString().replace(/\/$/, "");
 }
@@ -154,10 +170,19 @@ export function getRealtimeVoiceStatus(
     }
   }
   if (settings.provider === "local") {
-    const provider = resolveCredentialProvider(settings);
-    const rawUrl = settings.serverUrl.trim() || provider?.base_url || "";
+    const { rawUrl } = resolveLocalRealtimeTarget(settings);
+    if (!rawUrl) {
+      return {
+        provider: "local",
+        ready: false,
+        transport: "websocket",
+        ...defaults,
+        serverUrl: null,
+        error: "Select a local provider (RAD / llama.cpp / vLLM / Ollama) or enter a server URL",
+      };
+    }
     try {
-      const serverUrl = normalizeRealtimeServerUrl(rawUrl);
+      const serverUrl = normalizeRealtimeServerUrl(rawUrl, "Local realtime");
       return {
         provider: "local",
         ready: true,
@@ -173,10 +198,7 @@ export function getRealtimeVoiceStatus(
         transport: "websocket",
         ...defaults,
         serverUrl: null,
-        error:
-          error instanceof Error
-            ? error.message
-            : "Select a local provider (RAD / llama.cpp / vLLM / Ollama) or enter a server URL",
+        error: error instanceof Error ? error.message : "Invalid local realtime server URL",
       };
     }
   }
@@ -322,14 +344,14 @@ export async function createRealtimeVoiceSession(
   if (settings.provider === "gemini") return createGeminiSession(settings, fetchImpl);
   const defaults = realtimeDefaults(settings);
   if (settings.provider === "local") {
-    const provider = resolveCredentialProvider(settings);
-    const rawUrl = settings.serverUrl.trim() || provider?.base_url || "";
+    const { provider, rawUrl } = resolveLocalRealtimeTarget(settings);
     const endpoint = toRealtimeWebSocketEndpoint(rawUrl, defaults.model);
     return {
       provider: "local",
       transport: "websocket",
       ...defaults,
       endpoint,
+      ...(provider?.api_key ? { credential: provider.api_key } : {}),
     };
   }
   return {
@@ -352,14 +374,24 @@ export async function testRealtimeVoiceConnection(
     return { success: true, provider: session.provider, detail: `${session.model} session ready` };
   }
   if (settings.provider === "local") {
-    const provider = resolveCredentialProvider(settings);
-    const rawUrl = settings.serverUrl.trim() || provider?.base_url || "";
-    const normalized = normalizeRealtimeServerUrl(rawUrl);
+    const { provider, rawUrl } = resolveLocalRealtimeTarget(settings);
+    const normalized = normalizeRealtimeServerUrl(rawUrl, "Local realtime");
     const probeUrl = normalized.replace(/^ws:/, "http:").replace(/^wss:/, "https:");
     const headers: Record<string, string> = {};
     if (provider?.api_key) headers.Authorization = `Bearer ${provider.api_key}`;
-    const targetUrl = probeUrl.endsWith("/v1") ? `${probeUrl}/models` : `${probeUrl}/v1/models`;
-    const response = await fetchImpl(targetUrl, {
+    const parsedProbe = new URL(probeUrl);
+    const cleanPath = parsedProbe.pathname.replace(/\/+$/, "");
+    if (cleanPath.endsWith("/v1/realtime")) {
+      parsedProbe.pathname = `${cleanPath.slice(0, -"/realtime".length)}/models`;
+    } else if (cleanPath.endsWith("/realtime")) {
+      parsedProbe.pathname = `${cleanPath.slice(0, -"/realtime".length)}/v1/models`;
+    } else if (cleanPath.endsWith("/v1")) {
+      parsedProbe.pathname = `${cleanPath}/models`;
+    } else {
+      parsedProbe.pathname = `${cleanPath}/v1/models`;
+    }
+    parsedProbe.search = "";
+    const response = await fetchImpl(parsedProbe.toString(), {
       method: "GET",
       headers,
       signal: AbortSignal.timeout(10_000),
@@ -370,7 +402,7 @@ export async function testRealtimeVoiceConnection(
     return {
       success: true,
       provider: "local",
-      detail: `Local realtime endpoint reachable at ${new URL(probeUrl).host}`,
+      detail: `Local realtime endpoint reachable at ${parsedProbe.host}`,
     };
   }
   const serverUrl = normalizeRealtimeServerUrl(settings.serverUrl);

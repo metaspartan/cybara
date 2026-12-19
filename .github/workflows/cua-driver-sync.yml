@@ -53,8 +53,13 @@ jobs:
           git checkout -B "$BRANCH"
           git add src/core/cua-driver-runtime.ts tests/core/cua-driver-runtime.test.ts
           git commit -m "chore(computer-use): bump cua-driver to v${VERSION}"
-          git push --force-with-lease origin "$BRANCH"
-          EXISTING=$(gh pr list --base dev --head "$BRANCH" --state open --json number --jq '.[0].number')
+          REMOTE_SHA=$(git ls-remote --heads origin "$BRANCH" | awk '{print $1}')
+          if [ -n "$REMOTE_SHA" ]; then
+            git push --force-with-lease="refs/heads/${BRANCH}:${REMOTE_SHA}" origin "$BRANCH"
+          else
+            git push --force-with-lease="refs/heads/${BRANCH}:" origin "$BRANCH"
+          fi
+          EXISTING=$(gh pr list --base dev --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -z "$EXISTING" ]; then
             gh pr create \
               --base dev \

@@ -102,6 +102,12 @@ async function openWebRtcTransport(options: {
     remoteAudio.srcObject = null;
   };
 
+  const notifyDisconnected = () => {
+    if (closed) return;
+    close();
+    options.onDisconnected();
+  };
+
   pc.ontrack = (event) => {
     remoteAudio.srcObject = event.streams[0] ?? null;
   };
@@ -111,7 +117,7 @@ async function openWebRtcTransport(options: {
       pc.connectionState === "disconnected" ||
       pc.connectionState === "closed"
     ) {
-      options.onDisconnected();
+      notifyDisconnected();
     }
   };
   for (const track of stream.getTracks()) {
@@ -131,7 +137,7 @@ async function openWebRtcTransport(options: {
     if (typeof event.data === "string") options.onMessage(event.data);
   };
   dc.onclose = () => {
-    options.onDisconnected();
+    notifyDisconnected();
   };
 
   try {
@@ -161,12 +167,22 @@ async function openWebRtcTransport(options: {
 
 async function openWebSocketTransport(options: {
   endpoint: string;
+  credential?: string;
   sessionUpdate: Record<string, unknown>;
   onMessage: (raw: string) => void;
   onDisconnected: () => void;
 }): Promise<RealtimeTransportHandle> {
-  const ws = new WebSocket(options.endpoint);
+  const token = options.credential?.trim();
+  const protocols =
+    token && /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(token)
+      ? ["realtime", `openai-insecure-api-key.${token}`, "openai-beta.realtime-v1"]
+      : undefined;
+  const ws = protocols
+    ? new WebSocket(options.endpoint, protocols)
+    : new WebSocket(options.endpoint);
   let closed = false;
+  let settled = false;
+  let opened = false;
 
   const close = () => {
     if (closed) return;
@@ -178,6 +194,12 @@ async function openWebSocketTransport(options: {
     ws.close();
   };
 
+  const notifyDisconnected = () => {
+    if (closed) return;
+    close();
+    options.onDisconnected();
+  };
+
   const send = (payload: Record<string, unknown>): boolean => {
     if (ws.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify(payload));
@@ -186,18 +208,33 @@ async function openWebSocketTransport(options: {
 
   await new Promise<void>((resolve, reject) => {
     ws.onopen = () => {
+      opened = true;
+      settled = true;
       send(options.sessionUpdate);
       resolve();
     };
     ws.onerror = () => {
-      close();
-      reject(new Error(`Unable to connect to local realtime endpoint (${options.endpoint})`));
+      if (!settled) {
+        close();
+        settled = true;
+        reject(new Error(`Unable to connect to local realtime endpoint (${options.endpoint})`));
+        return;
+      }
+      notifyDisconnected();
     };
     ws.onmessage = (event) => {
       if (typeof event.data === "string") options.onMessage(event.data);
     };
     ws.onclose = () => {
-      options.onDisconnected();
+      if (!settled) {
+        close();
+        settled = true;
+        reject(new Error(`Local realtime connection closed before opening (${options.endpoint})`));
+        return;
+      }
+      if (opened) {
+        notifyDisconnected();
+      }
     };
   });
 
@@ -363,7 +400,10 @@ export function useRealtimeOverlaySession(options: {
       const sessionUpdate = buildRealtimeSessionUpdate(activeConfig);
       const onDisconnected = () => {
         if (connectTokenRef.current !== token) return;
+        transportRef.current?.close();
+        transportRef.current = null;
         setConnected(false);
+        setConnecting(false);
         setSpeaking(false);
       };
       const handle =
@@ -378,6 +418,7 @@ export function useRealtimeOverlaySession(options: {
             })
           : await openWebSocketTransport({
               endpoint: session.endpoint,
+              credential: session.credential,
               sessionUpdate,
               onMessage: handleServerEvent,
               onDisconnected,
