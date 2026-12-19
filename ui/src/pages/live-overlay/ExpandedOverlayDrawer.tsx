@@ -496,6 +496,11 @@ export function ExpandedOverlayDrawer(props: ExpandedOverlayDrawerProps): ReactE
                 <Zap className="h-2.5 w-2.5 text-amber-400" />
                 {latestTurn.source === "instant" ? "Instant" : "VLM/LLM"} ·{" "}
                 {latestTurn.totalElapsedMs}ms
+                {latestTurn.firstActionMs !== undefined
+                  ? ` · 1st act ${latestTurn.firstActionMs}ms`
+                  : latestTurn.ttftMs !== undefined
+                    ? ` · TTFT ${latestTurn.ttftMs}ms`
+                    : ""}
               </span>
               {latestTurn.decision?.used && (
                 <span className="inline-flex items-center gap-1 rounded bg-[rgba(var(--accent-primary),0.12)] px-1.5 py-0.5 text-[rgb(var(--accent-primary))] tabular-nums">

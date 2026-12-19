@@ -25,12 +25,23 @@ export interface LiveStreamFrame {
   height: number;
   base64: string;
   mimeType: string;
+  vlmBase64?: string;
+  vlmMimeType?: string;
+  vlmWidth?: number;
+  vlmHeight?: number;
   filePath?: string;
   elementsSummary?: string;
   changed: boolean;
   changeRatio: number;
   changedRect: FrameChangedRect | null;
   previewJpeg?: Buffer;
+}
+
+export interface VlmEncodedFrame {
+  base64: string;
+  mimeType: string;
+  width: number;
+  height: number;
 }
 
 export interface LiveStreamStatusSnapshot {
@@ -60,6 +71,81 @@ const FRAME_GATE_ROWS = 36;
 const DEFAULT_LUMA_THRESHOLD = 8;
 const STREAM_IDLE_TIMEOUT_MS = 90_000;
 const IDLE_BACKOFF_STREAK = 5;
+const VLM_MAX_WIDTH = 1280;
+
+export function computeScaledDimensions(
+  width: number,
+  height: number,
+  maxWidth = VLM_MAX_WIDTH
+): { width: number; height: number } {
+  if (width <= 0 || height <= 0) return { width: 0, height: 0 };
+  if (width <= maxWidth) return { width: Math.round(width), height: Math.round(height) };
+  const ratio = maxWidth / width;
+  return {
+    width: Math.round(maxWidth),
+    height: Math.max(1, Math.round(height * ratio)),
+  };
+}
+
+export function rescaleOverlayPoint(
+  x: number,
+  y: number,
+  vlmWidth: number,
+  vlmHeight: number,
+  screenWidth: number,
+  screenHeight: number
+): { x: number; y: number } {
+  if (
+    vlmWidth <= 0 ||
+    vlmHeight <= 0 ||
+    screenWidth <= 0 ||
+    screenHeight <= 0 ||
+    (vlmWidth === screenWidth && vlmHeight === screenHeight)
+  ) {
+    return { x: Math.round(x), y: Math.round(y) };
+  }
+  const scaledX = Math.round((x / vlmWidth) * screenWidth);
+  const scaledY = Math.round((y / vlmHeight) * screenHeight);
+  return {
+    x: Math.max(0, Math.min(screenWidth, scaledX)),
+    y: Math.max(0, Math.min(screenHeight, scaledY)),
+  };
+}
+
+export async function encodeVlmScreenshot(
+  rawBuf: Buffer,
+  origWidth: number,
+  origHeight: number,
+  fallbackMime = "image/png",
+  maxWidth = VLM_MAX_WIDTH
+): Promise<VlmEncodedFrame> {
+  const scaled = computeScaledDimensions(origWidth, origHeight, maxWidth);
+  const sharpFactory = await loadSharp();
+  if (sharpFactory && rawBuf.length > 0) {
+    try {
+      const jpegBuf = await sharpFactory(rawBuf)
+        .resize({ width: maxWidth, fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 78, mozjpeg: true })
+        .toBuffer();
+      if (jpegBuf.length > 0) {
+        return {
+          base64: jpegBuf.toString("base64"),
+          mimeType: "image/jpeg",
+          width: scaled.width || origWidth,
+          height: scaled.height || origHeight,
+        };
+      }
+    } catch {
+      void 0;
+    }
+  }
+  return {
+    base64: rawBuf.toString("base64"),
+    mimeType: fallbackMime,
+    width: origWidth,
+    height: origHeight,
+  };
+}
 
 export class FrameGate {
   private readonly threshold: number;
@@ -234,6 +320,14 @@ class LiveOverlayFrameStream {
   private inFlight = false;
   private recentFrameTimestamps: number[] = [];
   private changeWaiters = new Set<(frame: LiveStreamFrame) => void>();
+  private frameListeners = new Set<(frame: LiveStreamFrame) => void>();
+
+  subscribeFrame(listener: (frame: LiveStreamFrame) => void): () => void {
+    this.frameListeners.add(listener);
+    return () => {
+      this.frameListeners.delete(listener);
+    };
+  }
 
   start(targetFps = 3): LiveStreamStatusSnapshot {
     this.targetFps = Math.max(1, Math.min(6, Math.round(targetFps)));
@@ -384,18 +478,17 @@ class LiveOverlayFrameStream {
           if (gateResult.changed || !this.latestFrame) {
             this.changedFrames += 1;
             this.unchangedStreak = 0;
-            let previewJpeg: Buffer | undefined;
             const sharpFactory = await loadSharp();
-            if (sharpFactory) {
-              try {
-                previewJpeg = await sharpFactory(rawBuf)
-                  .resize({ width: 960, withoutEnlargement: true })
-                  .jpeg({ quality: 72, mozjpeg: true })
-                  .toBuffer();
-              } catch {
-                previewJpeg = undefined;
-              }
-            }
+            const [previewJpeg, vlmEncoded] = await Promise.all([
+              sharpFactory
+                ? sharpFactory(rawBuf)
+                    .resize({ width: 960, withoutEnlargement: true })
+                    .jpeg({ quality: 70, mozjpeg: true })
+                    .toBuffer()
+                    .catch(() => undefined)
+                : Promise.resolve(undefined),
+              encodeVlmScreenshot(rawBuf, width, height, mimeType),
+            ]);
             const elementsSummary = result.elements
               ? JSON.stringify(result.elements).slice(0, 3200)
               : undefined;
@@ -407,6 +500,10 @@ class LiveOverlayFrameStream {
               height,
               base64,
               mimeType,
+              vlmBase64: vlmEncoded.base64,
+              vlmMimeType: vlmEncoded.mimeType,
+              vlmWidth: vlmEncoded.width,
+              vlmHeight: vlmEncoded.height,
               filePath: result.filePath,
               elementsSummary,
               changed: true,
@@ -417,6 +514,9 @@ class LiveOverlayFrameStream {
             this.latestFrame = frame;
             for (const waiter of this.changeWaiters) {
               waiter(frame);
+            }
+            for (const listener of this.frameListeners) {
+              listener(frame);
             }
           } else {
             this.skippedFrames += 1;

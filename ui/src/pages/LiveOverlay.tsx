@@ -1,9 +1,11 @@
 import { chatApi } from "@/lib/api";
 import {
   liveOverlayApi,
+  subscribeLiveOverlayEvents,
   type LiveOverlayMode,
   type LiveOverlaySettingsResponse,
   type LiveOverlayStateResponse,
+  type LiveStreamFramePayload,
   type OverlayTurnRecord,
 } from "@/lib/api/live-overlay";
 import { apiFetch } from "@/lib/auth";
@@ -68,6 +70,7 @@ export function LiveOverlay({
   const [confirming, setConfirming] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
+  const [pushedLiveFrame, setPushedLiveFrame] = useState<LiveStreamFramePayload | null>(null);
   const [sttProvider, setSttProvider] = useState<string | undefined>(undefined);
 
   const lastEscAtRef = useRef<number>(0);
@@ -122,14 +125,16 @@ export function LiveOverlay({
   }, [refreshAll]);
 
   useEffect(() => {
-    if (!submitting) return;
-    const timer = window.setInterval(() => {
-      void liveOverlayApi.getState().then((res) => {
-        if (res.success && res.data) setStateData(res.data);
-      });
-    }, 350);
-    return () => window.clearInterval(timer);
-  }, [submitting]);
+    return subscribeLiveOverlayEvents((event) => {
+      if (event.type === "state") {
+        setStateData(event.state);
+        return;
+      }
+      if (event.type === "frame") {
+        setPushedLiveFrame(event.frame);
+      }
+    });
+  }, []);
 
   const pendingConfirmation = stateData?.pendingConfirmation ?? null;
 
@@ -178,8 +183,9 @@ export function LiveOverlay({
   const liveFeed = useLiveStreamFeed({
     enabled: liveStreamEnabled,
     fps: liveStreamFps,
-    fetchPreviewFrames: expanded,
+    fetchPreviewFrames: false,
   });
+  const activeLiveFrame = liveStreamEnabled ? (pushedLiveFrame ?? liveFeed.liveFrame) : null;
 
   useEffect(() => {
     if (!floatingWindow) return;
@@ -218,6 +224,26 @@ export function LiveOverlay({
     setHandsFree(false);
   }, []);
 
+  const handleBargeInStop = useCallback(() => {
+    void liveOverlayApi
+      .interrupt("voice_barge_in")
+      .then((res) => {
+        if (res.success && res.data) setStateData(res.data);
+      })
+      .catch(() => undefined);
+    setSubmitting(false);
+    submittingRef.current = false;
+  }, []);
+
+  const handleBargeInSteer = useCallback((text: string) => {
+    void liveOverlayApi
+      .interrupt("voice_barge_in")
+      .catch(() => undefined)
+      .finally(() => {
+        void submitRef.current(text);
+      });
+  }, []);
+
   const voice = useLiveOverlayVoice({
     handsFree,
     submitting,
@@ -227,6 +253,8 @@ export function LiveOverlay({
     onError: setErrorText,
     onHandsFreeDisabled: handleHandsFreeAutoOff,
     onUnavailable: handleVoiceUnavailable,
+    onBargeInStop: handleBargeInStop,
+    onBargeInSteer: handleBargeInSteer,
   });
 
   const submitUtterance = useCallback(
@@ -463,7 +491,7 @@ export function LiveOverlay({
       confirming={confirming}
       latestTurn={latestTurn}
       previewBlobUrl={previewBlobUrl}
-      liveFrame={liveFeed.liveFrame}
+      liveFrame={activeLiveFrame}
       liveStreamStatus={stateData?.stream ?? liveFeed.streamStatus}
       liveStreamEnabled={liveStreamEnabled}
       inputRef={inputRef}

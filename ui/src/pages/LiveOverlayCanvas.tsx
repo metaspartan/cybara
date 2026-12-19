@@ -1,4 +1,4 @@
-import { liveOverlayApi, type OverlayCanvasStateData } from "@/lib/api/live-overlay";
+import { subscribeLiveOverlayEvents, type OverlayCanvasStateData } from "@/lib/api/live-overlay";
 import { configureLiveOverlayCanvasWindow } from "@/lib/tauriLiveOverlay";
 import { type ReactElement, useEffect, useState } from "react";
 
@@ -13,33 +13,31 @@ export function LiveOverlayCanvas(): ReactElement {
     if (root) root.style.background = "transparent";
     void configureLiveOverlayCanvasWindow();
 
-    let active = true;
-    let inFlight = false;
-
-    const poll = () => {
-      if (!active || inFlight) return;
-      inFlight = true;
-      void liveOverlayApi
-        .getState()
-        .then((res) => {
-          if (active && res.success && res.data) {
-            setCanvasState(res.data.canvasOverlay ?? null);
-            setActing(res.data.phase === "acting" || res.data.phase === "planning");
-          }
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          inFlight = false;
-        });
-    };
-
-    poll();
-    const interval = window.setInterval(poll, 240);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
+    return subscribeLiveOverlayEvents((event) => {
+      if (event.type === "canvas") {
+        setCanvasState(event.canvasOverlay ?? null);
+        setActing(event.phase === "acting" || event.phase === "planning");
+        return;
+      }
+      if (event.type === "state") {
+        setCanvasState(event.state.canvasOverlay ?? null);
+        setActing(event.state.phase === "acting" || event.state.phase === "planning");
+      }
+    });
   }, []);
+
+  useEffect(() => {
+    if (!canvasState?.expiresAt) return undefined;
+    const remaining = canvasState.expiresAt - Date.now();
+    if (remaining <= 0) {
+      setCanvasState(null);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setCanvasState((prev) => (prev && prev.expiresAt <= Date.now() ? null : prev));
+    }, remaining + 20);
+    return () => window.clearTimeout(timer);
+  }, [canvasState]);
 
   const width = canvasState?.screenWidth || 1920;
   const height = canvasState?.screenHeight || 1080;

@@ -15,7 +15,18 @@ import {
   parsePlannerOutput,
   stopLiveOverlay,
 } from "../../src/core/live-overlay";
-import { FrameGate, detectPhysicalMouseOverride } from "../../src/core/live-overlay-stream";
+import {
+  createLiveOverlaySseStream,
+  liveOverlaySubscriberCount,
+  publishLiveOverlayEvent,
+} from "../../src/core/live-overlay-events";
+import { IncrementalPlannerStreamParser } from "../../src/core/live-overlay-planner";
+import {
+  FrameGate,
+  computeScaledDimensions,
+  detectPhysicalMouseOverride,
+  rescaleOverlayPoint,
+} from "../../src/core/live-overlay-stream";
 
 describe("decision model registry expansion", () => {
   test("includes kev-4b, laya, and validates custom local typesafe model refs", () => {
@@ -279,5 +290,88 @@ describe("Live Overlay safety gate and planner parser", () => {
     );
     expect(settingsSrc).toContain("draft?.desktopCanvasEnabled");
     expect(settingsSrc).toContain("loadError");
+    expect(voiceSrc).toContain("BARGE_IN_STOP_PATTERN");
+    expect(voiceSrc).toContain("bargeInRecognitionRef");
+
+    const canvasSrc = readFileSync(
+      resolve(process.cwd(), "ui/src/pages/LiveOverlayCanvas.tsx"),
+      "utf8"
+    );
+    expect(canvasSrc).toContain("subscribeLiveOverlayEvents");
+    expect(canvasSrc).not.toContain("setInterval");
+  });
+
+  test("scales 5K frames to 1280px space and rescales VLM coordinates losslessly back to screen pixels", () => {
+    const scaled = computeScaledDimensions(5120, 2880, 1280);
+    expect(scaled).toEqual({ width: 1280, height: 720 });
+    expect(rescaleOverlayPoint(640, 360, 1280, 720, 5120, 2880)).toEqual({ x: 2560, y: 1440 });
+    expect(rescaleOverlayPoint(1280, 720, 1280, 720, 5120, 2880)).toEqual({ x: 5120, y: 2880 });
+    expect(rescaleOverlayPoint(300, 200, 1280, 720, 1280, 720)).toEqual({ x: 300, y: 200 });
+  });
+
+  test("IncrementalPlannerStreamParser fires streamed NDJSON actions immediately on line 1 with rescaled coordinates", () => {
+    const streamedActions: string[] = [];
+    const streamedAnnotations: string[] = [];
+    const parser = new IncrementalPlannerStreamParser({
+      maxSteps: 6,
+      scale: { vlmWidth: 1280, vlmHeight: 720, screenWidth: 2560, screenHeight: 1440 },
+      onAction: (action) =>
+        streamedActions.push(`${action.action}@${action.x ?? 0},${action.y ?? 0}`),
+      onAnnotation: (ann) => streamedAnnotations.push(`${ann.kind}@${ann.x},${ann.y}`),
+    });
+
+    parser.push('{"type":"annotation","kind":"ring","x":100,"y":50,"label":"Search"}\n');
+    expect(streamedAnnotations).toEqual(["ring@200,100"]);
+    expect(streamedActions).toEqual([]);
+
+    parser.push('{"type":"action","action":"click","x":100,"y":50,"label":"Click search"');
+    expect(streamedActions).toEqual([]);
+    parser.push('}\n{"type":"action","action":"type","text":"hello"}\n');
+    expect(streamedActions).toEqual(["click@200,100", "type@0,0"]);
+
+    parser.push('{"type":"done","reply":"Typed hello.","done":true}');
+    const { parsed, streamedCount } = parser.finalize();
+    expect(streamedCount).toBe(2);
+    expect(parsed.reply).toBe("Typed hello.");
+    expect(parsed.done).toBe(true);
+    expect(parsed.actions).toHaveLength(2);
+    expect(parsed.actions[0]).toMatchObject({ action: "click", x: 200, y: 100 });
+  });
+
+  test("SSE push bus delivers live canvas updates immediately and cleans up on abort", async () => {
+    const controller = new AbortController();
+    const before = liveOverlaySubscriberCount();
+    const stream = createLiveOverlaySseStream(
+      () => ({ phase: "idle" }),
+      () => null,
+      controller.signal
+    );
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+
+    const initialChunk = await reader.read();
+    expect(decoder.decode(initialChunk.value)).toContain("event: state");
+    expect(liveOverlaySubscriberCount()).toBe(before + 1);
+
+    publishLiveOverlayEvent({
+      type: "canvas",
+      canvasOverlay: {
+        mode: "drive",
+        screenWidth: 1920,
+        screenHeight: 1080,
+        annotations: [],
+        targets: [],
+      },
+      phase: "acting",
+      ts: Date.now(),
+    });
+    const canvasChunk = await reader.read();
+    const decoded = decoder.decode(canvasChunk.value);
+    expect(decoded).toContain("event: canvas");
+    expect(decoded).toContain('"phase":"acting"');
+
+    controller.abort();
+    await reader.cancel();
+    expect(liveOverlaySubscriberCount()).toBe(before);
   });
 });

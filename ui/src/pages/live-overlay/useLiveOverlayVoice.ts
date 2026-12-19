@@ -26,7 +26,11 @@ export interface UseLiveOverlayVoiceOptions {
   onError: (message: string) => void;
   onHandsFreeDisabled: () => void;
   onUnavailable: () => void;
+  onBargeInStop?: () => void;
+  onBargeInSteer?: (text: string) => void;
 }
+
+const BARGE_IN_STOP_PATTERN = /^(stop|cancel|abort|halt|freeze|hold on|wait|never\s*mind|pause)\b/i;
 
 export interface LiveOverlayVoiceControls {
   listening: boolean;
@@ -51,6 +55,8 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
     onError,
     onHandsFreeDisabled,
     onUnavailable,
+    onBargeInStop,
+    onBargeInSteer,
   } = options;
 
   const [listening, setListening] = useState(false);
@@ -59,6 +65,9 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
   const [interimTranscript, setInterimTranscript] = useState("");
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const bargeInRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const onBargeInStopRef = useRef(onBargeInStop);
+  const onBargeInSteerRef = useRef(onBargeInSteer);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const nativeRecorderActiveRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
@@ -90,6 +99,14 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
   useEffect(() => {
     speakingRef.current = speaking;
   }, [speaking]);
+
+  useEffect(() => {
+    onBargeInStopRef.current = onBargeInStop;
+  }, [onBargeInStop]);
+
+  useEffect(() => {
+    onBargeInSteerRef.current = onBargeInSteer;
+  }, [onBargeInSteer]);
 
   const clearResumeTimer = useCallback(() => {
     if (resumeTimerRef.current !== null) {
@@ -227,9 +244,25 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
     [scheduleHandsFreeResume, stopPlayback]
   );
 
+  const stopBargeInListener = useCallback(() => {
+    const rec = bargeInRecognitionRef.current;
+    bargeInRecognitionRef.current = null;
+    if (!rec) return;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    const abortable = rec as SpeechRecognitionLike & { abort?: () => void };
+    if (typeof abortable.abort === "function") {
+      abortable.abort();
+    } else {
+      rec.stop();
+    }
+  }, []);
+
   const stopVoiceCapture = useCallback(() => {
     captureTokenRef.current += 1;
     clearResumeTimer();
+    stopBargeInListener();
     const recognition = recognitionRef.current;
     recognitionRef.current = null;
     if (recognition) {
@@ -262,7 +295,7 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
     stopLevelMeter();
     setListening(false);
     setInterimTranscript("");
-  }, [clearResumeTimer, stopLevelMeter]);
+  }, [clearResumeTimer, stopBargeInListener, stopLevelMeter]);
 
   const startLevelMeter = useCallback((stream: MediaStream, autoStopOnSilence: boolean) => {
     try {
@@ -540,6 +573,61 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
     }
     void startListening();
   }, [finishNativeRecording, listening, startListening, stopVoiceCapture]);
+
+  useEffect(() => {
+    const bargeInActive = handsFree && (submitting || speaking) && !listening;
+    if (!bargeInActive || !SpeechCtor) {
+      stopBargeInListener();
+      return undefined;
+    }
+    let disposed = false;
+    try {
+      const rec = new SpeechCtor();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = "en-US";
+      rec.onresult = (event) => {
+        if (disposed) return;
+        const results = event.results ?? [];
+        const latest = results[results.length - 1] as
+          | { isFinal?: boolean; 0?: { transcript?: string } }
+          | undefined;
+        const transcript = (latest?.[0]?.transcript || "").trim();
+        if (!transcript) return;
+        if (BARGE_IN_STOP_PATTERN.test(transcript)) {
+          disposed = true;
+          stopBargeInListener();
+          stopPlayback();
+          onBargeInStopRef.current?.();
+          return;
+        }
+        if (latest?.isFinal && submittingRef.current && transcript.length >= 4) {
+          disposed = true;
+          stopBargeInListener();
+          stopPlayback();
+          onBargeInSteerRef.current?.(transcript);
+        }
+      };
+      rec.onerror = () => {
+        if (bargeInRecognitionRef.current === rec) {
+          bargeInRecognitionRef.current = null;
+        }
+      };
+      rec.onend = () => {
+        if (bargeInRecognitionRef.current === rec) {
+          bargeInRecognitionRef.current = null;
+        }
+      };
+      bargeInRecognitionRef.current = rec;
+      rec.start();
+    } catch {
+      stopBargeInListener();
+    }
+    return () => {
+      disposed = true;
+      stopBargeInListener();
+    };
+  }, [SpeechCtor, handsFree, listening, speaking, stopBargeInListener, stopPlayback, submitting]);
 
   useEffect(() => {
     if (handsFree && !listening && !submitting && !speaking) {

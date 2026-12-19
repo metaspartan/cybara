@@ -1,4 +1,5 @@
 import { fetchApi } from "@/lib/api-client";
+import { apiFetch } from "@/lib/auth";
 
 export type LiveOverlayMode = "dry-run" | "guide" | "drive";
 export type LiveOverlayPlannerSource = "provider" | "agent";
@@ -145,6 +146,8 @@ export interface OverlayTurnRecord {
   screenshotHeight?: number;
   totalElapsedMs: number;
   plannerElapsedMs?: number;
+  ttftMs?: number;
+  firstActionMs?: number;
   executionElapsedMs?: number;
   confirmationId?: string;
   error?: string;
@@ -209,6 +212,90 @@ export interface LiveOverlayTurnResponse {
 export interface LiveOverlayTestDecisionResponse {
   success: boolean;
   decision: OverlayDecisionTelemetry;
+}
+
+export type LiveOverlayPushEvent =
+  | { type: "state"; state: LiveOverlayStateResponse; ts: number }
+  | {
+      type: "canvas";
+      canvasOverlay: OverlayCanvasStateData | null;
+      phase: LiveOverlayPhase;
+      ts: number;
+    }
+  | { type: "frame"; frame: LiveStreamFramePayload; ts: number };
+
+export function subscribeLiveOverlayEvents(
+  onEvent: (event: LiveOverlayPushEvent) => void
+): () => void {
+  let disposed = false;
+  let controller: AbortController | null = null;
+  let reconnectTimer: number | null = null;
+
+  const connect = async () => {
+    if (disposed) return;
+    controller = new AbortController();
+    try {
+      const response = await apiFetch("/api/live-overlay/events", {
+        headers: { Accept: "text/event-stream" },
+        signal: controller.signal,
+      });
+      if (!response.ok || !response.body) {
+        throw new Error(`SSE status ${response.status}`);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      try {
+        while (!disposed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary = buffer.indexOf("\n\n");
+          while (boundary >= 0) {
+            const block = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            const dataLines = block
+              .split(/\r?\n/)
+              .filter((line) => line.startsWith("data:"))
+              .map((line) => line.slice(5).trim());
+            if (dataLines.length > 0) {
+              try {
+                const parsed = JSON.parse(dataLines.join("\n")) as LiveOverlayPushEvent;
+                if (parsed && typeof parsed.type === "string") {
+                  onEvent(parsed);
+                }
+              } catch {
+                void 0;
+              }
+            }
+            boundary = buffer.indexOf("\n\n");
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    } catch {
+      void 0;
+    }
+    if (!disposed) {
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        void connect();
+      }, 1_200);
+    }
+  };
+
+  void connect();
+
+  return () => {
+    disposed = true;
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    controller?.abort();
+    controller = null;
+  };
 }
 
 export const liveOverlayApi = {

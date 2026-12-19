@@ -13,6 +13,19 @@ import {
 } from "./decisions/registry";
 import type { DecisionBatch } from "./decisions/types";
 import {
+  createLiveOverlaySseStream,
+  frameToPushPayload,
+  liveOverlaySubscriberCount,
+  publishLiveOverlayEvent,
+} from "./live-overlay-events";
+import {
+  buildOverlayPlannerPrompt,
+  parsePlannerOutputWithScale,
+  streamOpenAiCompatibleVisionPlanner,
+  type OverlayCoordinateScale,
+} from "./live-overlay-planner";
+import {
+  encodeVlmScreenshot,
   liveOverlayFrameStream,
   type CursorPoint,
   type FrameChangedRect,
@@ -99,6 +112,10 @@ export interface OverlayScreenCapture {
   filePath?: string;
   width?: number;
   height?: number;
+  vlmWidth?: number;
+  vlmHeight?: number;
+  vlmBase64?: string;
+  vlmMimeType?: string;
   elapsedMs: number;
   elementsSummary?: string;
   base64?: string;
@@ -145,6 +162,8 @@ export interface OverlayTurnRecord {
   screenshotHeight?: number;
   totalElapsedMs: number;
   plannerElapsedMs?: number;
+  ttftMs?: number;
+  firstActionMs?: number;
   executionElapsedMs?: number;
   confirmationId?: string;
   error?: string;
@@ -212,6 +231,34 @@ let latestScreenshotPath: string | null = null;
 let lastSyntheticCursor: CursorPoint | null = null;
 let activeCanvasOverlay: OverlayCanvasState | null = null;
 const turnHistory: OverlayTurnRecord[] = [];
+
+liveOverlayFrameStream.subscribeFrame((frame) => {
+  if (liveOverlaySubscriberCount() === 0) return;
+  publishLiveOverlayEvent({
+    type: "frame",
+    frame: frameToPushPayload(frame),
+    ts: Date.now(),
+  });
+});
+
+function emitOverlayState(): void {
+  if (liveOverlaySubscriberCount() === 0) return;
+  publishLiveOverlayEvent({
+    type: "state",
+    state: getLiveOverlayState(),
+    ts: Date.now(),
+  });
+}
+
+function emitCanvasOverlayUpdate(): void {
+  if (liveOverlaySubscriberCount() === 0) return;
+  publishLiveOverlayEvent({
+    type: "canvas",
+    canvasOverlay: activeCanvasOverlay,
+    phase: currentPhase,
+    ts: Date.now(),
+  });
+}
 
 const RISKY_TEXT_PATTERN =
   /\b(send|email|submit|delete|remove|erase|rm\s+-rf|purchase|buy|pay|checkout|transfer|wire|password|secret|token|credential|api[\s_-]?key|format\s+disk|shutdown|reboot)\b/i;
@@ -712,128 +759,15 @@ export function assessOverlayActionRisk(
 
 export function parsePlannerOutput(
   rawText: string,
-  maxSteps: number
+  maxSteps: number,
+  scale?: OverlayCoordinateScale
 ): {
   reply: string;
   done: boolean;
   actions: OverlayPlannedAction[];
   annotations: OverlayAnnotation[];
 } {
-  const trimmed = rawText.trim();
-  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fencedMatch?.[1]?.trim() || trimmed;
-  const firstBrace = candidate.indexOf("{");
-  const lastBrace = candidate.lastIndexOf("}");
-  if (firstBrace >= 0 && lastBrace > firstBrace) {
-    try {
-      const parsed = JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as unknown;
-      if (isRecord(parsed)) {
-        const reply =
-          typeof parsed.reply === "string" && parsed.reply.trim()
-            ? parsed.reply.trim()
-            : "Planned desktop actions.";
-        const rawActions = Array.isArray(parsed.actions) ? parsed.actions : [];
-        const actions: OverlayPlannedAction[] = [];
-        for (const item of rawActions.slice(0, maxSteps)) {
-          if (!isRecord(item) || typeof item.action !== "string" || !item.action.trim()) continue;
-          const action = item.action.trim().toLowerCase();
-          const x =
-            typeof item.x === "number" && Number.isFinite(item.x) ? Math.round(item.x) : undefined;
-          const y =
-            typeof item.y === "number" && Number.isFinite(item.y) ? Math.round(item.y) : undefined;
-          const direction =
-            item.direction === "up" ||
-            item.direction === "down" ||
-            item.direction === "left" ||
-            item.direction === "right"
-              ? item.direction
-              : undefined;
-          const amount =
-            typeof item.amount === "number" && Number.isFinite(item.amount)
-              ? Math.max(1, Math.min(30, Math.round(item.amount)))
-              : undefined;
-          const text = typeof item.text === "string" ? item.text : undefined;
-          const key = typeof item.key === "string" ? item.key : undefined;
-          const keys = Array.isArray(item.keys)
-            ? item.keys.filter(
-                (value): value is string => typeof value === "string" && value.length > 0
-              )
-            : undefined;
-          const label =
-            typeof item.label === "string" && item.label.trim()
-              ? item.label.trim()
-              : x !== undefined && y !== undefined
-                ? `${action} (${x}, ${y})`
-                : text
-                  ? `${action} "${text.slice(0, 36)}"`
-                  : action;
-          actions.push({
-            action,
-            label,
-            ...(x !== undefined ? { x } : {}),
-            ...(y !== undefined ? { y } : {}),
-            ...(text !== undefined ? { text } : {}),
-            ...(key !== undefined ? { key } : {}),
-            ...(keys && keys.length > 0 ? { keys } : {}),
-            ...(direction ? { direction } : {}),
-            ...(amount !== undefined ? { amount } : {}),
-            risky: item.risky === true,
-            source: "planner",
-            status: "planned",
-          });
-        }
-        const rawAnnotations = Array.isArray(parsed.annotations) ? parsed.annotations : [];
-        const annotations: OverlayAnnotation[] = [];
-        for (const ann of rawAnnotations.slice(0, 8)) {
-          if (!isRecord(ann)) continue;
-          const kind =
-            ann.kind === "ring" ||
-            ann.kind === "box" ||
-            ann.kind === "arrow" ||
-            ann.kind === "label"
-              ? ann.kind
-              : "ring";
-          const x = typeof ann.x === "number" && Number.isFinite(ann.x) ? Math.round(ann.x) : null;
-          const y = typeof ann.y === "number" && Number.isFinite(ann.y) ? Math.round(ann.y) : null;
-          if (x === null || y === null) continue;
-          const width =
-            typeof ann.width === "number" && Number.isFinite(ann.width)
-              ? Math.round(ann.width)
-              : undefined;
-          const height =
-            typeof ann.height === "number" && Number.isFinite(ann.height)
-              ? Math.round(ann.height)
-              : undefined;
-          const x2 =
-            typeof ann.x2 === "number" && Number.isFinite(ann.x2) ? Math.round(ann.x2) : undefined;
-          const y2 =
-            typeof ann.y2 === "number" && Number.isFinite(ann.y2) ? Math.round(ann.y2) : undefined;
-          const label =
-            typeof ann.label === "string" && ann.label.trim() ? ann.label.trim() : undefined;
-          annotations.push({
-            kind,
-            x,
-            y,
-            ...(width !== undefined ? { width } : {}),
-            ...(height !== undefined ? { height } : {}),
-            ...(x2 !== undefined ? { x2 } : {}),
-            ...(y2 !== undefined ? { y2 } : {}),
-            ...(label ? { label } : {}),
-          });
-        }
-        const done = typeof parsed.done === "boolean" ? parsed.done : true;
-        return { reply, done, actions, annotations };
-      }
-    } catch {
-      void 0;
-    }
-  }
-  return {
-    reply: trimmed || "Done.",
-    done: true,
-    actions: [],
-    annotations: [],
-  };
+  return parsePlannerOutputWithScale(rawText, maxSteps, scale);
 }
 
 export async function evaluateOverlayDecision(
@@ -929,6 +863,10 @@ async function captureOverlayScreen(
         filePath: hot.filePath,
         width: hot.width,
         height: hot.height,
+        vlmWidth: hot.vlmWidth ?? hot.width,
+        vlmHeight: hot.vlmHeight ?? hot.height,
+        vlmBase64: hot.vlmBase64 ?? hot.base64,
+        vlmMimeType: hot.vlmMimeType ?? hot.mimeType,
         elapsedMs: 0,
         elementsSummary: hot.elementsSummary,
         base64: hot.base64,
@@ -956,16 +894,24 @@ async function captureOverlayScreen(
     if (result.filePath) {
       latestScreenshotPath = result.filePath;
     }
-    const dims = base64
-      ? screenshotDimensions(base64, result.screenshotMime || "image/png")
+    const mimeType = result.screenshotMime || "image/png";
+    const dims = base64 ? screenshotDimensions(base64, mimeType) : undefined;
+    const width = result.viewport?.width ?? dims?.width;
+    const height = result.viewport?.height ?? dims?.height;
+    const vlmEncoded = base64
+      ? await encodeVlmScreenshot(Buffer.from(base64, "base64"), width ?? 0, height ?? 0, mimeType)
       : undefined;
     const elementsSummary = result.elements
       ? JSON.stringify(result.elements).slice(0, 3200)
       : undefined;
     return {
       filePath: result.filePath,
-      width: result.viewport?.width ?? dims?.width,
-      height: result.viewport?.height ?? dims?.height,
+      width,
+      height,
+      vlmWidth: vlmEncoded?.width ?? width,
+      vlmHeight: vlmEncoded?.height ?? height,
+      vlmBase64: vlmEncoded?.base64 ?? base64,
+      vlmMimeType: vlmEncoded?.mimeType ?? mimeType,
       elapsedMs,
       elementsSummary,
       base64,
@@ -973,76 +919,6 @@ async function captureOverlayScreen(
   } catch {
     return null;
   }
-}
-
-const OPENAI_VISION_PROVIDER_TYPES = new Set([
-  "rad",
-  "llamacpp",
-  "vllm",
-  "ollama",
-  "lmstudio",
-  "sglang",
-  "custom",
-  "openai",
-  "openrouter",
-  "deepseek",
-]);
-
-async function callOpenAiCompatibleVisionPlanner(input: {
-  providerId?: string;
-  model?: string;
-  systemPrompt: string;
-  userText: string;
-  screenshotBase64?: string;
-  signal?: AbortSignal;
-}): Promise<string | null> {
-  if (!input.providerId || !input.model || !input.screenshotBase64) return null;
-  const provider = providerManager.get(input.providerId);
-  if (!provider?.base_url || !OPENAI_VISION_PROVIDER_TYPES.has(provider.provider)) {
-    return null;
-  }
-  const baseUrl = provider.base_url.replace(/\/+$/, "");
-  const endpoint = baseUrl.endsWith("/chat/completions") ? baseUrl : `${baseUrl}/chat/completions`;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (provider.api_key) {
-    headers.Authorization = `Bearer ${provider.api_key}`;
-  }
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers,
-    signal: input.signal,
-    body: JSON.stringify({
-      model: input.model,
-      max_tokens: 768,
-      temperature: 0.2,
-      messages: [
-        { role: "system", content: input.systemPrompt },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: input.userText },
-            {
-              type: "image_url",
-              image_url: { url: `data:image/png;base64,${input.screenshotBase64}` },
-            },
-          ],
-        },
-      ],
-    }),
-  });
-  if (!response.ok) return null;
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
-  };
-  const content = payload.choices?.[0]?.message?.content;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (typeof part.text === "string" ? part.text : ""))
-      .filter(Boolean)
-      .join("\n");
-  }
-  return null;
 }
 
 function resolvePlannerTarget(settings: LiveOverlaySettings): {
@@ -1086,72 +962,19 @@ function resolvePlannerTarget(settings: LiveOverlaySettings): {
   };
 }
 
-function buildOverlayPlannerPrompt(
-  mode: LiveOverlayMode,
-  maxSteps: number,
-  screen: OverlayScreenCapture | null,
-  round = 1,
-  maxRounds = 1
-): string {
-  const screenMeta =
-    screen?.width && screen?.height
-      ? `Screen resolution: ${screen.width}x${screen.height}. Use pixel coordinates inside this space.`
-      : "Screen dimensions are unknown; prefer keyboard/scroll/text actions or explain clearly.";
-  return [
-    "You are Cybara Live Overlay, a fast voice-and-vision desktop assistant.",
-    `Active mode: ${mode}. Max actions this round: ${maxSteps}. Round ${round}/${maxRounds}.`,
-    screenMeta,
-    "Respond ONLY with a valid JSON object matching this exact schema (no markdown outside JSON):",
-    JSON.stringify({
-      reply: "concise 1-2 sentence spoken-friendly answer",
-      done: true,
-      actions: [
-        {
-          action: "click|double_click|right_click|move|type|key|hotkey|scroll|wait",
-          label: "short human-readable label",
-          x: 640,
-          y: 360,
-          text: "optional text for type",
-          key: "optional key name",
-          keys: ["Control", "t"],
-          direction: "down",
-          amount: 5,
-          risky: false,
-        },
-      ],
-      annotations: [
-        {
-          kind: "ring|box|arrow|label",
-          x: 640,
-          y: 360,
-          width: 140,
-          height: 44,
-          x2: 720,
-          y2: 360,
-          label: "Target button",
-        },
-      ],
-    }),
-    "Rules:",
-    "1. If the user is asking a question about what is on screen, answer concisely in `reply`, set `done: true`, and set `actions` to [].",
-    "2. In `drive` mode, if more visual steps are needed after this batch finishes, set `done: false` so the overlay captures the updated screen and continues.",
-    "3. Include `annotations` when pointing out UI regions (especially in `guide` or `dry-run` mode).",
-    "4. Set `risky: true` on any action that sends messages/emails, deletes files, submits payments, or enters credentials.",
-    "5. Keep `reply` concise and natural so it sounds crisp if spoken aloud.",
-  ].join("\n");
-}
-
 function toDriverActionPayload(action: OverlayPlannedAction): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     action: action.action === "hotkey" ? "key" : action.action,
+    deliveryMode: "foreground",
   };
-  if (action.x !== undefined) payload.x = action.x;
-  if (action.y !== undefined) payload.y = action.y;
+  if (action.x !== undefined && action.y !== undefined) {
+    payload.coordinate = [action.x, action.y];
+  }
   if (action.text !== undefined) payload.text = action.text;
   if (action.keys && action.keys.length > 0) {
-    payload.key = action.keys.join("+");
+    payload.keys = action.keys.join("+");
   } else if (action.key !== undefined) {
-    payload.key = action.key;
+    payload.keys = action.key;
   }
   if (action.direction !== undefined) payload.direction = action.direction;
   if (action.amount !== undefined) payload.amount = action.amount;
@@ -1185,11 +1008,35 @@ function publishCanvasOverlay(input: {
     updatedAt: now,
     expiresAt: now + (input.ttlMs ?? 8_000),
   };
+  emitCanvasOverlayUpdate();
+}
+
+async function executeSingleStreamedAction(
+  action: OverlayPlannedAction,
+  signal?: AbortSignal
+): Promise<{ action: OverlayPlannedAction; elapsedMs: number }> {
+  const started = performance.now();
+  if (action.x !== undefined && action.y !== undefined) {
+    lastSyntheticCursor = { x: action.x, y: action.y, at: Date.now() };
+  }
+  const result = await handleComputerUse(
+    { ...toDriverActionPayload(action), captureAfter: false },
+    { abortSignal: signal }
+  );
+  return {
+    action: {
+      ...action,
+      status: result.ok ? "executed" : "failed",
+      detail: result.ok ? undefined : result.error,
+    },
+    elapsedMs: Math.round(performance.now() - started),
+  };
 }
 
 async function executeOverlayActions(
   actions: OverlayPlannedAction[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  skipCaptureAfter = false
 ): Promise<{
   actions: OverlayPlannedAction[];
   screenshotPath?: string;
@@ -1212,6 +1059,7 @@ async function executeOverlayActions(
       {
         action: "batch",
         actions: actions.map(toDriverActionPayload),
+        captureAfter: !skipCaptureAfter,
       },
       { abortSignal: signal }
     );
@@ -1235,7 +1083,7 @@ async function executeOverlayActions(
   const single = actions[0];
   if (!single) return { actions: [], elapsedMs: 0 };
   const result = await handleComputerUse(
-    { ...toDriverActionPayload(single), captureAfter: true },
+    { ...toDriverActionPayload(single), captureAfter: !skipCaptureAfter },
     { abortSignal: signal }
   );
   const elapsedMs = Math.round(performance.now() - started);
@@ -1267,6 +1115,7 @@ function recordTurn(turn: OverlayTurnRecord): OverlayTurnRecord {
       turnHistory.length = MAX_TURN_HISTORY;
     }
   }
+  emitOverlayState();
   return turn;
 }
 
@@ -1279,17 +1128,33 @@ async function runSinglePlannerRound(input: {
   maxRounds: number;
   previousSteps: string[];
   signal: AbortSignal;
+  canStreamExecute?: boolean;
+  isActionSafeToStream?: (action: OverlayPlannedAction) => Promise<boolean>;
 }): Promise<{
   reply: string;
   done: boolean;
   actions: OverlayPlannedAction[];
   annotations: OverlayAnnotation[];
+  streamExecutedActions: OverlayPlannedAction[];
+  streamExecutionElapsedMs: number;
+  unexecutedActions: OverlayPlannedAction[];
   plannerModel: string;
   plannerProvider: string;
   elapsedMs: number;
+  ttftMs?: number;
+  firstActionMs?: number;
 }> {
   const target = resolvePlannerTarget(input.settings);
   const started = performance.now();
+  const scale: OverlayCoordinateScale | undefined =
+    input.screen?.width && input.screen?.height
+      ? {
+          vlmWidth: input.screen.vlmWidth ?? input.screen.width,
+          vlmHeight: input.screen.vlmHeight ?? input.screen.height,
+          screenWidth: input.screen.width,
+          screenHeight: input.screen.height,
+        }
+      : undefined;
   const userParts = [
     `User request: ${input.utterance}`,
     input.previousSteps.length > 0
@@ -1311,16 +1176,98 @@ async function runSinglePlannerRound(input: {
     input.round,
     input.maxRounds
   );
-  const directVisionReply = await callOpenAiCompatibleVisionPlanner({
+
+  const liveAnnotations: OverlayAnnotation[] = [];
+  const liveTargets: OverlayPlannedAction[] = [];
+  const streamExecutedActions: OverlayPlannedAction[] = [];
+  const unexecutedActions: OverlayPlannedAction[] = [];
+  let streamExecutionElapsedMs = 0;
+  let streamHalted = false;
+  let streamChain: Promise<void> = Promise.resolve();
+
+  const queueStreamedAction = (action: OverlayPlannedAction) => {
+    liveTargets.push(action);
+    publishCanvasOverlay({
+      mode: input.mode,
+      screenWidth: input.screen?.width,
+      screenHeight: input.screen?.height,
+      annotations: liveAnnotations,
+      actions: liveTargets,
+      ttlMs: 4_000,
+    });
+    if (!input.canStreamExecute) {
+      unexecutedActions.push(action);
+      return;
+    }
+    streamChain = streamChain.then(async () => {
+      if (streamHalted || input.signal.aborted) {
+        unexecutedActions.push(action);
+        return;
+      }
+      const allowed = input.isActionSafeToStream ? await input.isActionSafeToStream(action) : true;
+      if (!allowed || input.signal.aborted) {
+        streamHalted = true;
+        unexecutedActions.push(action);
+        return;
+      }
+      currentPhase = "acting";
+      currentPhaseDetail = `Acting: ${action.label} (${input.round}/${input.maxRounds})`;
+      emitOverlayState();
+      const outcome = await executeSingleStreamedAction(action, input.signal);
+      streamExecutedActions.push(outcome.action);
+      streamExecutionElapsedMs += outcome.elapsedMs;
+      if (outcome.action.status === "failed") {
+        streamHalted = true;
+      }
+    });
+  };
+
+  const directStreamed = await streamOpenAiCompatibleVisionPlanner({
     providerId: target.providerId,
     model: target.model,
     systemPrompt,
     userText: userParts,
-    screenshotBase64: input.screen?.base64,
+    screenshotBase64: input.screen?.vlmBase64 ?? input.screen?.base64,
+    screenshotMimeType: input.screen?.vlmMimeType ?? "image/png",
+    maxSteps: input.settings.maxStepsPerTurn,
+    scale,
     signal: input.signal,
+    onAnnotation: (ann) => {
+      liveAnnotations.push(ann);
+      publishCanvasOverlay({
+        mode: input.mode,
+        screenWidth: input.screen?.width,
+        screenHeight: input.screen?.height,
+        annotations: liveAnnotations,
+        actions: liveTargets,
+        ttlMs: 4_000,
+      });
+    },
+    onAction: queueStreamedAction,
   }).catch(() => null);
+
+  await streamChain;
+
+  if (directStreamed) {
+    const elapsedMs = Math.round(performance.now() - started);
+    const remaining =
+      directStreamed.streamedCount > 0 ? unexecutedActions : directStreamed.parsed.actions;
+    return {
+      ...directStreamed.parsed,
+      streamExecutedActions,
+      streamExecutionElapsedMs,
+      unexecutedActions: remaining,
+      plannerModel: target.modelLabel,
+      plannerProvider: target.providerName,
+      elapsedMs,
+      ttftMs: directStreamed.ttftMs,
+      firstActionMs: directStreamed.firstActionMs,
+    };
+  }
+
+  const vlmImage = input.screen?.vlmBase64 ?? input.screen?.base64;
+  const vlmMime = input.screen?.vlmMimeType ?? "image/png";
   const rawReply =
-    directVisionReply ??
     (
       await agentManager.execute(
         target.agentId,
@@ -1329,9 +1276,7 @@ async function runSinglePlannerRound(input: {
           {
             role: "user",
             content: userParts,
-            ...(input.screen?.base64
-              ? { images: [{ data: input.screen.base64, mimeType: "image/png" }] }
-              : {}),
+            ...(vlmImage ? { images: [{ data: vlmImage, mimeType: vlmMime }] } : {}),
           },
         ],
         {
@@ -1345,12 +1290,14 @@ async function runSinglePlannerRound(input: {
           abortSignal: input.signal,
         }
       )
-    ).content ??
-    "";
+    ).content ?? "";
   const elapsedMs = Math.round(performance.now() - started);
-  const parsed = parsePlannerOutput(rawReply, input.settings.maxStepsPerTurn);
+  const parsed = parsePlannerOutputWithScale(rawReply, input.settings.maxStepsPerTurn, scale);
   return {
     ...parsed,
+    streamExecutedActions: [],
+    streamExecutionElapsedMs: 0,
+    unexecutedActions: parsed.actions,
     plannerModel: target.modelLabel,
     plannerProvider: target.providerName,
     elapsedMs,
@@ -1418,63 +1365,10 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
   }
 
   try {
-    let decision: OverlayDecisionTelemetry | undefined;
-    if (settings.decisionEnabled) {
-      currentPhase = "deciding";
-      currentPhaseDetail = `Deciding (${settings.decisionModel})…`;
-      decision = await evaluateOverlayDecision(utterance, settings, controller.signal);
-    }
-
-    let reply = "";
-    let plannedActions: OverlayPlannedAction[] = [];
-    let annotations: OverlayAnnotation[] = [];
-    let plannerDone = true;
-    let source: OverlayTurnRecord["source"] = "planner";
-    let plannerModel: string | undefined;
-    let plannerProvider: string | undefined;
-    let plannerElapsedMs = 0;
-    let capturedScreen: OverlayScreenCapture | null = null;
-
-    if (instant) {
-      source = "instant";
-      reply = instant.reply;
-      plannedActions = instant.actions;
-      if (shouldCapture && mode !== "drive") {
-        currentPhaseDetail = "Capturing screen…";
-        capturedScreen = await captureOverlayScreen(controller.signal, settings.liveStreamEnabled);
-      }
-    } else {
-      currentPhase = "planning";
-      const wantsVision =
-        shouldCapture &&
-        (!decision?.used ||
-          decision.needsVisionProbability === undefined ||
-          decision.needsVisionProbability >= 0.35);
-      if (wantsVision) {
-        currentPhaseDetail = settings.liveStreamEnabled
-          ? "Reading live video frame…"
-          : "Capturing screen…";
-        capturedScreen = await captureOverlayScreen(controller.signal, settings.liveStreamEnabled);
-      }
-      currentPhaseDetail = `Planning (${currentRound}/${currentMaxRounds})…`;
-      const plan = await runSinglePlannerRound({
-        utterance,
-        mode,
-        settings,
-        screen: capturedScreen,
-        round: 1,
-        maxRounds: currentMaxRounds,
-        previousSteps: [],
-        signal: controller.signal,
-      });
-      plannerModel = plan.plannerModel;
-      plannerProvider = plan.plannerProvider;
-      plannerElapsedMs = plan.elapsedMs;
-      reply = plan.reply;
-      plannedActions = plan.actions;
-      annotations = plan.annotations;
-      plannerDone = plan.done;
-    }
+    const isSafeInstant =
+      Boolean(instant) &&
+      !RISKY_TEXT_PATTERN.test(utterance) &&
+      !(instant?.actions.some((item) => item.risky) ?? false);
 
     const shouldRequireConfirmation = (
       actionsToCheck: OverlayPlannedAction[],
@@ -1485,6 +1379,92 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       }
       return assessOverlayActionRisk(utterance, actionsToCheck, activeDecision);
     };
+
+    let decision: OverlayDecisionTelemetry | undefined;
+    let reply = "";
+    let plannedActions: OverlayPlannedAction[] = [];
+    let annotations: OverlayAnnotation[] = [];
+    let plannerDone = true;
+    let source: OverlayTurnRecord["source"] = "planner";
+    let plannerModel: string | undefined;
+    let plannerProvider: string | undefined;
+    let plannerElapsedMs = 0;
+    let ttftMs: number | undefined;
+    let firstActionMs: number | undefined;
+    let capturedScreen: OverlayScreenCapture | null = null;
+    const preExecutedActions: OverlayPlannedAction[] = [];
+    let preExecutionElapsedMs = 0;
+
+    if (instant) {
+      source = "instant";
+      reply = instant.reply;
+      plannedActions = instant.actions;
+      if (!isSafeInstant && settings.decisionEnabled) {
+        currentPhase = "deciding";
+        currentPhaseDetail = `Deciding (${settings.decisionModel})…`;
+        emitOverlayState();
+        decision = await evaluateOverlayDecision(utterance, settings, controller.signal);
+      }
+      if (shouldCapture && mode !== "drive") {
+        currentPhaseDetail = "Capturing screen…";
+        emitOverlayState();
+        capturedScreen = await captureOverlayScreen(controller.signal, settings.liveStreamEnabled);
+      }
+    } else {
+      currentPhase = "planning";
+      currentPhaseDetail = settings.liveStreamEnabled
+        ? "Reading live video frame & planning…"
+        : "Capturing screen & planning…";
+      emitOverlayState();
+
+      const decisionPromise: Promise<OverlayDecisionTelemetry | undefined> =
+        settings.decisionEnabled
+          ? evaluateOverlayDecision(utterance, settings, controller.signal).catch(() => undefined)
+          : Promise.resolve(undefined);
+
+      const capturePromise: Promise<OverlayScreenCapture | null> = shouldCapture
+        ? captureOverlayScreen(controller.signal, settings.liveStreamEnabled)
+        : Promise.resolve(null);
+
+      capturedScreen = await capturePromise;
+      currentPhaseDetail = `Planning (${currentRound}/${currentMaxRounds})…`;
+      emitOverlayState();
+
+      const isActionSafeToStream = async (action: OverlayPlannedAction): Promise<boolean> => {
+        if (settings.autoApproveAll || !settings.confirmRiskyActions || input.approvedRisk) {
+          return true;
+        }
+        const resolvedDecision = await decisionPromise;
+        decision = resolvedDecision;
+        return !assessOverlayActionRisk(utterance, [action], resolvedDecision).requiresConfirmation;
+      };
+
+      const plan = await runSinglePlannerRound({
+        utterance,
+        mode,
+        settings,
+        screen: capturedScreen,
+        round: 1,
+        maxRounds: currentMaxRounds,
+        previousSteps: [],
+        signal: controller.signal,
+        canStreamExecute: mode === "drive",
+        isActionSafeToStream,
+      });
+
+      decision = await decisionPromise;
+      plannerModel = plan.plannerModel;
+      plannerProvider = plan.plannerProvider;
+      plannerElapsedMs = plan.elapsedMs;
+      ttftMs = plan.ttftMs;
+      firstActionMs = plan.firstActionMs;
+      reply = plan.reply;
+      annotations = plan.annotations;
+      plannerDone = plan.done;
+      preExecutedActions.push(...plan.streamExecutedActions);
+      preExecutionElapsedMs += plan.streamExecutionElapsedMs;
+      plannedActions = plan.unexecutedActions;
+    }
 
     const initialRisk = shouldRequireConfirmation(plannedActions, decision);
     if (mode === "drive" && plannedActions.length > 0 && initialRisk.requiresConfirmation) {
@@ -1511,7 +1491,7 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         plannerModel,
         plannerProvider,
         decision,
-        actions: pendingConfirmation.actions,
+        actions: [...preExecutedActions, ...pendingConfirmation.actions],
         annotations,
         roundsExecuted: 1,
         screenshotPath: capturedScreen?.filePath,
@@ -1519,11 +1499,18 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         screenshotHeight: capturedScreen?.height,
         totalElapsedMs: Math.round(performance.now() - started),
         plannerElapsedMs: plannerElapsedMs || undefined,
+        ttftMs,
+        firstActionMs,
+        executionElapsedMs: preExecutionElapsedMs || undefined,
         confirmationId,
       });
     }
 
-    if (mode === "dry-run" || mode === "guide" || plannedActions.length === 0) {
+    if (
+      mode === "dry-run" ||
+      mode === "guide" ||
+      (plannedActions.length === 0 && preExecutedActions.length === 0)
+    ) {
       const actionStatus: OverlayPlannedAction["status"] = mode === "guide" ? "guide" : "dry-run";
       const turnStatus: OverlayTurnRecord["status"] =
         plannedActions.length === 0 ? "completed" : mode === "guide" ? "guide" : "dry-run";
@@ -1556,42 +1543,60 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         screenshotHeight: capturedScreen?.height,
         totalElapsedMs: Math.round(performance.now() - started),
         plannerElapsedMs: plannerElapsedMs || undefined,
+        ttftMs,
+        firstActionMs,
       });
     }
 
-    const allExecutedActions: OverlayPlannedAction[] = [];
-    let totalExecutionMs = 0;
+    const allExecutedActions: OverlayPlannedAction[] = [...preExecutedActions];
+    let totalExecutionMs = preExecutionElapsedMs;
     let lastScreenshotPath = capturedScreen?.filePath;
     let lastScreenshotWidth = capturedScreen?.width;
     let lastScreenshotHeight = capturedScreen?.height;
-    let roundsExecuted = 0;
+    let roundsExecuted = preExecutedActions.length > 0 && plannedActions.length === 0 ? 1 : 0;
     let roundActions = plannedActions;
 
+    if (roundsExecuted === 1 && settings.liveStreamEnabled) {
+      liveOverlayFrameStream.touch(2_000);
+    }
+
     while (
-      roundActions.length > 0 &&
+      (roundActions.length > 0 ||
+        (roundsExecuted > 0 &&
+          !plannerDone &&
+          source !== "instant" &&
+          roundsExecuted < currentMaxRounds)) &&
       roundsExecuted < currentMaxRounds &&
       !controller.signal.aborted
     ) {
-      roundsExecuted += 1;
-      currentRound = roundsExecuted;
-      currentPhase = "acting";
-      currentPhaseDetail = `Acting: ${roundActions[0]?.label || "running"} (${roundsExecuted}/${currentMaxRounds})`;
-      publishCanvasOverlay({
-        mode,
-        screenWidth: lastScreenshotWidth,
-        screenHeight: lastScreenshotHeight,
-        annotations,
-        actions: roundActions,
-        ttlMs: 3_500,
-      });
-      const execution = await executeOverlayActions(roundActions, controller.signal);
-      allExecutedActions.push(...execution.actions);
-      totalExecutionMs += execution.elapsedMs;
-      if (execution.screenshotPath) lastScreenshotPath = execution.screenshotPath;
-      if (execution.screenshotWidth) lastScreenshotWidth = execution.screenshotWidth;
-      if (execution.screenshotHeight) lastScreenshotHeight = execution.screenshotHeight;
-      if (settings.liveStreamEnabled) {
-        liveOverlayFrameStream.touch(2_500);
+      if (roundActions.length > 0) {
+        roundsExecuted += 1;
+        currentRound = roundsExecuted;
+        currentPhase = "acting";
+        currentPhaseDetail = `Acting: ${roundActions[0]?.label || "running"} (${roundsExecuted}/${currentMaxRounds})`;
+        emitOverlayState();
+        publishCanvasOverlay({
+          mode,
+          screenWidth: lastScreenshotWidth,
+          screenHeight: lastScreenshotHeight,
+          annotations,
+          actions: roundActions,
+          ttlMs: 3_500,
+        });
+        const execution = await executeOverlayActions(
+          roundActions,
+          controller.signal,
+          settings.liveStreamEnabled || isSafeInstant
+        );
+        allExecutedActions.push(...execution.actions);
+        totalExecutionMs += execution.elapsedMs;
+        if (execution.screenshotPath) lastScreenshotPath = execution.screenshotPath;
+        if (execution.screenshotWidth) lastScreenshotWidth = execution.screenshotWidth;
+        if (execution.screenshotHeight) lastScreenshotHeight = execution.screenshotHeight;
+        if (settings.liveStreamEnabled) {
+          liveOverlayFrameStream.touch(2_000);
+        }
+        roundActions = [];
       }
 
       if (
@@ -1599,22 +1604,27 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         plannerDone ||
         roundsExecuted >= currentMaxRounds ||
         controller.signal.aborted ||
-        execution.actions.some((item) => item.status === "failed")
+        allExecutedActions.some((item) => item.status === "failed")
       ) {
         break;
       }
 
       currentPhase = "planning";
       currentPhaseDetail = `Verifying screen (${roundsExecuted + 1}/${currentMaxRounds})…`;
+      emitOverlayState();
       let nextScreen: OverlayScreenCapture | null = null;
       if (shouldCapture) {
         if (settings.liveStreamEnabled && liveOverlayFrameStream.getStatus().running) {
-          const settled = await liveOverlayFrameStream.waitForScreenChange(1_400);
+          const settled = await liveOverlayFrameStream.waitForScreenChange(1_100);
           if (settled?.base64) {
             nextScreen = {
               filePath: settled.filePath,
               width: settled.width,
               height: settled.height,
+              vlmWidth: settled.vlmWidth ?? settled.width,
+              vlmHeight: settled.vlmHeight ?? settled.height,
+              vlmBase64: settled.vlmBase64 ?? settled.base64,
+              vlmMimeType: settled.vlmMimeType ?? settled.mimeType,
               elapsedMs: settled.captureElapsedMs,
               elementsSummary: settled.elementsSummary,
               base64: settled.base64,
@@ -1637,6 +1647,9 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         maxRounds: currentMaxRounds,
         previousSteps: allExecutedActions.map((item) => item.label),
         signal: controller.signal,
+        canStreamExecute: mode === "drive",
+        isActionSafeToStream: async (action) =>
+          !shouldRequireConfirmation([action]).requiresConfirmation,
       });
       plannerElapsedMs += nextPlan.elapsedMs;
       reply = nextPlan.reply;
@@ -1647,9 +1660,20 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         lastScreenshotWidth = nextScreen.width;
         lastScreenshotHeight = nextScreen.height;
       }
+      if (nextPlan.streamExecutedActions.length > 0) {
+        allExecutedActions.push(...nextPlan.streamExecutedActions);
+        totalExecutionMs += nextPlan.streamExecutionElapsedMs;
+        if (nextPlan.unexecutedActions.length === 0) {
+          roundsExecuted += 1;
+          if (settings.liveStreamEnabled) {
+            liveOverlayFrameStream.touch(2_000);
+          }
+          continue;
+        }
+      }
 
-      const nextRisk = shouldRequireConfirmation(nextPlan.actions);
-      if (nextPlan.actions.length > 0 && nextRisk.requiresConfirmation) {
+      const nextRisk = shouldRequireConfirmation(nextPlan.unexecutedActions);
+      if (nextPlan.unexecutedActions.length > 0 && nextRisk.requiresConfirmation) {
         const confirmationId = randomUUID();
         pendingConfirmation = {
           id: confirmationId,
@@ -1657,7 +1681,7 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
           utterance,
           reason: nextRisk.reason,
           mode,
-          actions: nextPlan.actions.map((item) => ({ ...item, status: "blocked" })),
+          actions: nextPlan.unexecutedActions.map((item) => ({ ...item, status: "blocked" })),
           createdAt: new Date().toISOString(),
         };
         currentPhase = "awaiting_confirmation";
@@ -1681,11 +1705,13 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
           screenshotHeight: lastScreenshotHeight,
           totalElapsedMs: Math.round(performance.now() - started),
           plannerElapsedMs: plannerElapsedMs || undefined,
+          ttftMs,
+          firstActionMs,
           executionElapsedMs: totalExecutionMs,
           confirmationId,
         });
       }
-      roundActions = nextPlan.actions;
+      roundActions = nextPlan.unexecutedActions;
     }
 
     currentPhase = "idle";
@@ -1714,6 +1740,8 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       screenshotHeight: lastScreenshotHeight,
       totalElapsedMs: Math.round(performance.now() - started),
       plannerElapsedMs: plannerElapsedMs || undefined,
+      ttftMs,
+      firstActionMs,
       executionElapsedMs: totalExecutionMs,
     });
   } catch (error) {
@@ -1794,6 +1822,8 @@ export function stopLiveOverlay(): LiveOverlayStateSnapshot {
   currentPhase = "idle";
   currentPhaseDetail = "";
   currentRound = 0;
+  emitCanvasOverlayUpdate();
+  emitOverlayState();
   return getLiveOverlayState();
 }
 
@@ -1807,11 +1837,14 @@ export function interruptLiveOverlay(reason = "manual_override"): LiveOverlaySta
   currentPhase = "idle";
   currentPhaseDetail = "";
   currentRound = 0;
+  emitCanvasOverlayUpdate();
   if (wasActive) {
     const label =
       reason === "manual_mouse_override"
         ? "Paused — manual mouse takeover detected."
-        : "Paused — manual override.";
+        : reason === "voice_barge_in"
+          ? "Paused — interrupted by voice."
+          : "Paused — manual override.";
     recordTurn({
       id: randomUUID(),
       createdAt: new Date().toISOString(),
@@ -1823,8 +1856,21 @@ export function interruptLiveOverlay(reason = "manual_override"): LiveOverlaySta
       actions: [],
       totalElapsedMs: 0,
     });
+  } else {
+    emitOverlayState();
   }
   return getLiveOverlayState();
+}
+
+export function createLiveOverlayEventsStream(signal?: AbortSignal): ReadableStream<Uint8Array> {
+  return createLiveOverlaySseStream(
+    () => getLiveOverlayState(),
+    () => {
+      const latest = liveOverlayFrameStream.getLatestFrame();
+      return latest ? frameToPushPayload(latest) : null;
+    },
+    signal
+  );
 }
 
 export function startLiveOverlayStream(fps?: number): LiveStreamStatusSnapshot {
