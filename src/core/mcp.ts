@@ -25,6 +25,12 @@ interface MCPTool {
   inputSchema: Record<string, unknown>;
 }
 
+const MCP_INITIALIZE_PARAMS = {
+  protocolVersion: "2025-06-18",
+  capabilities: {},
+  clientInfo: { name: "cybara", version: "1.0" },
+};
+
 interface MCPServerInstance {
   server: MCPServer;
   process: ChildProcess | null;
@@ -354,7 +360,8 @@ class MCPServerManager extends EventEmitter {
     method: string,
     params: Record<string, unknown>,
     notification = false,
-    retryAuthorization = true
+    retryAuthorization = true,
+    reinitialized = false
   ): Promise<unknown> {
     const url = instance.server.url as string;
     const validation = await validateRemoteMcpUrl(url);
@@ -406,10 +413,10 @@ class MCPServerManager extends EventEmitter {
       return this.httpRpc(instance, method, params, notification, false);
     }
     if (!response.ok) {
-      // The server no longer knows our session (e.g. it restarted): drop the stale ID and retry once without it.
-      if (instance.httpSessionId && (response.status === 400 || response.status === 404) && method !== "initialize") {
-        instance.httpSessionId = undefined;
-        return this.httpRpc(instance, method, params, notification, retryAuthorization);
+      // The server no longer knows our session (e.g. it restarted): re-initialize, then retry this request once.
+      if (instance.httpSessionId && (response.status === 400 || response.status === 404) && method !== "initialize" && !reinitialized) {
+        await this.reinitializeHttpSession(instance);
+        return this.httpRpc(instance, method, params, notification, retryAuthorization, true);
       }
       throw new Error(`MCP HTTP ${method} -> ${response.status} ${response.statusText}`);
     }
@@ -422,16 +429,18 @@ class MCPServerManager extends EventEmitter {
     return parsed.result;
   }
 
+  private async reinitializeHttpSession(instance: MCPServerInstance): Promise<void> {
+    instance.httpSessionId = undefined;
+    await this.httpRpc(instance, "initialize", MCP_INITIALIZE_PARAMS, false, false, true);
+    await this.httpRpc(instance, "notifications/initialized", {}, true, false, true);
+  }
+
   private async startHttp(id: string): Promise<{ success: boolean; error?: string }> {
     const instance = this.instances.get(id);
     if (!instance) return { success: false, error: "Server not found" };
     try {
       instance.httpSessionId = undefined;
-      await this.httpRpc(instance, "initialize", {
-        protocolVersion: "2025-06-18",
-        capabilities: {},
-        clientInfo: { name: "cybara", version: "1.0" },
-      });
+      await this.httpRpc(instance, "initialize", MCP_INITIALIZE_PARAMS);
       await this.httpRpc(instance, "notifications/initialized", {}, true);
       const listed = (await this.httpRpc(instance, "tools/list", {})) as {
         tools?: Array<{ name?: string; description?: string; inputSchema?: unknown }>;
