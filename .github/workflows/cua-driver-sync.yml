@@ -1,0 +1,64 @@
+name: Sync cua-driver
+
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Check and update cua-driver
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: dev
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Sync latest cua-driver release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun run scripts/sync-cua-driver-version.ts --write
+
+      - name: Verify runtime tests and formatting
+        run: |
+          bun test tests/core/cua-driver-runtime.test.ts
+          bun run typecheck
+          bun run format:check
+
+      - name: Open or update pull request to dev
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if git diff --quiet; then
+            echo "cua-driver is already up to date."
+            exit 0
+          fi
+          VERSION=$(bun -e 'import { CUA_DRIVER_VERSION } from "./src/core/cua-driver-runtime"; console.log(CUA_DRIVER_VERSION);')
+          BRANCH="chore/cua-driver-v${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add src/core/cua-driver-runtime.ts tests/core/cua-driver-runtime.test.ts
+          git commit -m "chore(computer-use): bump cua-driver to v${VERSION}"
+          git push --force-with-lease origin "$BRANCH"
+          EXISTING=$(gh pr list --base dev --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [ -z "$EXISTING" ]; then
+            gh pr create \
+              --base dev \
+              --head "$BRANCH" \
+              --title "chore(computer-use): bump cua-driver to v${VERSION}" \
+              --body "Automated daily sync bumping bundled \`cua-driver\` to \`v${VERSION}\` with verified SHA-256 checksums for all 6 platform targets."
+          fi

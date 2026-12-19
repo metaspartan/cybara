@@ -210,6 +210,16 @@ export function resolveCuaDriverCommand(
     }
   }
 
+  const home = defaultHomeForPlatform(env, platform);
+  if (home) {
+    const executableName = platform === "win32" ? "cua-driver.exe" : "cua-driver";
+    const managed = join(managedCuaDriverDir(home), executableName);
+    searchedPaths.push(managed);
+    if (candidateExists(managed)) {
+      return { command: managed, source: "managed-runtime", searchedPaths };
+    }
+  }
+
   const pathMatch = findDriverInDirs(splitPathEntries(env, platform), platform, searchedPaths);
   if (pathMatch) {
     return { command: pathMatch, source: "path", searchedPaths };
@@ -226,16 +236,6 @@ export function resolveCuaDriverCommand(
       source: "known-install-dir",
       searchedPaths,
     };
-  }
-
-  const home = defaultHomeForPlatform(env, platform);
-  if (home) {
-    const executableName = platform === "win32" ? "cua-driver.exe" : "cua-driver";
-    const managed = join(managedCuaDriverDir(home), executableName);
-    searchedPaths.push(managed);
-    if (candidateExists(managed)) {
-      return { command: managed, source: "managed-runtime", searchedPaths };
-    }
   }
 
   return null;

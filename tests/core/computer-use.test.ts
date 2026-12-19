@@ -437,6 +437,27 @@ describe("cua-driver resolution", () => {
       expect(resolved?.source).toBe("managed-runtime");
     }));
 
+  test("prefers Cybara's version-pinned managed runtime over a stale global PATH install", () =>
+    withTempDir("cua-managed-vs-path", (root) => {
+      const home = join(root, "home");
+      const pathDir = join(root, "global-bin");
+      const staleBinary = join(pathDir, "cua-driver");
+      const managedBinary = join(
+        home,
+        ".cybara",
+        "runtime",
+        "cua-driver",
+        CUA_DRIVER_VERSION,
+        "cua-driver"
+      );
+      touchExecutable(staleBinary);
+      touchExecutable(managedBinary);
+
+      const resolved = resolveCuaDriverCommand({ HOME: home, PATH: pathDir }, "darwin");
+      expect(resolved?.command).toBe(managedBinary);
+      expect(resolved?.source).toBe("managed-runtime");
+    }));
+
   test("uses explicit CYBARA_CUA_DRIVER_CMD before PATH probing", () =>
     withTempDir("cua-env", (dir) => {
       const pathBinary = join(dir, "cua-driver.exe");

@@ -243,7 +243,7 @@ export type SpeechSettingsState = {
     language: string;
   };
   realtime: {
-    provider: "managed" | "openai" | "gemini" | "moshi";
+    provider: "managed" | "openai" | "gemini" | "local" | "moshi";
     providerId: string;
     model: string;
     voice: string;
@@ -306,6 +306,7 @@ function readSpeechSettings(value: unknown): SpeechSettingsState {
   const realtimeProvider =
     realtime.provider === "openai" ||
     realtime.provider === "gemini" ||
+    realtime.provider === "local" ||
     realtime.provider === "moshi"
       ? realtime.provider
       : "managed";

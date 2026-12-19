@@ -24,6 +24,10 @@ import { ExpandedOverlayDrawer } from "@/pages/live-overlay/ExpandedOverlayDrawe
 import { useLiveOverlayVoice } from "@/pages/live-overlay/useLiveOverlayVoice";
 import { useLiveStreamFeed } from "@/pages/live-overlay/useLiveStreamFeed";
 import { useMouseOverrideWatchdog } from "@/pages/live-overlay/useMouseOverrideWatchdog";
+import {
+  useRealtimeOverlaySession,
+  type RealtimeOverlayConfig,
+} from "@/pages/live-overlay/useRealtimeOverlaySession";
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 function buildMediaPreviewUrl(filePath?: string | null): string | null {
@@ -72,6 +76,7 @@ export function LiveOverlay({
   const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
   const [pushedLiveFrame, setPushedLiveFrame] = useState<LiveStreamFramePayload | null>(null);
   const [sttProvider, setSttProvider] = useState<string | undefined>(undefined);
+  const [realtimeConfig, setRealtimeConfig] = useState<RealtimeOverlayConfig | null>(null);
 
   const lastEscAtRef = useRef<number>(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -117,6 +122,16 @@ export function LiveOverlay({
     }
     if (speechRes?.success && speechRes.data) {
       setSttProvider(speechRes.data.settings?.sttProvider);
+      if (speechRes.data.realtime) {
+        setRealtimeConfig({
+          provider: speechRes.data.realtime.provider,
+          ready: speechRes.data.realtime.ready,
+          model: speechRes.data.realtime.model,
+          voice: speechRes.data.realtime.voice,
+          silenceDurationMs: speechRes.data.settings?.realtimeSilenceDurationMs ?? 700,
+          bargeIn: speechRes.data.settings?.realtimeBargeIn ?? true,
+        });
+      }
     }
   }, []);
 
@@ -244,8 +259,45 @@ export function LiveOverlay({
       });
   }, []);
 
+  const executeRealtimeDesktopInstruction = useCallback(
+    async (instruction: string): Promise<string> => {
+      setSubmitting(true);
+      submittingRef.current = true;
+      setErrorText(null);
+      try {
+        const res = await liveOverlayApi.runTurn({
+          text: instruction,
+          ...(modeOverride ? { mode: modeOverride } : {}),
+        });
+        if (!res.success || !res.data) {
+          const msg = res.error || "Overlay turn failed";
+          setErrorText(msg);
+          return msg;
+        }
+        setStateData(res.data.state);
+        return res.data.turn.reply || "Done.";
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        setErrorText(msg);
+        return msg;
+      } finally {
+        setSubmitting(false);
+        submittingRef.current = false;
+      }
+    },
+    [modeOverride]
+  );
+
+  const realtimeSession = useRealtimeOverlaySession({
+    realtimeConfig,
+    onExecuteDesktopInstruction: executeRealtimeDesktopInstruction,
+    onUserSpeechStart: handleBargeInStop,
+    onTranscriptDelta: setPrompt,
+    onError: setErrorText,
+  });
+
   const voice = useLiveOverlayVoice({
-    handsFree,
+    handsFree: handsFree && !realtimeSession.connected,
     submitting,
     sttProvider,
     onTranscript: handleVoiceTranscript,
@@ -257,10 +309,26 @@ export function LiveOverlay({
     onBargeInSteer: handleBargeInSteer,
   });
 
+  const handleToggleVoiceOrRealtime = useCallback(() => {
+    if (realtimeSession.connected) {
+      realtimeSession.disconnect();
+      return;
+    }
+    if (realtimeSession.supported && !voice.listening) {
+      void realtimeSession.connect();
+      return;
+    }
+    voice.toggleVoice();
+  }, [realtimeSession, voice]);
+
   const submitUtterance = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
       if (!text) return;
+      if (realtimeSession.connected && realtimeSession.sendText(text)) {
+        setPrompt("");
+        return;
+      }
       setSubmitting(true);
       submittingRef.current = true;
       setErrorText(null);
@@ -289,7 +357,7 @@ export function LiveOverlay({
         submittingRef.current = false;
       }
     },
-    [modeOverride, speakReplies, voice]
+    [modeOverride, realtimeSession, speakReplies, voice]
   );
 
   useEffect(() => {
@@ -298,13 +366,14 @@ export function LiveOverlay({
 
   const handleStop = useCallback(async () => {
     setHandsFree(false);
+    realtimeSession.disconnect();
     voice.stopVoiceCapture();
     voice.stopPlayback();
     const res = await liveOverlayApi.stop();
     if (res.success && res.data) setStateData(res.data);
     setSubmitting(false);
     submittingRef.current = false;
-  }, [voice]);
+  }, [realtimeSession, voice]);
 
   const stopRef = useRef<() => Promise<void>>(async () => undefined);
   const toggleVoiceRef = useRef<() => void>(() => undefined);
@@ -314,8 +383,8 @@ export function LiveOverlay({
   }, [handleStop]);
 
   useEffect(() => {
-    toggleVoiceRef.current = voice.toggleVoice;
-  }, [voice.toggleVoice]);
+    toggleVoiceRef.current = handleToggleVoiceOrRealtime;
+  }, [handleToggleVoiceOrRealtime]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -376,9 +445,17 @@ export function LiveOverlay({
     const next = !handsFree;
     setHandsFree(next);
     await liveOverlayApi.updateSettings({ handsFreeEnabled: next });
-    if (next) void voice.startListening();
-    else voice.stopVoiceCapture();
-  }, [handsFree, voice]);
+    if (next) {
+      if (realtimeSession.supported) {
+        void realtimeSession.connect();
+      } else {
+        void voice.startListening();
+      }
+    } else {
+      realtimeSession.disconnect();
+      voice.stopVoiceCapture();
+    }
+  }, [handsFree, realtimeSession, voice]);
 
   const handleToggleAutoApprove = useCallback(async () => {
     const next = !autoApproveAll;
@@ -473,19 +550,25 @@ export function LiveOverlay({
   const surface = expanded ? (
     <ExpandedOverlayDrawer
       floatingWindow={floatingWindow}
-      listening={voice.listening}
+      listening={voice.listening || realtimeSession.connected}
       submitting={submitting}
       handsFree={handsFree}
       autoApproveAll={autoApproveAll}
       speakReplies={speakReplies}
       mainMinimized={mainMinimized}
-      statusLabel={statusMeta.label}
-      statusDotClass={statusMeta.dotClass}
+      statusLabel={realtimeSession.connected ? "Realtime" : statusMeta.label}
+      statusDotClass={
+        realtimeSession.connected ? "bg-violet-400 animate-pulse" : statusMeta.dotClass
+      }
       phaseDetail={phaseDetail}
       prompt={prompt}
       interimTranscript={voice.interimTranscript}
       decisionLabel={decisionLabel}
-      plannerLabel={plannerLabel}
+      plannerLabel={
+        realtimeSession.connected && realtimeSession.providerLabel
+          ? realtimeSession.providerLabel
+          : plannerLabel
+      }
       errorText={errorText}
       pendingConfirmation={pendingConfirmation}
       confirming={confirming}
@@ -497,7 +580,7 @@ export function LiveOverlay({
       inputRef={inputRef}
       onPromptChange={setPrompt}
       onSubmitPrompt={(text) => void submitUtterance(text)}
-      onToggleVoice={voice.toggleVoice}
+      onToggleVoice={handleToggleVoiceOrRealtime}
       onStop={() => void handleStop()}
       onCollapse={() => setExpanded(false)}
       onToggleHandsFree={() => void handleToggleHandsFree()}
@@ -510,16 +593,22 @@ export function LiveOverlay({
   ) : (
     <CompactOverlayPill
       floatingWindow={floatingWindow}
-      listening={voice.listening}
-      speaking={voice.speaking}
+      listening={voice.listening || realtimeSession.connected}
+      speaking={voice.speaking || realtimeSession.speaking}
       submitting={submitting}
       handsFree={handsFree}
       autoApproveAll={autoApproveAll}
       speakReplies={speakReplies}
       mainMinimized={mainMinimized}
-      statusLabel={statusMeta.label}
-      statusDotClass={statusMeta.dotClass}
-      tickerText={compactTickerText}
+      statusLabel={realtimeSession.connected ? "Realtime" : statusMeta.label}
+      statusDotClass={
+        realtimeSession.connected ? "bg-violet-400 animate-pulse" : statusMeta.dotClass
+      }
+      tickerText={
+        realtimeSession.connected && !submitting && !errorText
+          ? `${realtimeSession.providerLabel || "Realtime"} connected — speak anytime`
+          : compactTickerText
+      }
       elapsedLabel={
         latestTurn && !voice.listening && !submitting ? `${latestTurn.totalElapsedMs}ms` : undefined
       }
@@ -532,7 +621,7 @@ export function LiveOverlay({
       waveHeights={waveHeights}
       pendingConfirmation={pendingConfirmation}
       confirming={confirming}
-      onToggleVoice={voice.toggleVoice}
+      onToggleVoice={handleToggleVoiceOrRealtime}
       onStop={() => void handleStop()}
       onExpand={() => setExpanded(true)}
       onToggleHandsFree={() => void handleToggleHandsFree()}

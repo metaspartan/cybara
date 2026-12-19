@@ -39,6 +39,19 @@ const OPENAI_VISION_PROVIDER_TYPES = new Set([
   "openai",
   "openrouter",
   "deepseek",
+  "xai",
+  "groq",
+  "together",
+  "fireworks",
+  "mistral",
+  "moonshot",
+  "kimi",
+  "minimax",
+  "zhipu",
+  "nvidia",
+  "azure",
+  "openai-compatible",
+  "openai_compatible",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

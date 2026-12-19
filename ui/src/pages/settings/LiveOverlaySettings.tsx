@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input, Select } from "@/components/ui/Input";
 import { Switch } from "@/components/ui/Switch";
+import { chatApi } from "@/lib/api";
 import {
   liveOverlayApi,
   type LiveOverlaySettingsData,
@@ -38,13 +39,28 @@ export function LiveOverlaySettings(): ReactElement {
   const [saving, setSaving] = useState(false);
   const [testingDecision, setTestingDecision] = useState(false);
   const [decisionProbe, setDecisionProbe] = useState<OverlayDecisionTelemetry | null>(null);
+  const [realtimeInfo, setRealtimeInfo] = useState<{
+    provider: string;
+    model: string;
+    ready: boolean;
+  } | null>(null);
   const isDesktop = isTauriRuntime();
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await liveOverlayApi.getSettings();
+      const [res, speechRes] = await Promise.all([
+        liveOverlayApi.getSettings(),
+        chatApi.getSpeechStatus().catch(() => null),
+      ]);
+      if (speechRes?.success && speechRes.data?.realtime) {
+        setRealtimeInfo({
+          provider: speechRes.data.realtime.provider,
+          model: speechRes.data.realtime.model,
+          ready: speechRes.data.realtime.ready,
+        });
+      }
       if (res.success && res.data) {
         setData(res.data);
         setDraft(res.data.settings);
@@ -211,7 +227,24 @@ export function LiveOverlaySettings(): ReactElement {
       </CardHeader>
 
       <CardContent className="space-y-5">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--text-muted)]">Realtime Voice</span>
+              <Badge variant={realtimeInfo?.ready ? "success" : "default"}>
+                {realtimeInfo?.provider === "openai"
+                  ? "OpenAI RT"
+                  : realtimeInfo?.provider === "local"
+                    ? "Local RT"
+                    : realtimeInfo?.provider === "gemini"
+                      ? "Gemini Live"
+                      : "Managed"}
+              </Badge>
+            </div>
+            <div className="mt-1 truncate text-xs font-medium text-[var(--text-primary)]">
+              {realtimeInfo?.model || "Voice settings → Realtime"}
+            </div>
+          </div>
           <div className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
             <div className="flex items-center justify-between text-xs">
               <span className="text-[var(--text-muted)]">Decision Model</span>

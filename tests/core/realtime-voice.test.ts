@@ -102,4 +102,32 @@ describe("realtime voice", () => {
     expect(result.provider).toBe("moshi");
     expect(result.detail).toContain("voice.example.test");
   });
+
+  test("resolves local OpenAI-compatible Realtime servers (RAD / llama.cpp / vLLM) to ws endpoint", async () => {
+    const providerId = `realtime-local-${crypto.randomUUID()}`;
+    tables.providers.create({
+      id: providerId,
+      provider: "rad",
+      name: "Local RAD Server",
+      base_url: "http://127.0.0.1:8088",
+      api_key: "",
+      is_default: false,
+    });
+    providerIds.push(providerId);
+    setRealtime({ provider: "local", providerId, model: "qwen4-35b-a3b-luce", voice: "alloy" });
+
+    const status = getRealtimeVoiceStatus();
+    expect(status.ready).toBe(true);
+    expect(status.transport).toBe("websocket");
+    expect(status.serverUrl).toBe("http://127.0.0.1:8088");
+
+    const session = await createRealtimeVoiceSession();
+    expect(session.provider).toBe("local");
+    expect(session.transport).toBe("websocket");
+    expect(session.endpoint).toBe("ws://127.0.0.1:8088/v1/realtime?model=qwen4-35b-a3b-luce");
+
+    const probe = await testRealtimeVoiceConnection(async () => Response.json({ data: [] }));
+    expect(probe.provider).toBe("local");
+    expect(probe.detail).toContain("127.0.0.1:8088");
+  });
 });
