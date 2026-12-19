@@ -223,6 +223,50 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+fn show_live_overlay_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("live-overlay") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_visible_on_all_workspaces(true);
+        let _ = window.set_focus();
+        return;
+    }
+    let endpoint = crate::gateway_endpoint(app);
+    let Ok(url) = format!("{}/?live-overlay=1", endpoint.url).parse() else {
+        return;
+    };
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        app,
+        "live-overlay",
+        tauri::WebviewUrl::External(url),
+    )
+    .title("Cybara Live Overlay")
+    .inner_size(456.0, 72.0)
+    .transparent(true)
+    .decorations(false)
+    .always_on_top(true)
+    .content_protected(true)
+    .visible_on_all_workspaces(true)
+    .skip_taskbar(true)
+    .shadow(false)
+    .resizable(true);
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let scale = monitor.scale_factor().max(1.0);
+        let left = monitor.position().x as f64 / scale;
+        let top = monitor.position().y as f64 / scale;
+        let width = monitor.size().width as f64 / scale;
+        let x = left + ((width - 456.0) / 2.0).max(0.0);
+        let y = top + 14.0;
+        builder = builder.position(x, y);
+    }
+    if let Ok(window) = builder.build() {
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_visible_on_all_workspaces(true);
+        let _ = window.set_focus();
+    }
+}
+
 fn show_route(app: &AppHandle, route: &str) {
     if let Some(window) = app.get_webview_window("main") {
         let endpoint = crate::gateway_endpoint(app);
@@ -440,6 +484,8 @@ fn start_usage_refresh(app: &AppHandle, usage_menu: Submenu<tauri::Wry>) {
 
 pub fn setup(app: &App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show Cybara", true, None::<&str>)?;
+    let live_overlay =
+        MenuItem::with_id(app, "live-overlay", "Live Overlay", true, None::<&str>)?;
     let new_chat = MenuItem::with_id(app, "new-chat", "New Chat", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let gateway = MenuItem::with_id(
@@ -477,6 +523,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         app,
         &[
             &show,
+            &live_overlay,
             &new_chat,
             &PredefinedMenuItem::separator(app)?,
             &usage_menu,
@@ -502,6 +549,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_main_window(app),
+            "live-overlay" => show_live_overlay_window(app),
             "new-chat" => show_route(app, "/chat?fresh=1"),
             "open-usage" => show_route(app, "/usage"),
             "settings" => show_route(app, "/settings"),

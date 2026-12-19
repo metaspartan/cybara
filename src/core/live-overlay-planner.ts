@@ -1,0 +1,553 @@
+import type {
+  LiveOverlayMode,
+  OverlayAnnotation,
+  OverlayPlannedAction,
+  OverlayScreenCapture,
+} from "./live-overlay";
+import { rescaleOverlayPoint } from "./live-overlay-stream";
+import { providerManager } from "./providers";
+
+export interface OverlayCoordinateScale {
+  vlmWidth: number;
+  vlmHeight: number;
+  screenWidth: number;
+  screenHeight: number;
+}
+
+interface ParsedPlannerResult {
+  reply: string;
+  done: boolean;
+  actions: OverlayPlannedAction[];
+  annotations: OverlayAnnotation[];
+}
+
+interface StreamingPlannerCallResult {
+  parsed: ParsedPlannerResult;
+  streamedCount: number;
+  ttftMs?: number;
+  firstActionMs?: number;
+}
+
+const OPENAI_VISION_PROVIDER_TYPES = new Set([
+  "rad",
+  "llamacpp",
+  "vllm",
+  "ollama",
+  "lmstudio",
+  "sglang",
+  "custom",
+  "openai",
+  "openrouter",
+  "deepseek",
+  "xai",
+  "groq",
+  "together",
+  "fireworks",
+  "mistral",
+  "moonshot",
+  "kimi",
+  "minimax",
+  "zhipu",
+  "nvidia",
+  "azure",
+  "openai-compatible",
+  "openai_compatible",
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function scaleCoordPair(
+  x: number,
+  y: number,
+  scale?: OverlayCoordinateScale
+): { x: number; y: number } {
+  if (!scale) return { x: Math.round(x), y: Math.round(y) };
+  return rescaleOverlayPoint(
+    x,
+    y,
+    scale.vlmWidth,
+    scale.vlmHeight,
+    scale.screenWidth,
+    scale.screenHeight
+  );
+}
+
+function scaleDimension(value: number, fromDim: number, toDim: number): number {
+  if (fromDim <= 0 || toDim <= 0 || fromDim === toDim) return Math.round(value);
+  return Math.max(1, Math.round((value / fromDim) * toDim));
+}
+
+function normalizePlannedAction(
+  item: Record<string, unknown>,
+  scale?: OverlayCoordinateScale
+): OverlayPlannedAction | null {
+  if (typeof item.action !== "string" || !item.action.trim()) return null;
+  const action = item.action.trim().toLowerCase();
+  const rawX = typeof item.x === "number" && Number.isFinite(item.x) ? item.x : undefined;
+  const rawY = typeof item.y === "number" && Number.isFinite(item.y) ? item.y : undefined;
+  const scaled =
+    rawX !== undefined && rawY !== undefined ? scaleCoordPair(rawX, rawY, scale) : undefined;
+  const x = scaled?.x ?? (rawX !== undefined ? Math.round(rawX) : undefined);
+  const y = scaled?.y ?? (rawY !== undefined ? Math.round(rawY) : undefined);
+  const direction =
+    item.direction === "up" ||
+    item.direction === "down" ||
+    item.direction === "left" ||
+    item.direction === "right"
+      ? item.direction
+      : undefined;
+  const amount =
+    typeof item.amount === "number" && Number.isFinite(item.amount)
+      ? Math.max(1, Math.min(30, Math.round(item.amount)))
+      : undefined;
+  const text = typeof item.text === "string" ? item.text : undefined;
+  const key = typeof item.key === "string" ? item.key : undefined;
+  const keys = Array.isArray(item.keys)
+    ? item.keys.filter((value): value is string => typeof value === "string" && value.length > 0)
+    : undefined;
+  const label =
+    typeof item.label === "string" && item.label.trim()
+      ? item.label.trim()
+      : x !== undefined && y !== undefined
+        ? `${action} (${x}, ${y})`
+        : text
+          ? `${action} "${text.slice(0, 36)}"`
+          : action;
+  return {
+    action,
+    label,
+    ...(x !== undefined ? { x } : {}),
+    ...(y !== undefined ? { y } : {}),
+    ...(text !== undefined ? { text } : {}),
+    ...(key !== undefined ? { key } : {}),
+    ...(keys && keys.length > 0 ? { keys } : {}),
+    ...(direction ? { direction } : {}),
+    ...(amount !== undefined ? { amount } : {}),
+    risky: item.risky === true,
+    source: "planner",
+    status: "planned",
+  };
+}
+
+function normalizeOverlayAnnotation(
+  ann: Record<string, unknown>,
+  scale?: OverlayCoordinateScale
+): OverlayAnnotation | null {
+  const kind =
+    ann.kind === "ring" || ann.kind === "box" || ann.kind === "arrow" || ann.kind === "label"
+      ? ann.kind
+      : "ring";
+  const rawX = typeof ann.x === "number" && Number.isFinite(ann.x) ? ann.x : null;
+  const rawY = typeof ann.y === "number" && Number.isFinite(ann.y) ? ann.y : null;
+  if (rawX === null || rawY === null) return null;
+  const origin = scaleCoordPair(rawX, rawY, scale);
+  const rawWidth =
+    typeof ann.width === "number" && Number.isFinite(ann.width) ? ann.width : undefined;
+  const rawHeight =
+    typeof ann.height === "number" && Number.isFinite(ann.height) ? ann.height : undefined;
+  const width =
+    rawWidth !== undefined
+      ? scale
+        ? scaleDimension(rawWidth, scale.vlmWidth, scale.screenWidth)
+        : Math.round(rawWidth)
+      : undefined;
+  const height =
+    rawHeight !== undefined
+      ? scale
+        ? scaleDimension(rawHeight, scale.vlmHeight, scale.screenHeight)
+        : Math.round(rawHeight)
+      : undefined;
+  const rawX2 = typeof ann.x2 === "number" && Number.isFinite(ann.x2) ? ann.x2 : undefined;
+  const rawY2 = typeof ann.y2 === "number" && Number.isFinite(ann.y2) ? ann.y2 : undefined;
+  const end =
+    rawX2 !== undefined && rawY2 !== undefined ? scaleCoordPair(rawX2, rawY2, scale) : undefined;
+  const label = typeof ann.label === "string" && ann.label.trim() ? ann.label.trim() : undefined;
+  return {
+    kind,
+    x: origin.x,
+    y: origin.y,
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    ...(end ? { x2: end.x, y2: end.y } : {}),
+    ...(label ? { label } : {}),
+  };
+}
+
+export function parsePlannerOutputWithScale(
+  rawText: string,
+  maxSteps: number,
+  scale?: OverlayCoordinateScale
+): ParsedPlannerResult {
+  const trimmed = rawText.trim();
+  const fencedMatch = trimmed.match(/```(?:json|ndjson|jsonl)?\s*([\s\S]*?)```/i);
+  const candidate = fencedMatch?.[1]?.trim() || trimmed;
+
+  const ndjsonLines = candidate
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("{") && line.endsWith("}"));
+
+  if (ndjsonLines.length >= 1) {
+    const actions: OverlayPlannedAction[] = [];
+    const annotations: OverlayAnnotation[] = [];
+    let reply = "";
+    let done = true;
+    let matchedNdjson = false;
+
+    for (const line of ndjsonLines) {
+      try {
+        const parsed = JSON.parse(line) as unknown;
+        if (!isRecord(parsed)) continue;
+        if (parsed.type === "action" && actions.length < maxSteps) {
+          const normalized = normalizePlannedAction(parsed, scale);
+          if (normalized) {
+            actions.push(normalized);
+            matchedNdjson = true;
+          }
+          continue;
+        }
+        if (parsed.type === "annotation" && annotations.length < 8) {
+          const normalized = normalizeOverlayAnnotation(parsed, scale);
+          if (normalized) {
+            annotations.push(normalized);
+            matchedNdjson = true;
+          }
+          continue;
+        }
+        if (parsed.type === "done" || parsed.type === "reply") {
+          if (typeof parsed.reply === "string" && parsed.reply.trim()) {
+            reply = parsed.reply.trim();
+          }
+          if (typeof parsed.done === "boolean") {
+            done = parsed.done;
+          }
+          matchedNdjson = true;
+        }
+      } catch {
+        void 0;
+      }
+    }
+
+    if (matchedNdjson) {
+      return {
+        reply: reply || (actions.length > 0 ? "Executed desktop actions." : "Done."),
+        done,
+        actions,
+        annotations,
+      };
+    }
+  }
+
+  const firstBrace = candidate.indexOf("{");
+  const lastBrace = candidate.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    try {
+      const parsed = JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as unknown;
+      if (isRecord(parsed)) {
+        const reply =
+          typeof parsed.reply === "string" && parsed.reply.trim()
+            ? parsed.reply.trim()
+            : "Planned desktop actions.";
+        const rawActions = Array.isArray(parsed.actions) ? parsed.actions : [];
+        const actions: OverlayPlannedAction[] = [];
+        for (const item of rawActions.slice(0, maxSteps)) {
+          if (!isRecord(item)) continue;
+          const normalized = normalizePlannedAction(item, scale);
+          if (normalized) actions.push(normalized);
+        }
+        const rawAnnotations = Array.isArray(parsed.annotations) ? parsed.annotations : [];
+        const annotations: OverlayAnnotation[] = [];
+        for (const ann of rawAnnotations.slice(0, 8)) {
+          if (!isRecord(ann)) continue;
+          const normalized = normalizeOverlayAnnotation(ann, scale);
+          if (normalized) annotations.push(normalized);
+        }
+        const done = typeof parsed.done === "boolean" ? parsed.done : true;
+        return { reply, done, actions, annotations };
+      }
+    } catch {
+      void 0;
+    }
+  }
+
+  return {
+    reply: trimmed || "Done.",
+    done: true,
+    actions: [],
+    annotations: [],
+  };
+}
+
+export class IncrementalPlannerStreamParser {
+  private readonly maxSteps: number;
+  private readonly scale?: OverlayCoordinateScale;
+  private readonly onAction?: (action: OverlayPlannedAction) => void;
+  private readonly onAnnotation?: (annotation: OverlayAnnotation) => void;
+  private fullText = "";
+  private lineBuffer = "";
+  private readonly streamedActions: OverlayPlannedAction[] = [];
+  private readonly streamedAnnotations: OverlayAnnotation[] = [];
+  private doneReply = "";
+  private doneFlag = true;
+  private sawStructuredNdjson = false;
+
+  constructor(options: {
+    maxSteps: number;
+    scale?: OverlayCoordinateScale;
+    onAction?: (action: OverlayPlannedAction) => void;
+    onAnnotation?: (annotation: OverlayAnnotation) => void;
+  }) {
+    this.maxSteps = options.maxSteps;
+    this.scale = options.scale;
+    this.onAction = options.onAction;
+    this.onAnnotation = options.onAnnotation;
+  }
+
+  push(delta: string): void {
+    if (!delta) return;
+    this.fullText += delta;
+    this.lineBuffer += delta;
+    let newlineIndex = this.lineBuffer.indexOf("\n");
+    while (newlineIndex >= 0) {
+      const line = this.lineBuffer.slice(0, newlineIndex).trim();
+      this.lineBuffer = this.lineBuffer.slice(newlineIndex + 1);
+      this.processLine(line);
+      newlineIndex = this.lineBuffer.indexOf("\n");
+    }
+  }
+
+  private processLine(line: string): void {
+    if (!line.startsWith("{") || !line.endsWith("}")) return;
+    try {
+      const parsed = JSON.parse(line) as unknown;
+      if (!isRecord(parsed)) return;
+      if (parsed.type === "action" && this.streamedActions.length < this.maxSteps) {
+        const normalized = normalizePlannedAction(parsed, this.scale);
+        if (normalized) {
+          this.sawStructuredNdjson = true;
+          this.streamedActions.push(normalized);
+          this.onAction?.(normalized);
+        }
+        return;
+      }
+      if (parsed.type === "annotation" && this.streamedAnnotations.length < 8) {
+        const normalized = normalizeOverlayAnnotation(parsed, this.scale);
+        if (normalized) {
+          this.sawStructuredNdjson = true;
+          this.streamedAnnotations.push(normalized);
+          this.onAnnotation?.(normalized);
+        }
+        return;
+      }
+      if (parsed.type === "done" || parsed.type === "reply") {
+        this.sawStructuredNdjson = true;
+        if (typeof parsed.reply === "string" && parsed.reply.trim()) {
+          this.doneReply = parsed.reply.trim();
+        }
+        if (typeof parsed.done === "boolean") {
+          this.doneFlag = parsed.done;
+        }
+      }
+    } catch {
+      void 0;
+    }
+  }
+
+  finalize(): { parsed: ParsedPlannerResult; streamedCount: number } {
+    const remaining = this.lineBuffer.trim();
+    if (remaining) {
+      this.lineBuffer = "";
+      this.processLine(remaining);
+    }
+    if (this.sawStructuredNdjson) {
+      return {
+        parsed: {
+          reply:
+            this.doneReply ||
+            (this.streamedActions.length > 0 ? "Executed desktop actions." : "Done."),
+          done: this.doneFlag,
+          actions: this.streamedActions,
+          annotations: this.streamedAnnotations,
+        },
+        streamedCount: this.streamedActions.length,
+      };
+    }
+    const parsed = parsePlannerOutputWithScale(this.fullText, this.maxSteps, this.scale);
+    return { parsed, streamedCount: 0 };
+  }
+}
+
+export function buildOverlayPlannerPrompt(
+  mode: LiveOverlayMode,
+  maxSteps: number,
+  screen: OverlayScreenCapture | null,
+  round = 1,
+  maxRounds = 1
+): string {
+  const coordWidth = screen?.vlmWidth || screen?.width;
+  const coordHeight = screen?.vlmHeight || screen?.height;
+  const screenMeta =
+    coordWidth && coordHeight
+      ? `Image dimensions: ${coordWidth}x${coordHeight}. Emit pixel coordinates strictly inside 0..${coordWidth} x 0..${coordHeight}.`
+      : "Screen dimensions are unknown; prefer keyboard/scroll/text actions or explain clearly.";
+  return [
+    "You are Cybara Live Overlay, an ultra-low-latency voice-and-vision desktop controller.",
+    `Active mode: ${mode}. Max actions this round: ${maxSteps}. Round ${round}/${maxRounds}.`,
+    screenMeta,
+    "Respond ONLY with newline-delimited JSON objects (NDJSON — one compact JSON object per line, no markdown fences). Emit actions FIRST so execution starts immediately, then emit the final done line:",
+    '{"type":"annotation","kind":"ring|box|arrow|label","x":640,"y":360,"width":140,"height":44,"label":"Target"}',
+    '{"type":"action","action":"click|double_click|right_click|move|type|key|hotkey|scroll|wait","label":"Click search","x":640,"y":360,"text":"optional","keys":["Control","t"],"direction":"down","amount":5,"risky":false}',
+    '{"type":"done","reply":"concise 1-2 sentence spoken-friendly answer","done":true}',
+    "Rules:",
+    "1. Emit each action on its own NDJSON line immediately (no leading prose, no code fences).",
+    "2. If the user is only asking about what is on screen, emit only the final done line with `done: true`.",
+    "3. In `drive` mode, if another visual inspection is needed after this round's actions finish, set `done: false` on the final line.",
+    "4. Set `risky: true` on any action that sends messages/emails, deletes files, submits payments, or enters credentials.",
+    "5. Keep `reply` crisp and concise for instant voice playback.",
+  ].join("\n");
+}
+
+function extractSseContentDelta(payload: unknown): string {
+  if (!isRecord(payload)) return "";
+  const choices = payload.choices;
+  if (!Array.isArray(choices) || choices.length === 0) return "";
+  const first = choices[0];
+  if (!isRecord(first)) return "";
+  const delta = first.delta;
+  if (isRecord(delta)) {
+    if (typeof delta.content === "string") return delta.content;
+    if (Array.isArray(delta.content)) {
+      return delta.content
+        .map((part) => (isRecord(part) && typeof part.text === "string" ? part.text : ""))
+        .join("");
+    }
+  }
+  const message = first.message;
+  if (isRecord(message)) {
+    if (typeof message.content === "string") return message.content;
+    if (Array.isArray(message.content)) {
+      return message.content
+        .map((part) => (isRecord(part) && typeof part.text === "string" ? part.text : ""))
+        .join("");
+    }
+  }
+  return "";
+}
+
+export async function streamOpenAiCompatibleVisionPlanner(input: {
+  providerId?: string;
+  model?: string;
+  systemPrompt: string;
+  userText: string;
+  screenshotBase64?: string;
+  screenshotMimeType?: string;
+  maxSteps: number;
+  scale?: OverlayCoordinateScale;
+  signal?: AbortSignal;
+  onAction?: (action: OverlayPlannedAction) => void;
+  onAnnotation?: (annotation: OverlayAnnotation) => void;
+}): Promise<StreamingPlannerCallResult | null> {
+  if (!input.providerId || !input.model || !input.screenshotBase64) return null;
+  const provider = providerManager.get(input.providerId);
+  if (!provider?.base_url || !OPENAI_VISION_PROVIDER_TYPES.has(provider.provider)) {
+    return null;
+  }
+  const baseUrl = provider.base_url.replace(/\/+$/, "");
+  const endpoint = baseUrl.endsWith("/chat/completions") ? baseUrl : `${baseUrl}/chat/completions`;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (provider.api_key) {
+    headers.Authorization = `Bearer ${provider.api_key}`;
+  }
+  const mime = input.screenshotMimeType || "image/jpeg";
+  const started = performance.now();
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    signal: input.signal,
+    body: JSON.stringify({
+      model: input.model,
+      max_tokens: 768,
+      temperature: 0.15,
+      stream: true,
+      messages: [
+        { role: "system", content: input.systemPrompt },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: input.userText },
+            {
+              type: "image_url",
+              image_url: { url: `data:${mime};base64,${input.screenshotBase64}` },
+            },
+          ],
+        },
+      ],
+    }),
+  });
+  if (!response.ok) return null;
+
+  let ttftMs: number | undefined;
+  let firstActionMs: number | undefined;
+  const parser = new IncrementalPlannerStreamParser({
+    maxSteps: input.maxSteps,
+    scale: input.scale,
+    onAction: (action) => {
+      if (firstActionMs === undefined) {
+        firstActionMs = Math.round(performance.now() - started);
+      }
+      input.onAction?.(action);
+    },
+    onAnnotation: input.onAnnotation,
+  });
+
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  if (!contentType.includes("text/event-stream") || !response.body) {
+    const payload = (await response.json()) as unknown;
+    const text = extractSseContentDelta(payload);
+    ttftMs = Math.round(performance.now() - started);
+    parser.push(text);
+    const finalized = parser.finalize();
+    return { ...finalized, ttftMs, firstActionMs };
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let sseBuffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sseBuffer += decoder.decode(value, { stream: true });
+      let lineBreak = sseBuffer.indexOf("\n");
+      while (lineBreak >= 0) {
+        const rawLine = sseBuffer.slice(0, lineBreak).trim();
+        sseBuffer = sseBuffer.slice(lineBreak + 1);
+        if (rawLine.startsWith("data:")) {
+          const dataStr = rawLine.slice(5).trim();
+          if (dataStr && dataStr !== "[DONE]") {
+            try {
+              const chunk = JSON.parse(dataStr) as unknown;
+              const delta = extractSseContentDelta(chunk);
+              if (delta) {
+                if (ttftMs === undefined) {
+                  ttftMs = Math.round(performance.now() - started);
+                }
+                parser.push(delta);
+              }
+            } catch {
+              void 0;
+            }
+          }
+        }
+        lineBreak = sseBuffer.indexOf("\n");
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const finalized = parser.finalize();
+  return { ...finalized, ttftMs, firstActionMs };
+}

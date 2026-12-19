@@ -1245,6 +1245,7 @@ async function performDriverAction(
     pid: target.pid,
     window_id: target.windowId,
     session: sessionId,
+    ...(typedArgs.deliveryMode ? { delivery_mode: typedArgs.deliveryMode } : {}),
     ...buildDriverElementTarget({
       element: typedArgs.element,
       elementToken: typedArgs.elementToken,

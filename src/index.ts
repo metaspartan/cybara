@@ -42,6 +42,7 @@ import {
 } from "./api/terminal";
 import { agentManager } from "./core/agent";
 import { subscribeBrowserPreviewStream } from "./core/browser/preview-stream";
+import { createLiveOverlayEventsStream } from "./core/live-overlay";
 import {
   authorizeBrowserExtensionUpgrade,
   BROWSER_EXTENSION_PROTOCOL,
@@ -700,6 +701,32 @@ function createGatewayServer(
         }
 
         return new Response(createStatusStream(), {
+          headers: {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache, no-transform",
+            Connection: "keep-alive",
+            "X-Accel-Buffering": "no",
+            ...commonSecurityHeaders,
+            ...security.headers,
+          },
+        });
+      }
+
+      if (pathname === "/api/live-overlay/events" && req.method === "GET") {
+        const sseHeaders = withOptionalQueryToken(requestHeaders, url);
+        const security = securityCheck(req.method, pathname, sseHeaders, clientIp);
+        if (!security.passed) {
+          return new Response(JSON.stringify({ error: security.error }), {
+            status: security.statusCode || 403,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+
+        return new Response(createLiveOverlayEventsStream(req.signal), {
           headers: {
             "Content-Type": "text/event-stream",
             "Cache-Control": "no-cache, no-transform",

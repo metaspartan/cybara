@@ -2,6 +2,7 @@ import {
   decisionProviderById,
   getDefaultDecisionModel,
   getStoredDecisionConfig,
+  isCustomDecisionModelRef,
   isDecisionModelKnown,
   listDecisionModels,
   parseDecisionModelRef,
@@ -37,12 +38,25 @@ function resolveField(next: SettableField, current: string | undefined): string 
   return next ?? undefined;
 }
 
-function readModel(value: unknown): string {
+function isCustomDecisionEndpoint(baseUrl: string | undefined): boolean {
+  const trimmed = baseUrl?.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.hostname !== "api.typesafe.ai";
+  } catch {
+    return false;
+  }
+}
+
+function readModel(value: unknown, allowCustomLocal: boolean): string {
   if (value === undefined || value === null || value === "") return "";
   if (typeof value !== "string") throw new Error("model must be a string");
   const ref = parseDecisionModelRef(value);
   if ("error" in ref) throw new Error(ref.error);
-  if (!isDecisionModelKnown(value)) throw new Error(`Unknown decision model ${value}`);
+  const allowed =
+    isDecisionModelKnown(value) || (allowCustomLocal && isCustomDecisionModelRef(value));
+  if (!allowed) throw new Error(`Unknown decision model ${value}`);
   return value.trim();
 }
 
@@ -73,9 +87,14 @@ export const decisionRoutes: Record<string, RouteHandler> = {
     let nextApiKey: SettableField;
     let nextModel: string | undefined;
     try {
+      const stored = getStoredDecisionConfig();
       nextBaseUrl = body.base_url !== undefined ? readBaseUrl(body.base_url) : undefined;
       nextApiKey = body.api_key !== undefined ? readApiKey(body.api_key) : undefined;
-      nextModel = body.model !== undefined ? readModel(body.model) : undefined;
+      const effectiveBaseUrl = resolveField(nextBaseUrl, stored.baseUrl);
+      nextModel =
+        body.model !== undefined
+          ? readModel(body.model, isCustomDecisionEndpoint(effectiveBaseUrl))
+          : undefined;
     } catch (error) {
       return makeRawHttpResponse(
         JSON.stringify({

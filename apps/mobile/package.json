@@ -8,7 +8,7 @@
     "android": "bunx expo start --android",
     "ios": "bunx expo start --ios",
     "web": "bunx expo start --web",
-    "typecheck": "bun ./node_modules/@typescript/native/bin/tsc --noEmit"
+    "typecheck": "bun check --no-script"
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.19",
@@ -35,7 +35,6 @@
   },
   "devDependencies": {
     "@types/react": "19.3.4",
-    "@typescript/native": "npm:typescript@7.0.2",
     "typescript": "6.0.3"
   },
   "overrides": {

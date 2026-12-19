@@ -106,7 +106,7 @@ export type SandboxNetworkMode = "allow" | "deny";
 export type { EmbeddingProviderPreference } from "./memory/embeddings";
 export type SpeechTtsProviderPreference = "auto" | "system" | "elevenlabs" | "openai" | "local";
 export type SpeechSttProviderPreference = "auto" | "native" | "local" | "openai";
-export type SpeechRealtimeProvider = "managed" | "openai" | "gemini" | "moshi";
+export type SpeechRealtimeProvider = "managed" | "openai" | "gemini" | "local" | "moshi";
 
 export interface DangerousToolPolicyConfig {
   enabled: boolean;
@@ -626,7 +626,9 @@ function normalizeSpeechSttProvider(value: unknown): SpeechSttProviderPreference
 }
 
 function normalizeSpeechRealtimeProvider(value: unknown): SpeechRealtimeProvider {
-  if (value === "openai" || value === "gemini" || value === "moshi") return value;
+  if (value === "openai" || value === "gemini" || value === "local" || value === "moshi") {
+    return value;
+  }
   return "managed";
 }
 

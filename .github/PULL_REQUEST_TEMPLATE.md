@@ -2,7 +2,7 @@
 
 ## How was it tested?
 - [ ] `bun test` passes
-- [ ] `bunx tsc --noEmit` passes (and `cd ui && bunx tsc --noEmit` for UI changes)
+- [ ] `bun run typecheck` passes (and `bun run ui:typecheck` for UI changes)
 - [ ] Verified against a running gateway (if behavior changed)
 
 ## Checklist

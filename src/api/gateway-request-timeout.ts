@@ -1,5 +1,6 @@
 const UNBOUNDED_GATEWAY_REQUESTS = new Set([
   "GET /api/sse/status",
+  "GET /api/live-overlay/events",
   "POST /api/chat",
   "POST /api/subagents/wait",
 ]);

@@ -1262,7 +1262,7 @@ export const chatApi = {
         error: string | null;
       };
       realtime?: {
-        provider: "managed" | "openai" | "gemini" | "moshi";
+        provider: "managed" | "openai" | "gemini" | "local" | "moshi";
         ready: boolean;
         transport: "managed" | "webrtc" | "websocket";
         model: string;
@@ -1281,7 +1281,7 @@ export const chatApi = {
     fetchApi<{
       success: boolean;
       session: {
-        provider: "openai" | "gemini" | "moshi";
+        provider: "openai" | "gemini" | "local" | "moshi";
         transport: "webrtc" | "websocket";
         model: string;
         voice: string;
@@ -1295,7 +1295,7 @@ export const chatApi = {
       success: boolean;
       result: {
         success: true;
-        provider: "managed" | "openai" | "gemini" | "moshi";
+        provider: "managed" | "openai" | "gemini" | "local" | "moshi";
         detail: string;
       };
     }>("/speech/realtime/test", { method: "POST" }),

@@ -134,6 +134,7 @@ export interface ComputerUseArgs {
   milliseconds?: number;
   raiseWindow?: boolean;
   captureAfter?: boolean;
+  deliveryMode?: "foreground" | "background";
   actions?: Record<string, unknown>[];
 }
 

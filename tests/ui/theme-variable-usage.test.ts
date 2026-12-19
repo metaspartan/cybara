@@ -7,8 +7,13 @@ const CHANNEL_TRIPLET = /^\d{1,3}\s*,?\s*\d{1,3}\s*,?\s*\d{1,3}$/;
 
 function files(dir: string, pattern: RegExp): string[] {
   return readdirSync(dir).flatMap((name) => {
+    if (name.startsWith(".")) return [];
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) return files(path, pattern);
+    try {
+      if (statSync(path).isDirectory()) return files(path, pattern);
+    } catch {
+      return [];
+    }
     return pattern.test(name) ? [path] : [];
   });
 }
