@@ -1,8 +1,38 @@
 import { createHash } from "crypto";
 import { readFileSync } from "fs";
-import sharp from "sharp";
 import { handleComputerUse } from "./computer-use";
 import { screenshotDimensions } from "./computer-use-screenshot";
+
+interface OverlaySharpPipeline {
+  resize(
+    widthOrOptions:
+      | number
+      | { width?: number; height?: number; fit?: "fill" | "inside"; withoutEnlargement?: boolean },
+    height?: number,
+    options?: { fit?: "fill" | "inside" }
+  ): OverlaySharpPipeline;
+  greyscale(): OverlaySharpPipeline;
+  raw(): OverlaySharpPipeline;
+  jpeg(options: { quality: number; mozjpeg?: boolean }): OverlaySharpPipeline;
+  toBuffer(): Promise<Buffer>;
+}
+
+type OverlaySharpFactory = (input: Uint8Array) => OverlaySharpPipeline;
+
+let cachedSharpFactory: OverlaySharpFactory | null | undefined;
+
+async function loadOverlaySharp(): Promise<OverlaySharpFactory | null> {
+  if (cachedSharpFactory !== undefined) return cachedSharpFactory;
+  try {
+    const imported = (await import("sharp")) as unknown as {
+      default?: OverlaySharpFactory;
+    };
+    cachedSharpFactory = typeof imported.default === "function" ? imported.default : null;
+  } catch {
+    cachedSharpFactory = null;
+  }
+  return cachedSharpFactory;
+}
 
 export interface FrameChangedRect {
   x: number;
@@ -139,12 +169,20 @@ export class FrameGate {
 
   async feedImageBuffer(buffer: Buffer, width: number, height: number): Promise<FrameGateResult> {
     const hash = createHash("sha256").update(buffer).digest("hex");
-    if (hash === this.lastHash && this.lastGrid) {
+    if (hash === this.lastHash && this.lastHash.length > 0) {
       return { changed: false, changeRatio: 0, changedRect: null };
     }
     this.lastHash = hash;
+    const sharpFactory = await loadOverlaySharp();
+    if (!sharpFactory) {
+      return {
+        changed: true,
+        changeRatio: 1,
+        changedRect: width > 0 && height > 0 ? { x: 0, y: 0, width, height } : null,
+      };
+    }
     try {
-      const raw = await sharp(buffer)
+      const raw = await sharpFactory(buffer)
         .resize(FRAME_GATE_COLS, FRAME_GATE_ROWS, { fit: "fill" })
         .greyscale()
         .raw()
@@ -377,13 +415,16 @@ class LiveOverlayFrameStream {
             this.changedFrames += 1;
             this.unchangedStreak = 0;
             let previewJpeg: Buffer | undefined;
-            try {
-              previewJpeg = await sharp(rawBuf)
-                .resize({ width: 960, withoutEnlargement: true })
-                .jpeg({ quality: 72, mozjpeg: true })
-                .toBuffer();
-            } catch {
-              previewJpeg = undefined;
+            const sharpFactory = await loadOverlaySharp();
+            if (sharpFactory) {
+              try {
+                previewJpeg = await sharpFactory(rawBuf)
+                  .resize({ width: 960, withoutEnlargement: true })
+                  .jpeg({ quality: 72, mozjpeg: true })
+                  .toBuffer();
+              } catch {
+                previewJpeg = undefined;
+              }
             }
             const elementsSummary = result.elements
               ? JSON.stringify(result.elements).slice(0, 3200)
