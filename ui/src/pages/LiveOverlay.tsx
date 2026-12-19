@@ -29,11 +29,11 @@ function buildMediaPreviewUrl(filePath?: string | null): string | null {
   return `/api/media?path=${encodeURIComponent(filePath)}`;
 }
 
-function readDevModeOverride(): LiveOverlayMode {
-  if (typeof window === "undefined") return "drive";
+function readDevModeOverride(): LiveOverlayMode | undefined {
+  if (typeof window === "undefined") return undefined;
   const value = new URLSearchParams(window.location.search).get("mode");
-  if (value === "dry-run" || value === "guide") return value;
-  return "drive";
+  if (value === "dry-run" || value === "guide" || value === "drive") return value;
+  return undefined;
 }
 
 function readInitialExpandedOverride(floatingWindow: boolean): boolean | null {
@@ -55,7 +55,7 @@ export function LiveOverlay({
     [floatingWindow]
   );
 
-  const mode = useMemo(() => readDevModeOverride(), []);
+  const modeOverride = useMemo(() => readDevModeOverride(), []);
   const [configData, setConfigData] = useState<LiveOverlaySettingsResponse | null>(null);
   const [stateData, setStateData] = useState<LiveOverlayStateResponse | null>(null);
   const [speakReplies, setSpeakReplies] = useState(false);
@@ -196,8 +196,10 @@ export function LiveOverlay({
     submittingRef.current = false;
   }, []);
 
+  const effectiveMode: LiveOverlayMode = modeOverride ?? configData?.settings.mode ?? "drive";
+
   useMouseOverrideWatchdog({
-    enabled: floatingWindow && mouseOverrideEnabled && mode === "drive",
+    enabled: floatingWindow && mouseOverrideEnabled && effectiveMode === "drive",
     active: submitting || stateData?.phase === "acting",
     lastSyntheticCursor: stateData?.lastSyntheticCursor ?? null,
     onInterrupted: handleMouseInterrupted,
@@ -235,7 +237,10 @@ export function LiveOverlay({
       submittingRef.current = true;
       setErrorText(null);
       try {
-        const res = await liveOverlayApi.runTurn({ text, mode });
+        const res = await liveOverlayApi.runTurn({
+          text,
+          ...(modeOverride ? { mode: modeOverride } : {}),
+        });
         if (!res.success || !res.data) {
           setErrorText(res.error || "Overlay turn failed");
           voice.scheduleHandsFreeResume(450);
@@ -256,7 +261,7 @@ export function LiveOverlay({
         submittingRef.current = false;
       }
     },
-    [mode, speakReplies, voice]
+    [modeOverride, speakReplies, voice]
   );
 
   useEffect(() => {

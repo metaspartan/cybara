@@ -454,13 +454,6 @@ export function matchInstantOverlayCommand(utterance: string): {
       settingsPatch: { mode: "drive" },
     };
   }
-  if (/^(switch to |enable )?guide mode$/.test(lower)) {
-    return {
-      reply: "Switched to Guide mode.",
-      actions: [],
-      settingsPatch: { mode: "guide" },
-    };
-  }
   if (/^(always approve|enable auto[- ]?approve|turn on auto[- ]?approve)$/.test(lower)) {
     return {
       reply: "Auto-approve enabled for all overlay actions.",
