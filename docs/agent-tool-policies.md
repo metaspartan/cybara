@@ -11,3 +11,5 @@ The reusable YAML declaration in [`examples/agent-tool-policy.yaml`](../examples
 ## Insecure MCP HTTP
 
 Remote MCP connections use HTTPS by default. HTTP is accepted only when every DNS result and the actual connected peer IP are inside the configured `mcpHttpAllowlistCidrs`. IPv4 and IPv6 CIDRs are supported. Redirects are disabled for insecure MCP requests. Keep these ranges as narrow as possible; adding a broad private-network CIDR grants access to every address in that range.
+
+Configure this list in **Settings → MCP Servers → Insecure MCP HTTP destination CIDRs**. Add or remove CIDRs there; changes are persisted in gateway security settings and do not require an environment variable. An empty list rejects all insecure HTTP MCP destinations. For a single IPv4 host, use a `/32` range (for example, `192.168.1.20/32`); for a single IPv6 host, use `/128`.
