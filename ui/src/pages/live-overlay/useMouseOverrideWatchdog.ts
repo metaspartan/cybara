@@ -34,37 +34,47 @@ export function useMouseOverrideWatchdog(options: {
     let disposed = false;
     let previous: CursorSample | null = null;
     let triggered = false;
+    let interruptInFlight = false;
 
     const timer = window.setInterval(() => {
-      if (disposed || triggered) return;
-      void readDesktopCursorPosition().then((pos) => {
-        if (!pos || disposed || triggered) return;
-        const now = Date.now();
-        const current: CursorSample = { x: pos.x, y: pos.y, at: now };
-        const synthetic = syntheticRef.current;
+      if (disposed || triggered || interruptInFlight) return;
+      void readDesktopCursorPosition()
+        .then((pos) => {
+          if (!pos || disposed || triggered || interruptInFlight) return;
+          const now = Date.now();
+          const current: CursorSample = { x: pos.x, y: pos.y, at: now };
+          const synthetic = syntheticRef.current;
 
-        if (synthetic && now - synthetic.at <= SYNTHETIC_GRACE_MS) {
-          const distSynthetic = Math.hypot(current.x - synthetic.x, current.y - synthetic.y);
-          if (distSynthetic <= MOUSE_OVERRIDE_TOLERANCE_PX * 1.4) {
-            previous = current;
-            return;
+          if (synthetic && now - synthetic.at <= SYNTHETIC_GRACE_MS) {
+            const distSynthetic = Math.hypot(current.x - synthetic.x, current.y - synthetic.y);
+            if (distSynthetic <= MOUSE_OVERRIDE_TOLERANCE_PX * 1.4) {
+              previous = current;
+              return;
+            }
           }
-        }
 
-        if (previous) {
-          const travel = Math.hypot(current.x - previous.x, current.y - previous.y);
-          if (travel > MOUSE_OVERRIDE_TOLERANCE_PX) {
-            triggered = true;
-            void liveOverlayApi.interrupt("manual_mouse_override").then((res) => {
-              if (!disposed && res.success && res.data) {
-                onInterruptedRef.current(res.data);
-              }
-            });
-            return;
+          if (previous) {
+            const travel = Math.hypot(current.x - previous.x, current.y - previous.y);
+            if (travel > MOUSE_OVERRIDE_TOLERANCE_PX) {
+              interruptInFlight = true;
+              void liveOverlayApi
+                .interrupt("manual_mouse_override")
+                .then((res) => {
+                  if (!disposed && res.success && res.data) {
+                    triggered = true;
+                    onInterruptedRef.current(res.data);
+                  }
+                })
+                .catch(() => undefined)
+                .finally(() => {
+                  interruptInFlight = false;
+                });
+              return;
+            }
           }
-        }
-        previous = current;
-      });
+          previous = current;
+        })
+        .catch(() => undefined);
     }, 70);
 
     return () => {

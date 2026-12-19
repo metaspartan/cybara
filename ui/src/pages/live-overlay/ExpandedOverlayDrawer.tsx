@@ -58,50 +58,56 @@ function AnnotationSvgOverlay({
       className="pointer-events-none absolute inset-0 h-full w-full"
       aria-hidden="true"
     >
-      {annotations.map((ann) => {
-        const key = `${ann.kind}:${ann.x}:${ann.y}:${ann.label ?? ""}`;
-        if (ann.kind === "box" && ann.width && ann.height) {
-          return (
-            <g key={key}>
-              <rect
-                x={ann.x}
-                y={ann.y}
-                width={ann.width}
-                height={ann.height}
-                rx={12}
-                fill="rgba(249,115,22,0.14)"
-                stroke="rgb(249,115,22)"
-                strokeWidth={Math.max(4, Math.round(width / 320))}
+      {(() => {
+        const seenKeys = new Map<string, number>();
+        return annotations.map((ann) => {
+          const baseKey = `${ann.kind}:${ann.x}:${ann.y}:${ann.width ?? ""}:${ann.height ?? ""}:${ann.x2 ?? ""}:${ann.y2 ?? ""}:${ann.label ?? ""}`;
+          const occurrence = seenKeys.get(baseKey) ?? 0;
+          seenKeys.set(baseKey, occurrence + 1);
+          const key = occurrence > 0 ? `${baseKey}#${occurrence}` : baseKey;
+          if (ann.kind === "box" && ann.width && ann.height) {
+            return (
+              <g key={key}>
+                <rect
+                  x={ann.x}
+                  y={ann.y}
+                  width={ann.width}
+                  height={ann.height}
+                  rx={12}
+                  fill="rgba(249,115,22,0.14)"
+                  stroke="rgb(249,115,22)"
+                  strokeWidth={Math.max(4, Math.round(width / 320))}
+                />
+              </g>
+            );
+          }
+          if (ann.kind === "arrow" && ann.x2 !== undefined && ann.y2 !== undefined) {
+            return (
+              <line
+                key={key}
+                x1={ann.x}
+                y1={ann.y}
+                x2={ann.x2}
+                y2={ann.y2}
+                stroke="rgb(56,189,248)"
+                strokeWidth={Math.max(5, Math.round(width / 260))}
+                strokeLinecap="round"
               />
-            </g>
-          );
-        }
-        if (ann.kind === "arrow" && ann.x2 !== undefined && ann.y2 !== undefined) {
+            );
+          }
           return (
-            <line
+            <circle
               key={key}
-              x1={ann.x}
-              y1={ann.y}
-              x2={ann.x2}
-              y2={ann.y2}
-              stroke="rgb(56,189,248)"
-              strokeWidth={Math.max(5, Math.round(width / 260))}
-              strokeLinecap="round"
+              cx={ann.x}
+              cy={ann.y}
+              r={Math.max(24, Math.round(width / 48))}
+              fill="rgba(249,115,22,0.16)"
+              stroke="rgb(249,115,22)"
+              strokeWidth={Math.max(4, Math.round(width / 300))}
             />
           );
-        }
-        return (
-          <circle
-            key={key}
-            cx={ann.x}
-            cy={ann.y}
-            r={Math.max(24, Math.round(width / 48))}
-            fill="rgba(249,115,22,0.16)"
-            stroke="rgb(249,115,22)"
-            strokeWidth={Math.max(4, Math.round(width / 300))}
-          />
-        );
-      })}
+        });
+      })()}
     </svg>
   );
 }

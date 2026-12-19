@@ -71,6 +71,8 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
   const recordingStartedRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioRevokeRef = useRef<(() => void) | null>(null);
+  const playbackFinishRef = useRef<(() => void) | null>(null);
+  const playbackTokenRef = useRef(0);
   const handsFreeRef = useRef(handsFree);
   const submittingRef = useRef(submitting);
   const speakingRef = useRef(false);
@@ -104,6 +106,7 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
   }, []);
 
   const stopPlayback = useCallback(() => {
+    playbackTokenRef.current += 1;
     audioRef.current?.pause();
     audioRef.current = null;
     audioRevokeRef.current?.();
@@ -111,6 +114,9 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    const finishPending = playbackFinishRef.current;
+    playbackFinishRef.current = null;
+    finishPending?.();
     setSpeaking(false);
     speakingRef.current = false;
   }, []);
@@ -136,19 +142,33 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
         return;
       }
       stopPlayback();
+      const token = ++playbackTokenRef.current;
       setSpeaking(true);
       speakingRef.current = true;
       try {
         const result = await chatApi.synthesizeSpeech({ text: trimmed });
+        if (playbackTokenRef.current !== token) return;
         if (result.success && result.data?.audioPath) {
           const loaded = await loadAuthenticatedAudioSource(
             `/api/media?path=${encodeURIComponent(result.data.audioPath)}`
           );
+          if (playbackTokenRef.current !== token) {
+            loaded.revoke?.();
+            return;
+          }
           const audio = new Audio(loaded.src);
           audioRef.current = audio;
           audioRevokeRef.current = loaded.revoke ?? null;
           await new Promise<void>((resolve) => {
+            let settled = false;
             const finish = () => {
+              if (settled) return;
+              settled = true;
+              audio.removeEventListener("ended", finish);
+              audio.removeEventListener("error", finish);
+              if (playbackFinishRef.current === finish) {
+                playbackFinishRef.current = null;
+              }
               if (audioRef.current === audio) {
                 audioRef.current = null;
                 audioRevokeRef.current?.();
@@ -158,26 +178,39 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
               speakingRef.current = false;
               resolve();
             };
+            playbackFinishRef.current = finish;
             audio.addEventListener("ended", finish, { once: true });
             audio.addEventListener("error", finish, { once: true });
             void audio.play().catch(finish);
           });
-          scheduleHandsFreeResume(220);
+          if (playbackTokenRef.current === token) {
+            scheduleHandsFreeResume(220);
+          }
           return;
         }
       } catch {
         void 0;
       }
 
+      if (playbackTokenRef.current !== token) return;
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         await new Promise<void>((resolve) => {
+          let settled = false;
           window.speechSynthesis.cancel();
           const utterance = new SpeechSynthesisUtterance(trimmed);
           const done = () => {
+            if (settled) return;
+            settled = true;
+            utterance.onend = null;
+            utterance.onerror = null;
+            if (playbackFinishRef.current === done) {
+              playbackFinishRef.current = null;
+            }
             setSpeaking(false);
             speakingRef.current = false;
             resolve();
           };
+          playbackFinishRef.current = done;
           utterance.onend = done;
           utterance.onerror = done;
           window.speechSynthesis.speak(utterance);
@@ -186,7 +219,9 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
         setSpeaking(false);
         speakingRef.current = false;
       }
-      scheduleHandsFreeResume(220);
+      if (playbackTokenRef.current === token) {
+        scheduleHandsFreeResume(220);
+      }
     },
     [scheduleHandsFreeResume, stopPlayback]
   );

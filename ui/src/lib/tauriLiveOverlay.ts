@@ -237,6 +237,8 @@ export async function ensureLiveOverlayWindow(
     }
     if (options.withCanvas) {
       await ensureLiveOverlayCanvasWindow();
+    } else if (options.withCanvas === false) {
+      await closeLiveOverlayCanvasWindow();
     }
     if (options.minimizeMain) {
       await minimizeMainWindow();
@@ -266,6 +268,8 @@ export async function ensureLiveOverlayWindow(
     void overlayWindow.setContentProtected(true).catch(() => undefined);
     if (options.withCanvas) {
       void ensureLiveOverlayCanvasWindow();
+    } else if (options.withCanvas === false) {
+      void closeLiveOverlayCanvasWindow();
     }
     if (options.minimizeMain) {
       void minimizeMainWindow();

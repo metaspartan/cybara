@@ -13,7 +13,17 @@ import { closeLiveOverlayWindow, ensureLiveOverlayWindow } from "@/lib/tauriLive
 import { isTauriRuntime } from "@/lib/tauriPet";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/stores/uiStore";
-import { Brain, ExternalLink, Loader2, MonitorPlay, Play, Save, Sparkles } from "lucide-react";
+import {
+  AlertCircle,
+  Brain,
+  ExternalLink,
+  Loader2,
+  MonitorPlay,
+  Play,
+  RotateCw,
+  Save,
+  Sparkles,
+} from "lucide-react";
 import { LiveOverlayToggles } from "./LiveOverlayToggles";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
@@ -24,6 +34,7 @@ export function LiveOverlaySettings(): ReactElement {
   const [data, setData] = useState<LiveOverlaySettingsResponse | null>(null);
   const [draft, setDraft] = useState<LiveOverlaySettingsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [testingDecision, setTestingDecision] = useState(false);
   const [decisionProbe, setDecisionProbe] = useState<OverlayDecisionTelemetry | null>(null);
@@ -31,13 +42,26 @@ export function LiveOverlaySettings(): ReactElement {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await liveOverlayApi.getSettings();
-    if (res.success && res.data) {
-      setData(res.data);
-      setDraft(res.data.settings);
+    setLoadError(null);
+    try {
+      const res = await liveOverlayApi.getSettings();
+      if (res.success && res.data) {
+        setData(res.data);
+        setDraft(res.data.settings);
+      } else {
+        const message = res.error || "Failed to load Live Overlay configuration";
+        setLoadError(message);
+        addToast("error", message);
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Failed to load Live Overlay configuration";
+      setLoadError(message);
+      addToast("error", message);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  }, []);
+  }, [addToast]);
 
   useEffect(() => {
     void load();
@@ -112,9 +136,15 @@ export function LiveOverlaySettings(): ReactElement {
       return;
     }
     navigate("/live-overlay");
-  }, [draft?.compactByDefault, draft?.minimizeMainOnLaunch, isDesktop, navigate]);
+  }, [
+    draft?.compactByDefault,
+    draft?.desktopCanvasEnabled,
+    draft?.minimizeMainOnLaunch,
+    isDesktop,
+    navigate,
+  ]);
 
-  if (loading || !draft || !data) {
+  if (loading) {
     return (
       <Card variant="liquid">
         <CardHeader>
@@ -123,6 +153,31 @@ export function LiveOverlaySettings(): ReactElement {
           </CardTitle>
           <CardDescription>Loading Live Overlay configuration...</CardDescription>
         </CardHeader>
+      </Card>
+    );
+  }
+
+  if (loadError || !draft || !data) {
+    return (
+      <Card variant="liquid">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <MonitorPlay className="h-5 w-5" /> Live Desktop Overlay
+          </CardTitle>
+          <CardDescription>Unable to load Live Overlay configuration.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2.5">
+            <span className="flex items-center gap-2 text-sm text-red-300">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {loadError || "Live Overlay settings are unavailable."}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              <RotateCw className="h-4 w-4" />
+              Retry
+            </Button>
+          </div>
+        </CardContent>
       </Card>
     );
   }

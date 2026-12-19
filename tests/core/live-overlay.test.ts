@@ -252,4 +252,31 @@ describe("Live Overlay safety gate and planner parser", () => {
     expect(interrupted.phase).toBe("idle");
     expect(interrupted.canvasOverlay).toBeNull();
   });
+
+  test("Live Overlay UI hooks settle interrupted playback, retry failed interrupts, and close disabled canvas", () => {
+    const voiceSrc = readFileSync(
+      resolve(process.cwd(), "ui/src/pages/live-overlay/useLiveOverlayVoice.ts"),
+      "utf8"
+    );
+    expect(voiceSrc).toContain("playbackFinishRef");
+    expect(voiceSrc).toContain("playbackTokenRef");
+
+    const watchdogSrc = readFileSync(
+      resolve(process.cwd(), "ui/src/pages/live-overlay/useMouseOverrideWatchdog.ts"),
+      "utf8"
+    );
+    expect(watchdogSrc).toContain("interruptInFlight");
+    expect(watchdogSrc).toContain(".catch(() => undefined)");
+
+    const tauriSrc = readFileSync(resolve(process.cwd(), "ui/src/lib/tauriLiveOverlay.ts"), "utf8");
+    expect(tauriSrc).toContain("options.withCanvas === false");
+    expect(tauriSrc).toContain("closeLiveOverlayCanvasWindow()");
+
+    const settingsSrc = readFileSync(
+      resolve(process.cwd(), "ui/src/pages/settings/LiveOverlaySettings.tsx"),
+      "utf8"
+    );
+    expect(settingsSrc).toContain("draft?.desktopCanvasEnabled");
+    expect(settingsSrc).toContain("loadError");
+  });
 });

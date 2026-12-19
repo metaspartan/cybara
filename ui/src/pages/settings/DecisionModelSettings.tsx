@@ -129,13 +129,18 @@ export function DecisionModelSettings() {
           <label className="grid gap-1.5">
             <span className="text-sm font-medium text-[var(--text-primary)]">Model</span>
             <Select
-              value={settings.models.some((m) => m.id === model) ? model : ""}
+              value={
+                settings.models.some((m) => m.id === model) ? model : model ? "__custom__" : ""
+              }
               onChange={(next) => {
-                if (next) setModel(next);
+                if (next !== "__custom__") setModel(next);
               }}
               aria-label="Decision model"
             >
-              <option value="">{model ? `Custom (${model})` : "None"}</option>
+              <option value="">None</option>
+              {model && !settings.models.some((m) => m.id === model) ? (
+                <option value="__custom__">Custom ({model})</option>
+              ) : null}
               {settings.models.map((model) => (
                 <option key={model.id} value={model.id}>
                   {model.name} ({model.provider})
