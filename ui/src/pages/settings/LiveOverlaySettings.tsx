@@ -85,6 +85,7 @@ export function LiveOverlaySettings(): ReactElement {
           await ensureLiveOverlayWindow({
             compact: res.data.settings.compactByDefault,
             minimizeMain: res.data.settings.minimizeMainOnLaunch,
+            withCanvas: res.data.settings.desktopCanvasEnabled,
           });
         } else {
           await closeLiveOverlayWindow();
@@ -129,6 +130,7 @@ export function LiveOverlaySettings(): ReactElement {
       await ensureLiveOverlayWindow({
         compact: draft?.compactByDefault ?? true,
         minimizeMain: draft?.minimizeMainOnLaunch ?? false,
+        withCanvas: draft?.desktopCanvasEnabled ?? true,
       });
       return;
     }

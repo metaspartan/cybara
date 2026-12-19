@@ -28,6 +28,10 @@ export interface LiveOverlaySettingsData {
   maxStepsPerTurn: number;
   maxRoundsPerTurn: number;
   captureScreen: boolean;
+  liveStreamEnabled: boolean;
+  liveStreamFps: number;
+  desktopCanvasEnabled: boolean;
+  mouseOverrideEnabled: boolean;
   compactByDefault: boolean;
   minimizeMainOnLaunch: boolean;
   autoLaunchWindow: boolean;
@@ -146,6 +150,41 @@ export interface OverlayTurnRecord {
   error?: string;
 }
 
+export interface LiveStreamStatusData {
+  running: boolean;
+  targetFps: number;
+  effectiveFps: number;
+  frameSeq: number;
+  changedFrames: number;
+  skippedFrames: number;
+  lastCaptureMs: number;
+  lastFrameAgeMs: number | null;
+  lastChangeRatio: number;
+  lastChangedRect: { x: number; y: number; width: number; height: number } | null;
+  width: number;
+  height: number;
+  burstActive: boolean;
+}
+
+export interface OverlayCanvasStateData {
+  mode: LiveOverlayMode;
+  screenWidth: number;
+  screenHeight: number;
+  annotations: OverlayAnnotation[];
+  targets: Array<{ x: number; y: number; label: string; action: string }>;
+  updatedAt: number;
+  expiresAt: number;
+}
+
+export interface LiveStreamFramePayload {
+  dataUrl: string;
+  seq: number;
+  changed: boolean;
+  changeRatio: number;
+  width: number;
+  height: number;
+}
+
 export interface LiveOverlayStateResponse {
   success?: boolean;
   phase: LiveOverlayPhase;
@@ -156,6 +195,9 @@ export interface LiveOverlayStateResponse {
   pendingConfirmation: OverlayPendingConfirmation | null;
   turns: OverlayTurnRecord[];
   latestScreenshotPath: string | null;
+  lastSyntheticCursor?: { x: number; y: number; at: number } | null;
+  canvasOverlay?: OverlayCanvasStateData | null;
+  stream?: LiveStreamStatusData;
 }
 
 export interface LiveOverlayTurnResponse {
@@ -196,6 +238,24 @@ export const liveOverlayApi = {
     fetchApi<LiveOverlayStateResponse>("/live-overlay/stop", {
       method: "POST",
     }),
+  interrupt: (reason: string) =>
+    fetchApi<LiveOverlayStateResponse>("/live-overlay/interrupt", {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  startStream: (fps?: number) =>
+    fetchApi<{ success: boolean; stream: LiveStreamStatusData }>("/live-overlay/stream/start", {
+      method: "POST",
+      body: JSON.stringify(fps ? { fps } : {}),
+    }),
+  stopStream: () =>
+    fetchApi<{ success: boolean; stream: LiveStreamStatusData }>("/live-overlay/stream/stop", {
+      method: "POST",
+    }),
+  getStreamFrame: () =>
+    fetchApi<{ success: boolean; frame: LiveStreamFramePayload | null }>(
+      "/live-overlay/stream/frame"
+    ),
   testDecision: (model?: string) =>
     fetchApi<LiveOverlayTestDecisionResponse>("/live-overlay/test-decision", {
       method: "POST",

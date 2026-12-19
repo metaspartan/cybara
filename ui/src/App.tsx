@@ -29,10 +29,15 @@ import { isTauriDesktopRuntime } from "@/lib/desktopHost";
 import { preventFileDropNavigation } from "@/lib/fileDrop";
 import { readSetupComplete, resolveSetupGate, writeSetupComplete } from "@/lib/setupGate";
 import { liveOverlayApi } from "@/lib/api/live-overlay";
-import { ensureLiveOverlayWindow, isLiveOverlayWindow } from "@/lib/tauriLiveOverlay";
+import {
+  ensureLiveOverlayWindow,
+  isLiveOverlayCanvasWindow,
+  isLiveOverlayWindow,
+} from "@/lib/tauriLiveOverlay";
 import { isPetWindow } from "@/lib/tauriPet";
 import { cn } from "@/lib/utils";
 import { LiveOverlay } from "@/pages/LiveOverlay";
+import { LiveOverlayCanvas } from "@/pages/LiveOverlayCanvas";
 import { PetOverlay } from "@/pages/PetOverlay";
 import { isMultiChatSearch } from "@/pages/chat/multiChatLayout";
 import {
@@ -372,6 +377,7 @@ function LiveOverlayAutoLaunch() {
         void ensureLiveOverlayWindow({
           compact: res.data.settings.compactByDefault,
           minimizeMain: false,
+          withCanvas: res.data.settings.desktopCanvasEnabled,
         });
       })
       .catch(() => undefined);
@@ -386,6 +392,9 @@ function LiveOverlayAutoLaunch() {
 function App() {
   if (isPetWindow()) {
     return <PetOverlay />;
+  }
+  if (isLiveOverlayCanvasWindow()) {
+    return <LiveOverlayCanvas />;
   }
   if (isLiveOverlayWindow()) {
     return <LiveOverlay />;

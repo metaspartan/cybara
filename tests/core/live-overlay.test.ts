@@ -9,11 +9,13 @@ import {
 import {
   DEFAULT_LIVE_OVERLAY_SETTINGS,
   assessOverlayActionRisk,
+  interruptLiveOverlay,
   matchInstantOverlayCommand,
   matchOverlayVoiceConfirmation,
   parsePlannerOutput,
   stopLiveOverlay,
 } from "../../src/core/live-overlay";
+import { FrameGate, detectPhysicalMouseOverride } from "../../src/core/live-overlay-stream";
 
 describe("decision model registry expansion", () => {
   test("includes kev-4b, laya, and validates custom local typesafe model refs", () => {
@@ -169,18 +171,84 @@ describe("Live Overlay safety gate and planner parser", () => {
     expect(matchInstantOverlayCommand("scroll to top")?.actions[0]?.label).toBe("Scroll to top");
   });
 
-  test("Tauri capability grants live-overlay multi-display drag, sizing, and main minimize", () => {
+  test("Tauri capability grants live-overlay and canvas compositor exclusion, click-through, and cursor", () => {
     const capPath = resolve(process.cwd(), "src-tauri/capabilities/default.json");
     const cap = JSON.parse(readFileSync(capPath, "utf8")) as {
       windows: string[];
       permissions: string[];
     };
     expect(cap.windows).toContain("live-overlay");
+    expect(cap.windows).toContain("live-overlay-canvas");
     expect(cap.permissions).toContain("core:window:allow-start-dragging");
     expect(cap.permissions).toContain("core:window:allow-set-always-on-top");
+    expect(cap.permissions).toContain("core:window:allow-set-content-protected");
+    expect(cap.permissions).toContain("core:window:allow-set-ignore-cursor-events");
+    expect(cap.permissions).toContain("core:window:allow-set-focusable");
+    expect(cap.permissions).toContain("core:window:allow-cursor-position");
     expect(cap.permissions).toContain("core:window:allow-set-visible-on-all-workspaces");
     expect(cap.permissions).toContain("core:window:allow-minimize");
     expect(cap.permissions).toContain("core:window:allow-unminimize");
     expect(cap.permissions).toContain("core:window:allow-available-monitors");
+    expect(cap.permissions).toContain("core:window:allow-primary-monitor");
+  });
+
+  test("FrameGate detects localized pixel changes and skips static frames", () => {
+    const gate = new FrameGate(8);
+    const frameA = new Uint8Array(64 * 36).fill(100);
+    const first = gate.feedGrid(frameA, 1920, 1080);
+    expect(first.changed).toBe(true);
+    expect(first.changedRect).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+
+    const staticNext = gate.feedGrid(new Uint8Array(frameA), 1920, 1080);
+    expect(staticNext.changed).toBe(false);
+    expect(staticNext.changeRatio).toBe(0);
+    expect(staticNext.changedRect).toBeNull();
+
+    const frameB = new Uint8Array(frameA);
+    frameB[10 * 64 + 20] = 200;
+    frameB[11 * 64 + 21] = 210;
+    const diff = gate.feedGrid(frameB, 1920, 1080);
+    expect(diff.changed).toBe(true);
+    expect(diff.changeRatio).toBeGreaterThan(0);
+    expect(diff.changeRatio).toBeLessThan(0.01);
+    expect(diff.changedRect).not.toBeNull();
+    expect(diff.changedRect?.x).toBe(600);
+    expect(diff.changedRect?.y).toBe(300);
+
+    gate.reset();
+    expect(gate.feedGrid(frameB, 1920, 1080).changed).toBe(true);
+  });
+
+  test("detectPhysicalMouseOverride respects synthetic cursor grace and catches manual takeover", () => {
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.liveStreamEnabled).toBe(true);
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.liveStreamFps).toBe(3);
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.desktopCanvasEnabled).toBe(true);
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.mouseOverrideEnabled).toBe(true);
+
+    const syntheticMove = detectPhysicalMouseOverride({
+      current: { x: 500, y: 300, at: 1000 },
+      previous: { x: 100, y: 100, at: 930 },
+      lastSynthetic: { x: 505, y: 298, at: 900 },
+    });
+    expect(syntheticMove.overridden).toBe(false);
+
+    const smallJitter = detectPhysicalMouseOverride({
+      current: { x: 520, y: 310, at: 2000 },
+      previous: { x: 500, y: 300, at: 1930 },
+      lastSynthetic: null,
+    });
+    expect(smallJitter.overridden).toBe(false);
+
+    const manualTakeover = detectPhysicalMouseOverride({
+      current: { x: 820, y: 310, at: 2000 },
+      previous: { x: 500, y: 300, at: 1930 },
+      lastSynthetic: { x: 500, y: 300, at: 1900 },
+    });
+    expect(manualTakeover.overridden).toBe(true);
+    expect(manualTakeover.travelPx).toBeGreaterThan(300);
+
+    const interrupted = interruptLiveOverlay("manual_mouse_override");
+    expect(interrupted.phase).toBe("idle");
+    expect(interrupted.canvasOverlay).toBeNull();
   });
 });

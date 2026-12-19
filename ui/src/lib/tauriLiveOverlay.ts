@@ -3,14 +3,17 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   availableMonitors,
   currentMonitor,
+  cursorPosition,
   getCurrentWindow,
   LogicalPosition,
   LogicalSize,
+  primaryMonitor,
   type Monitor,
 } from "@tauri-apps/api/window";
 import { isTauriRuntime } from "@/lib/tauriPet";
 
 const LIVE_OVERLAY_WINDOW_LABEL = "live-overlay";
+const LIVE_OVERLAY_CANVAS_LABEL = "live-overlay-canvas";
 const LIVE_OVERLAY_POSITION_KEY = "cybara.liveOverlay.position";
 
 export type LiveOverlaySizeMode = "compact" | "compact-confirm" | "expanded";
@@ -29,6 +32,7 @@ interface StoredOverlayPosition {
 export interface LaunchLiveOverlayOptions {
   compact?: boolean;
   minimizeMain?: boolean;
+  withCanvas?: boolean;
 }
 
 function readStoredPosition(): StoredOverlayPosition | null {
@@ -75,7 +79,7 @@ async function resolveInitialOverlayPosition(
     if (saved && isPositionVisibleOnMonitors(saved, monitors, width, height)) {
       return saved;
     }
-    const active = (await currentMonitor()) ?? monitors[0] ?? null;
+    const active = (await currentMonitor()) ?? (await primaryMonitor()) ?? monitors[0] ?? null;
     if (!active) return saved;
     const scale = active.scaleFactor || 1;
     const left = active.position.x / scale;
@@ -93,6 +97,11 @@ async function resolveInitialOverlayPosition(
 export function isLiveOverlayWindow(): boolean {
   if (typeof window === "undefined") return false;
   return new URLSearchParams(window.location.search).has("live-overlay");
+}
+
+export function isLiveOverlayCanvasWindow(): boolean {
+  if (typeof window === "undefined") return false;
+  return new URLSearchParams(window.location.search).has("live-overlay-canvas");
 }
 
 export async function minimizeMainWindow(): Promise<boolean> {
@@ -132,6 +141,81 @@ export async function isMainWindowMinimized(): Promise<boolean> {
   }
 }
 
+export async function ensureLiveOverlayCanvasWindow(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    const existing = await WebviewWindow.getByLabel(LIVE_OVERLAY_CANVAS_LABEL);
+    if (existing) {
+      await existing.setIgnoreCursorEvents(true).catch(() => undefined);
+      await existing.setContentProtected(true).catch(() => undefined);
+      await existing.setAlwaysOnTop(true).catch(() => undefined);
+      await existing.show().catch(() => undefined);
+      return true;
+    }
+    const monitor =
+      (await currentMonitor()) ??
+      (await primaryMonitor()) ??
+      (await availableMonitors())[0] ??
+      null;
+    const scale = monitor?.scaleFactor || 1;
+    const x = monitor ? Math.round(monitor.position.x / scale) : 0;
+    const y = monitor ? Math.round(monitor.position.y / scale) : 0;
+    const width = monitor ? Math.round(monitor.size.width / scale) : 1920;
+    const height = monitor ? Math.round(monitor.size.height / scale) : 1080;
+    const gatewayUrl = await invoke<string>("get_gateway_url");
+    const canvasWindow = new WebviewWindow(LIVE_OVERLAY_CANVAS_LABEL, {
+      url: `${gatewayUrl}/?live-overlay-canvas=1`,
+      x,
+      y,
+      width,
+      height,
+      transparent: true,
+      decorations: false,
+      alwaysOnTop: true,
+      contentProtected: true,
+      visibleOnAllWorkspaces: true,
+      skipTaskbar: true,
+      resizable: false,
+      focusable: false,
+      shadow: false,
+      title: "Cybara Live Canvas",
+    });
+    canvasWindow.once("tauri://created", () => {
+      void canvasWindow.setIgnoreCursorEvents(true).catch(() => undefined);
+      void canvasWindow.setContentProtected(true).catch(() => undefined);
+      void canvasWindow.setVisibleOnAllWorkspaces(true).catch(() => undefined);
+      void canvasWindow.setAlwaysOnTop(true).catch(() => undefined);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function closeLiveOverlayCanvasWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const existing = await WebviewWindow.getByLabel(LIVE_OVERLAY_CANVAS_LABEL);
+    if (existing) await existing.close();
+  } catch {
+    return;
+  }
+}
+
+export async function configureLiveOverlayCanvasWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const win = getCurrentWindow();
+    await win.setIgnoreCursorEvents(true).catch(() => undefined);
+    await win.setContentProtected(true).catch(() => undefined);
+    await win.setFocusable(false).catch(() => undefined);
+    await win.setAlwaysOnTop(true).catch(() => undefined);
+    await win.setVisibleOnAllWorkspaces(true).catch(() => undefined);
+  } catch {
+    return;
+  }
+}
+
 export async function ensureLiveOverlayWindow(
   options: LaunchLiveOverlayOptions = {}
 ): Promise<boolean> {
@@ -146,9 +230,13 @@ export async function ensureLiveOverlayWindow(
     try {
       await existing.setVisibleOnAllWorkspaces(true);
       await existing.setAlwaysOnTop(true);
+      await existing.setContentProtected(true);
       await existing.setSkipTaskbar(true);
     } catch {
       void 0;
+    }
+    if (options.withCanvas) {
+      await ensureLiveOverlayCanvasWindow();
     }
     if (options.minimizeMain) {
       await minimizeMainWindow();
@@ -165,6 +253,7 @@ export async function ensureLiveOverlayWindow(
     transparent: true,
     decorations: false,
     alwaysOnTop: true,
+    contentProtected: true,
     visibleOnAllWorkspaces: true,
     skipTaskbar: true,
     resizable: true,
@@ -174,6 +263,10 @@ export async function ensureLiveOverlayWindow(
   overlayWindow.once("tauri://created", () => {
     void overlayWindow.setVisibleOnAllWorkspaces(true).catch(() => undefined);
     void overlayWindow.setAlwaysOnTop(true).catch(() => undefined);
+    void overlayWindow.setContentProtected(true).catch(() => undefined);
+    if (options.withCanvas) {
+      void ensureLiveOverlayCanvasWindow();
+    }
     if (options.minimizeMain) {
       void minimizeMainWindow();
     }
@@ -183,6 +276,7 @@ export async function ensureLiveOverlayWindow(
 
 export async function closeLiveOverlayWindow(): Promise<void> {
   if (!isTauriRuntime()) return;
+  await closeLiveOverlayCanvasWindow();
   const existing = await WebviewWindow.getByLabel(LIVE_OVERLAY_WINDOW_LABEL);
   if (existing) {
     await existing.close();
@@ -195,6 +289,16 @@ export async function startLiveOverlayDrag(): Promise<void> {
     await getCurrentWindow().startDragging();
   } catch {
     return;
+  }
+}
+
+export async function readDesktopCursorPosition(): Promise<{ x: number; y: number } | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    const pos = await cursorPosition();
+    return { x: Math.round(pos.x), y: Math.round(pos.y) };
+  } catch {
+    return null;
   }
 }
 

@@ -2,8 +2,13 @@ import {
   confirmLiveOverlayAction,
   getLiveOverlayCatalogAndStatus,
   getLiveOverlayState,
+  getLiveOverlayStreamFrame,
+  getLiveOverlayStreamStatus,
+  interruptLiveOverlay,
   runLiveOverlayTurn,
+  startLiveOverlayStream,
   stopLiveOverlay,
+  stopLiveOverlayStream,
   testLiveOverlayDecisionModel,
   updateLiveOverlaySettings,
   type LiveOverlayMode,
@@ -72,6 +77,50 @@ export const liveOverlayRoutes: Record<string, RouteHandler> = {
     success: true,
     ...stopLiveOverlay(),
   }),
+  "POST /api/live-overlay/interrupt": (raw: unknown) => {
+    const body = (raw ?? {}) as { reason?: unknown };
+    const reason =
+      typeof body.reason === "string" && body.reason.trim()
+        ? body.reason.trim()
+        : "manual_override";
+    return {
+      success: true,
+      ...interruptLiveOverlay(reason),
+    };
+  },
+  "POST /api/live-overlay/stream/start": (raw: unknown) => {
+    const body = (raw ?? {}) as { fps?: unknown };
+    const fps = typeof body.fps === "number" && Number.isFinite(body.fps) ? body.fps : undefined;
+    return {
+      success: true,
+      stream: startLiveOverlayStream(fps),
+    };
+  },
+  "POST /api/live-overlay/stream/stop": () => ({
+    success: true,
+    stream: stopLiveOverlayStream(),
+  }),
+  "GET /api/live-overlay/stream/status": () => ({
+    success: true,
+    stream: getLiveOverlayStreamStatus(),
+  }),
+  "GET /api/live-overlay/stream/frame": () => {
+    const frame = getLiveOverlayStreamFrame();
+    if (!frame) {
+      return { success: true, frame: null };
+    }
+    return {
+      success: true,
+      frame: {
+        dataUrl: `data:${frame.contentType};base64,${frame.body.toString("base64")}`,
+        seq: frame.seq,
+        changed: frame.changed,
+        changeRatio: frame.changeRatio,
+        width: frame.width,
+        height: frame.height,
+      },
+    };
+  },
   "POST /api/live-overlay/test-decision": async (raw: unknown) => {
     const body = (raw ?? {}) as { model?: unknown };
     const result = await testLiveOverlayDecisionModel(

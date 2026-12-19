@@ -2,6 +2,8 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type {
   LiveOverlayMode,
+  LiveStreamFramePayload,
+  LiveStreamStatusData,
   OverlayAnnotation,
   OverlayPendingConfirmation,
   OverlayTurnRecord,
@@ -127,6 +129,9 @@ export interface ExpandedOverlayDrawerProps {
   confirming: boolean;
   latestTurn: OverlayTurnRecord | null;
   previewBlobUrl: string | null;
+  liveFrame: LiveStreamFramePayload | null;
+  liveStreamStatus: LiveStreamStatusData | null;
+  liveStreamEnabled: boolean;
   inputRef: RefObject<HTMLInputElement | null>;
   onPromptChange: (value: string) => void;
   onSubmitPrompt: (text: string) => void;
@@ -164,6 +169,9 @@ export function ExpandedOverlayDrawer(props: ExpandedOverlayDrawerProps): ReactE
     confirming,
     latestTurn,
     previewBlobUrl,
+    liveFrame,
+    liveStreamStatus,
+    liveStreamEnabled,
     inputRef,
     onPromptChange,
     onSubmitPrompt,
@@ -410,6 +418,16 @@ export function ExpandedOverlayDrawer(props: ExpandedOverlayDrawerProps): ReactE
             <Sparkles className="h-3 w-3 text-sky-400" />
             Planner: {plannerLabel}
           </span>
+          {liveStreamEnabled && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-300 tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Live{" "}
+              {liveStreamStatus?.effectiveFps ? `${liveStreamStatus.effectiveFps}fps` : "Stream"}
+              {liveFrame && liveFrame.changeRatio > 0
+                ? ` · Δ${Math.round(liveFrame.changeRatio * 100)}%`
+                : ""}
+            </span>
+          )}
           {autoApproveAll && (
             <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-medium text-amber-200">
               <ShieldOff className="h-3 w-3" />
@@ -536,13 +554,19 @@ export function ExpandedOverlayDrawer(props: ExpandedOverlayDrawerProps): ReactE
               </div>
             )}
 
-            {previewBlobUrl && (
+            {(liveFrame?.dataUrl || previewBlobUrl) && (
               <div className="relative mt-2 overflow-hidden rounded-lg border border-[var(--surface-border)] bg-black/40">
                 <img
-                  src={previewBlobUrl}
-                  alt="Captured desktop preview"
+                  src={liveFrame?.dataUrl || previewBlobUrl || ""}
+                  alt={liveFrame ? "Live continuous desktop stream" : "Captured desktop preview"}
                   className="block w-full max-h-44 object-contain"
                 />
+                {liveFrame && (
+                  <div className="pointer-events-none absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-emerald-300 backdrop-blur-sm">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    LIVE · #{liveFrame.seq}
+                  </div>
+                )}
                 {latestTurn.screenshotWidth &&
                   latestTurn.screenshotHeight &&
                   latestTurn.annotations &&

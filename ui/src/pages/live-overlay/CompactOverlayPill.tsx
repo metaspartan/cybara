@@ -43,6 +43,8 @@ export interface CompactOverlayPillProps {
   statusDotClass: string;
   tickerText: string;
   elapsedLabel?: string;
+  liveStreamActive?: boolean;
+  liveStreamFps?: number;
   waveHeights: [number, number, number, number];
   pendingConfirmation: OverlayPendingConfirmation | null;
   confirming: boolean;
@@ -75,6 +77,8 @@ export function CompactOverlayPill(props: CompactOverlayPillProps): ReactElement
     statusDotClass,
     tickerText,
     elapsedLabel,
+    liveStreamActive,
+    liveStreamFps,
     waveHeights,
     pendingConfirmation,
     confirming,
@@ -178,6 +182,11 @@ export function CompactOverlayPill(props: CompactOverlayPillProps): ReactElement
             <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               {statusLabel}
             </span>
+            {liveStreamActive && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0 text-[9px] font-semibold uppercase tracking-wider text-emerald-300 tabular-nums">
+                LIVE{liveStreamFps ? ` ${liveStreamFps}fps` : ""}
+              </span>
+            )}
             {elapsedLabel && (
               <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
                 · {elapsedLabel}

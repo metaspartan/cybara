@@ -246,6 +246,7 @@ fn show_live_overlay_window(app: &AppHandle) {
     .transparent(true)
     .decorations(false)
     .always_on_top(true)
+    .content_protected(true)
     .visible_on_all_workspaces(true)
     .skip_taskbar(true)
     .shadow(false)

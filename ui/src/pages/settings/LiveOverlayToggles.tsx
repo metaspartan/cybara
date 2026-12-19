@@ -3,10 +3,13 @@ import { Switch } from "@/components/ui/Switch";
 import type { LiveOverlaySettingsData } from "@/lib/api/live-overlay";
 import {
   AudioLines,
+  Hand,
+  Layers,
   Mic,
   Minimize2,
   MonitorPlay,
   PanelTopClose,
+  Radio,
   Repeat,
   ShieldCheck,
   ShieldOff,
@@ -76,6 +79,60 @@ export function LiveOverlayToggles({
           <Switch
             checked={draft.speakReplies}
             onChange={(speakReplies) => onUpdate({ speakReplies })}
+          />
+        </div>
+
+        <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
+          <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+            <Radio className="h-3.5 w-3.5 text-emerald-400" />
+            Continuous live video stream (adaptive FrameGate)
+          </span>
+          <Switch
+            checked={draft.liveStreamEnabled}
+            onChange={(liveStreamEnabled) => onUpdate({ liveStreamEnabled })}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2">
+          <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+            <MonitorPlay className="h-3.5 w-3.5 text-sky-400" />
+            Live stream target FPS (1-6)
+          </span>
+          <Input
+            type="number"
+            min={1}
+            max={6}
+            value={String(draft.liveStreamFps)}
+            onChange={(event) => {
+              const parsed = Number.parseInt(event.target.value, 10);
+              if (Number.isFinite(parsed)) {
+                onUpdate({ liveStreamFps: Math.max(1, Math.min(6, parsed)) });
+              }
+            }}
+            aria-label="Live stream target FPS"
+            className="w-16 text-center"
+          />
+        </div>
+
+        <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
+          <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+            <Layers className="h-3.5 w-3.5 text-[rgb(var(--accent-primary))]" />
+            Click-through desktop ink canvas (compositor-excluded)
+          </span>
+          <Switch
+            checked={draft.desktopCanvasEnabled}
+            onChange={(desktopCanvasEnabled) => onUpdate({ desktopCanvasEnabled })}
+          />
+        </div>
+
+        <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
+          <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+            <Hand className="h-3.5 w-3.5 text-amber-400" />
+            Mouse-wins physical takeover guard
+          </span>
+          <Switch
+            checked={draft.mouseOverrideEnabled}
+            onChange={(mouseOverrideEnabled) => onUpdate({ mouseOverrideEnabled })}
           />
         </div>
 

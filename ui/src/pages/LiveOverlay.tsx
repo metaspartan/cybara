@@ -8,6 +8,8 @@ import {
 } from "@/lib/api/live-overlay";
 import { apiFetch } from "@/lib/auth";
 import {
+  closeLiveOverlayCanvasWindow,
+  ensureLiveOverlayCanvasWindow,
   isLiveOverlayWindow,
   isMainWindowMinimized,
   minimizeMainWindow,
@@ -19,6 +21,8 @@ import { CompactOverlayPill } from "@/pages/live-overlay/CompactOverlayPill";
 import { ExpandedOverlayDrawer } from "@/pages/live-overlay/ExpandedOverlayDrawer";
 import { OVERLAY_MODE_META } from "@/pages/live-overlay/overlayMeta";
 import { useLiveOverlayVoice } from "@/pages/live-overlay/useLiveOverlayVoice";
+import { useLiveStreamFeed } from "@/pages/live-overlay/useLiveStreamFeed";
+import { useMouseOverrideWatchdog } from "@/pages/live-overlay/useMouseOverrideWatchdog";
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 function buildMediaPreviewUrl(filePath?: string | null): string | null {
@@ -166,6 +170,39 @@ export function LiveOverlay({
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [activeScreenshotPath]);
+
+  const liveStreamEnabled = Boolean(configData?.settings.liveStreamEnabled);
+  const liveStreamFps = configData?.settings.liveStreamFps ?? 3;
+  const desktopCanvasEnabled = Boolean(configData?.settings.desktopCanvasEnabled);
+  const mouseOverrideEnabled = Boolean(configData?.settings.mouseOverrideEnabled);
+
+  const liveFeed = useLiveStreamFeed({
+    enabled: liveStreamEnabled,
+    fps: liveStreamFps,
+    fetchPreviewFrames: expanded,
+  });
+
+  useEffect(() => {
+    if (!floatingWindow) return;
+    if (desktopCanvasEnabled) {
+      void ensureLiveOverlayCanvasWindow();
+    } else {
+      void closeLiveOverlayCanvasWindow();
+    }
+  }, [desktopCanvasEnabled, floatingWindow]);
+
+  const handleMouseInterrupted = useCallback((nextState: LiveOverlayStateResponse) => {
+    setStateData(nextState);
+    setSubmitting(false);
+    submittingRef.current = false;
+  }, []);
+
+  useMouseOverrideWatchdog({
+    enabled: floatingWindow && mouseOverrideEnabled && mode === "drive",
+    active: submitting || stateData?.phase === "acting",
+    lastSyntheticCursor: stateData?.lastSyntheticCursor ?? null,
+    onInterrupted: handleMouseInterrupted,
+  });
 
   const handleVoiceTranscript = useCallback((text: string) => {
     void submitRef.current(text);
@@ -426,6 +463,9 @@ export function LiveOverlay({
       confirming={confirming}
       latestTurn={latestTurn}
       previewBlobUrl={previewBlobUrl}
+      liveFrame={liveFeed.liveFrame}
+      liveStreamStatus={stateData?.stream ?? liveFeed.streamStatus}
+      liveStreamEnabled={liveStreamEnabled}
       inputRef={inputRef}
       onPromptChange={setPrompt}
       onSubmitPrompt={(text) => void submitUtterance(text)}
@@ -459,6 +499,12 @@ export function LiveOverlay({
       tickerText={compactTickerText}
       elapsedLabel={
         latestTurn && !voice.listening && !submitting ? `${latestTurn.totalElapsedMs}ms` : undefined
+      }
+      liveStreamActive={
+        liveStreamEnabled && (stateData?.stream?.running ?? liveFeed.streamStatus?.running)
+      }
+      liveStreamFps={
+        stateData?.stream?.effectiveFps || liveFeed.streamStatus?.effectiveFps || liveStreamFps
       }
       waveHeights={waveHeights}
       pendingConfirmation={pendingConfirmation}

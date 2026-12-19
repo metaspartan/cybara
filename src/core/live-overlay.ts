@@ -12,6 +12,12 @@ import {
   parseDecisionModelRef,
 } from "./decisions/registry";
 import type { DecisionBatch } from "./decisions/types";
+import {
+  liveOverlayFrameStream,
+  type CursorPoint,
+  type FrameChangedRect,
+  type LiveStreamStatusSnapshot,
+} from "./live-overlay-stream";
 import { providerManager } from "./providers";
 
 export type LiveOverlayMode = "dry-run" | "guide" | "drive";
@@ -42,6 +48,10 @@ export interface LiveOverlaySettings {
   maxStepsPerTurn: number;
   maxRoundsPerTurn: number;
   captureScreen: boolean;
+  liveStreamEnabled: boolean;
+  liveStreamFps: number;
+  desktopCanvasEnabled: boolean;
+  mouseOverrideEnabled: boolean;
   compactByDefault: boolean;
   minimizeMainOnLaunch: boolean;
   autoLaunchWindow: boolean;
@@ -92,6 +102,18 @@ export interface OverlayScreenCapture {
   elapsedMs: number;
   elementsSummary?: string;
   base64?: string;
+  changedRect?: FrameChangedRect | null;
+  fromStream?: boolean;
+}
+
+export interface OverlayCanvasState {
+  mode: LiveOverlayMode;
+  screenWidth: number;
+  screenHeight: number;
+  annotations: OverlayAnnotation[];
+  targets: Array<{ x: number; y: number; label: string; action: string }>;
+  updatedAt: number;
+  expiresAt: number;
 }
 
 export interface OverlayPendingConfirmation {
@@ -137,6 +159,9 @@ export interface LiveOverlayStateSnapshot {
   pendingConfirmation: OverlayPendingConfirmation | null;
   turns: OverlayTurnRecord[];
   latestScreenshotPath: string | null;
+  lastSyntheticCursor: CursorPoint | null;
+  canvasOverlay: OverlayCanvasState | null;
+  stream: LiveStreamStatusSnapshot;
 }
 
 export interface LiveOverlayTurnInput {
@@ -167,6 +192,10 @@ export const DEFAULT_LIVE_OVERLAY_SETTINGS: LiveOverlaySettings = {
   maxStepsPerTurn: 6,
   maxRoundsPerTurn: 4,
   captureScreen: true,
+  liveStreamEnabled: true,
+  liveStreamFps: 3,
+  desktopCanvasEnabled: true,
+  mouseOverrideEnabled: true,
   compactByDefault: true,
   minimizeMainOnLaunch: false,
   autoLaunchWindow: true,
@@ -180,6 +209,8 @@ let activeTurnId: string | null = null;
 let activeAbortController: AbortController | null = null;
 let pendingConfirmation: OverlayPendingConfirmation | null = null;
 let latestScreenshotPath: string | null = null;
+let lastSyntheticCursor: CursorPoint | null = null;
+let activeCanvasOverlay: OverlayCanvasState | null = null;
 const turnHistory: OverlayTurnRecord[] = [];
 
 const RISKY_TEXT_PATTERN =
@@ -199,6 +230,12 @@ function clampRounds(value: unknown, fallback: number): number {
   const num = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(1, Math.min(8, Math.round(num)));
+}
+
+function clampFps(value: unknown, fallback: number): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(1, Math.min(6, Math.round(num)));
 }
 
 function normalizeMode(value: unknown, fallback: LiveOverlayMode): LiveOverlayMode {
@@ -275,6 +312,19 @@ export function getLiveOverlaySettings(): LiveOverlaySettings {
       typeof raw.captureScreen === "boolean"
         ? raw.captureScreen
         : DEFAULT_LIVE_OVERLAY_SETTINGS.captureScreen,
+    liveStreamEnabled:
+      typeof raw.liveStreamEnabled === "boolean"
+        ? raw.liveStreamEnabled
+        : DEFAULT_LIVE_OVERLAY_SETTINGS.liveStreamEnabled,
+    liveStreamFps: clampFps(raw.liveStreamFps, DEFAULT_LIVE_OVERLAY_SETTINGS.liveStreamFps),
+    desktopCanvasEnabled:
+      typeof raw.desktopCanvasEnabled === "boolean"
+        ? raw.desktopCanvasEnabled
+        : DEFAULT_LIVE_OVERLAY_SETTINGS.desktopCanvasEnabled,
+    mouseOverrideEnabled:
+      typeof raw.mouseOverrideEnabled === "boolean"
+        ? raw.mouseOverrideEnabled
+        : DEFAULT_LIVE_OVERLAY_SETTINGS.mouseOverrideEnabled,
     compactByDefault:
       typeof raw.compactByDefault === "boolean"
         ? raw.compactByDefault
@@ -330,6 +380,19 @@ export function updateLiveOverlaySettings(patch: unknown): LiveOverlaySettings {
     maxRoundsPerTurn: clampRounds(data.maxRoundsPerTurn, current.maxRoundsPerTurn),
     captureScreen:
       typeof data.captureScreen === "boolean" ? data.captureScreen : current.captureScreen,
+    liveStreamEnabled:
+      typeof data.liveStreamEnabled === "boolean"
+        ? data.liveStreamEnabled
+        : current.liveStreamEnabled,
+    liveStreamFps: clampFps(data.liveStreamFps, current.liveStreamFps),
+    desktopCanvasEnabled:
+      typeof data.desktopCanvasEnabled === "boolean"
+        ? data.desktopCanvasEnabled
+        : current.desktopCanvasEnabled,
+    mouseOverrideEnabled:
+      typeof data.mouseOverrideEnabled === "boolean"
+        ? data.mouseOverrideEnabled
+        : current.mouseOverrideEnabled,
     compactByDefault:
       typeof data.compactByDefault === "boolean" ? data.compactByDefault : current.compactByDefault,
     minimizeMainOnLaunch:
@@ -868,7 +931,26 @@ export async function testLiveOverlayDecisionModel(
   });
 }
 
-async function captureOverlayScreen(signal?: AbortSignal): Promise<OverlayScreenCapture | null> {
+async function captureOverlayScreen(
+  signal?: AbortSignal,
+  preferStream = false
+): Promise<OverlayScreenCapture | null> {
+  if (preferStream) {
+    const hot = liveOverlayFrameStream.getLatestFrame(1_500);
+    if (hot?.base64) {
+      if (hot.filePath) latestScreenshotPath = hot.filePath;
+      return {
+        filePath: hot.filePath,
+        width: hot.width,
+        height: hot.height,
+        elapsedMs: 0,
+        elementsSummary: hot.elementsSummary,
+        base64: hot.base64,
+        changedRect: hot.changedRect,
+        fromStream: true,
+      };
+    }
+  }
   const started = performance.now();
   try {
     const result = await handleComputerUse(
@@ -1090,6 +1172,35 @@ function toDriverActionPayload(action: OverlayPlannedAction): Record<string, unk
   return payload;
 }
 
+function publishCanvasOverlay(input: {
+  mode: LiveOverlayMode;
+  screenWidth?: number;
+  screenHeight?: number;
+  annotations: OverlayAnnotation[];
+  actions: OverlayPlannedAction[];
+  ttlMs?: number;
+}): void {
+  const targets = input.actions
+    .filter((item) => item.x !== undefined && item.y !== undefined)
+    .map((item) => ({
+      x: item.x ?? 0,
+      y: item.y ?? 0,
+      label: item.label,
+      action: item.action,
+    }));
+  if (input.annotations.length === 0 && targets.length === 0) return;
+  const now = Date.now();
+  activeCanvasOverlay = {
+    mode: input.mode,
+    screenWidth: input.screenWidth || 1920,
+    screenHeight: input.screenHeight || 1080,
+    annotations: input.annotations,
+    targets,
+    updatedAt: now,
+    expiresAt: now + (input.ttlMs ?? 8_000),
+  };
+}
+
 async function executeOverlayActions(
   actions: OverlayPlannedAction[],
   signal?: AbortSignal
@@ -1101,6 +1212,12 @@ async function executeOverlayActions(
   elapsedMs: number;
 }> {
   const started = performance.now();
+  const lastCoord = [...actions]
+    .reverse()
+    .find((item) => item.x !== undefined && item.y !== undefined);
+  if (lastCoord && lastCoord.x !== undefined && lastCoord.y !== undefined) {
+    lastSyntheticCursor = { x: lastCoord.x, y: lastCoord.y, at: Date.now() };
+  }
   if (actions.length === 0) {
     return { actions: [], elapsedMs: 0 };
   }
@@ -1191,6 +1308,9 @@ async function runSinglePlannerRound(input: {
     `User request: ${input.utterance}`,
     input.previousSteps.length > 0
       ? `Completed actions in prior rounds:\n${input.previousSteps.map((step, i) => `${i + 1}. ${step}`).join("\n")}\nInspect the updated screen and set done: true if the request is finished.`
+      : "",
+    input.screen?.changedRect
+      ? `Screen region changed since last step: x=${input.screen.changedRect.x}, y=${input.screen.changedRect.y}, w=${input.screen.changedRect.width}, h=${input.screen.changedRect.height}`
       : "",
     input.screen?.elementsSummary
       ? `Visible UI elements summary: ${input.screen.elementsSummary}`
@@ -1335,7 +1455,7 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       plannedActions = instant.actions;
       if (shouldCapture && mode !== "drive") {
         currentPhaseDetail = "Capturing screen…";
-        capturedScreen = await captureOverlayScreen(controller.signal);
+        capturedScreen = await captureOverlayScreen(controller.signal, settings.liveStreamEnabled);
       }
     } else {
       currentPhase = "planning";
@@ -1345,8 +1465,10 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
           decision.needsVisionProbability === undefined ||
           decision.needsVisionProbability >= 0.35);
       if (wantsVision) {
-        currentPhaseDetail = "Capturing screen…";
-        capturedScreen = await captureOverlayScreen(controller.signal);
+        currentPhaseDetail = settings.liveStreamEnabled
+          ? "Reading live video frame…"
+          : "Capturing screen…";
+        capturedScreen = await captureOverlayScreen(controller.signal, settings.liveStreamEnabled);
       }
       currentPhaseDetail = `Planning (${currentRound}/${currentMaxRounds})…`;
       const plan = await runSinglePlannerRound({
@@ -1419,6 +1541,13 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       const actionStatus: OverlayPlannedAction["status"] = mode === "guide" ? "guide" : "dry-run";
       const turnStatus: OverlayTurnRecord["status"] =
         plannedActions.length === 0 ? "completed" : mode === "guide" ? "guide" : "dry-run";
+      publishCanvasOverlay({
+        mode,
+        screenWidth: capturedScreen?.width,
+        screenHeight: capturedScreen?.height,
+        annotations,
+        actions: plannedActions,
+      });
       currentPhase = "idle";
       currentPhaseDetail = "";
       currentRound = 0;
@@ -1461,12 +1590,23 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       currentRound = roundsExecuted;
       currentPhase = "acting";
       currentPhaseDetail = `Acting: ${roundActions[0]?.label || "running"} (${roundsExecuted}/${currentMaxRounds})`;
+      publishCanvasOverlay({
+        mode,
+        screenWidth: lastScreenshotWidth,
+        screenHeight: lastScreenshotHeight,
+        annotations,
+        actions: roundActions,
+        ttlMs: 3_500,
+      });
       const execution = await executeOverlayActions(roundActions, controller.signal);
       allExecutedActions.push(...execution.actions);
       totalExecutionMs += execution.elapsedMs;
       if (execution.screenshotPath) lastScreenshotPath = execution.screenshotPath;
       if (execution.screenshotWidth) lastScreenshotWidth = execution.screenshotWidth;
       if (execution.screenshotHeight) lastScreenshotHeight = execution.screenshotHeight;
+      if (settings.liveStreamEnabled) {
+        liveOverlayFrameStream.touch(2_500);
+      }
 
       if (
         source === "instant" ||
@@ -1480,7 +1620,27 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
 
       currentPhase = "planning";
       currentPhaseDetail = `Verifying screen (${roundsExecuted + 1}/${currentMaxRounds})…`;
-      const nextScreen = shouldCapture ? await captureOverlayScreen(controller.signal) : null;
+      let nextScreen: OverlayScreenCapture | null = null;
+      if (shouldCapture) {
+        if (settings.liveStreamEnabled && liveOverlayFrameStream.getStatus().running) {
+          const settled = await liveOverlayFrameStream.waitForScreenChange(1_400);
+          if (settled?.base64) {
+            nextScreen = {
+              filePath: settled.filePath,
+              width: settled.width,
+              height: settled.height,
+              elapsedMs: settled.captureElapsedMs,
+              elementsSummary: settled.elementsSummary,
+              base64: settled.base64,
+              changedRect: settled.changedRect,
+              fromStream: true,
+            };
+          }
+        }
+        if (!nextScreen) {
+          nextScreen = await captureOverlayScreen(controller.signal, false);
+        }
+      }
       if (controller.signal.aborted) break;
       const nextPlan = await runSinglePlannerRound({
         utterance,
@@ -1644,13 +1804,93 @@ export function stopLiveOverlay(): LiveOverlayStateSnapshot {
   activeAbortController = null;
   activeTurnId = null;
   pendingConfirmation = null;
+  activeCanvasOverlay = null;
   currentPhase = "idle";
   currentPhaseDetail = "";
   currentRound = 0;
   return getLiveOverlayState();
 }
 
+export function interruptLiveOverlay(reason = "manual_override"): LiveOverlayStateSnapshot {
+  const wasActive = Boolean(activeAbortController || currentPhase !== "idle");
+  activeAbortController?.abort();
+  activeAbortController = null;
+  activeTurnId = null;
+  pendingConfirmation = null;
+  activeCanvasOverlay = null;
+  currentPhase = "idle";
+  currentPhaseDetail = "";
+  currentRound = 0;
+  if (wasActive) {
+    const label =
+      reason === "manual_mouse_override"
+        ? "Paused — manual mouse takeover detected."
+        : "Paused — manual override.";
+    recordTurn({
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      utterance: reason,
+      mode: getLiveOverlaySettings().mode,
+      source: "instant",
+      status: "cancelled",
+      reply: label,
+      actions: [],
+      totalElapsedMs: 0,
+    });
+  }
+  return getLiveOverlayState();
+}
+
+export function startLiveOverlayStream(fps?: number): LiveStreamStatusSnapshot {
+  const settings = getLiveOverlaySettings();
+  return liveOverlayFrameStream.start(fps ?? settings.liveStreamFps);
+}
+
+export function stopLiveOverlayStream(): LiveStreamStatusSnapshot {
+  return liveOverlayFrameStream.stop();
+}
+
+export function getLiveOverlayStreamStatus(): LiveStreamStatusSnapshot {
+  return liveOverlayFrameStream.getStatus();
+}
+
+export function getLiveOverlayStreamFrame(): {
+  body: Buffer;
+  contentType: string;
+  seq: number;
+  changed: boolean;
+  changeRatio: number;
+  width: number;
+  height: number;
+} | null {
+  const frame = liveOverlayFrameStream.getLatestFrame();
+  if (!frame) return null;
+  if (frame.previewJpeg) {
+    return {
+      body: frame.previewJpeg,
+      contentType: "image/jpeg",
+      seq: frame.seq,
+      changed: frame.changed,
+      changeRatio: frame.changeRatio,
+      width: frame.width,
+      height: frame.height,
+    };
+  }
+  return {
+    body: Buffer.from(frame.base64, "base64"),
+    contentType: frame.mimeType || "image/png",
+    seq: frame.seq,
+    changed: frame.changed,
+    changeRatio: frame.changeRatio,
+    width: frame.width,
+    height: frame.height,
+  };
+}
+
 export function getLiveOverlayState(): LiveOverlayStateSnapshot {
+  if (activeCanvasOverlay && Date.now() > activeCanvasOverlay.expiresAt) {
+    activeCanvasOverlay = null;
+  }
   return {
     phase: currentPhase,
     phaseDetail: currentPhaseDetail,
@@ -1660,6 +1900,9 @@ export function getLiveOverlayState(): LiveOverlayStateSnapshot {
     pendingConfirmation,
     turns: [...turnHistory],
     latestScreenshotPath,
+    lastSyntheticCursor,
+    canvasOverlay: activeCanvasOverlay,
+    stream: liveOverlayFrameStream.getStatus(),
   };
 }
 

@@ -4,7 +4,8 @@
     "windows": [
         "main",
         "pet",
-        "live-overlay"
+        "live-overlay",
+        "live-overlay-canvas"
     ],
     "remote": {
         "urls": [
@@ -28,6 +29,10 @@
         "core:webview:allow-create-webview-window",
         "core:window:allow-start-dragging",
         "core:window:allow-set-always-on-top",
+        "core:window:allow-set-content-protected",
+        "core:window:allow-set-ignore-cursor-events",
+        "core:window:allow-set-focusable",
+        "core:window:allow-cursor-position",
         "core:window:allow-set-visible-on-all-workspaces",
         "core:window:allow-set-skip-taskbar",
         "core:window:allow-set-size",
@@ -43,6 +48,7 @@
         "core:window:allow-outer-size",
         "core:window:allow-available-monitors",
         "core:window:allow-current-monitor",
+        "core:window:allow-primary-monitor",
         "shell:default",
         "notification:default",
         "notification:allow-is-permission-granted",
