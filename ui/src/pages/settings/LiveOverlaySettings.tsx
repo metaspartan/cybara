@@ -121,6 +121,8 @@ export function LiveOverlaySettings(): ReactElement {
       } else {
         addToast("error", res.error || "Decision model test failed");
       }
+    } catch (error) {
+      addToast("error", error instanceof Error ? error.message : "Decision model test failed");
     } finally {
       setTestingDecision(false);
     }

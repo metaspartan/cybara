@@ -323,7 +323,13 @@ export function LiveOverlay({
           } else {
             voice.scheduleHandsFreeResume(220);
           }
+        } else {
+          setErrorText(res.error || "Failed to confirm overlay step");
+          voice.scheduleHandsFreeResume(450);
         }
+      } catch (error) {
+        setErrorText(error instanceof Error ? error.message : "Failed to confirm overlay step");
+        voice.scheduleHandsFreeResume(450);
       } finally {
         setConfirming(false);
       }
