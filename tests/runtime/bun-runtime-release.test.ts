@@ -3,19 +3,19 @@ import { verifyBunRuntimeChecksums } from "../../scripts/verify-bun-runtime-rele
 import { CYBARA_BUN_RUNTIME_VERSION } from "../../src/core/bun-runtime";
 
 const officialChecksums = [
-  "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10  bun-darwin-aarch64.zip",
-  "a4972e778cce4b6a194d7d289f326aa61576d71d80b7a53e9da2f3739566e5fd  bun-darwin-x64.zip",
-  "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84  bun-linux-aarch64.zip",
-  "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  bun-linux-x64.zip",
-  "41f57d49c3c6811888d9633c569e40b4eb1f7e92b5e5336e3abd3af03187d77a  bun-windows-aarch64.zip",
-  "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30  bun-windows-x64.zip",
+  "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67  bun-darwin-aarch64.zip",
+  "02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5  bun-darwin-x64.zip",
+  "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159  bun-linux-aarch64.zip",
+  "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e  bun-linux-x64.zip",
+  "57487677cf4310a3770b6eab8758611cb267a40b50df5f13eefd0bcdff2e42c5  bun-windows-aarch64.zip",
+  "a0d14cdac6a3b97cb232fa0786fd371f2634241067e3e6b7f0ed73dcb3054511  bun-windows-x64.zip",
 ];
 
 const workflows = [".github/workflows/ci.yml", ".github/workflows/release.yml"];
 
 describe("packaged Bun release verification", () => {
-  test("matches all six runtime archives to the official Bun 1.4.5 release", () => {
-    expect(CYBARA_BUN_RUNTIME_VERSION).toBe("1.4.5");
+  test("matches all six runtime archives to the official Bun 1.5.0 release", () => {
+    expect(CYBARA_BUN_RUNTIME_VERSION).toBe("1.5.0");
     expect(verifyBunRuntimeChecksums(officialChecksums.join("\n"))).toEqual(
       officialChecksums.map((line) => line.split("  ")[1])
     );

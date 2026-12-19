@@ -1,3 +1,4 @@
+import { readRuntimeNodeEnv } from "../core/runtime/runtime-mode";
 import { handleChat } from "./chat-runtime";
 import { getClientIp } from "./client-ip";
 import type { ApiRouteHandler, ApiRouteResponse } from "./lazy-route-handler";
@@ -71,13 +72,13 @@ export const handleLightweightChatRequest: ApiRouteHandler = async (
     const durationMs = Date.now() - startedAt;
     const errorMessage = error instanceof Error ? error.message : String(error);
     const classified = classifyApiRequestError(errorMessage);
-    const userMessage =
-      process.env.NODE_ENV === "development"
-        ? classified.userMessage
-        : classified.userMessage.replace(
-            /(?:[A-Za-z]:)?[\\/](?:Users|home|private|var|tmp|opt)[\\/][^\s"']*/g,
-            "[path]"
-          );
+    const isDevelopment = readRuntimeNodeEnv() === "development";
+    const userMessage = isDevelopment
+      ? classified.userMessage
+      : classified.userMessage.replace(
+          /(?:[A-Za-z]:)?[\\/](?:Users|home|private|var|tmp|opt)[\\/][^\s"']*/g,
+          "[path]"
+        );
     recordApiMetrics(method, path, classified.statusCode, durationMs);
     logRequest({
       timestamp: new Date().toISOString(),
@@ -98,7 +99,7 @@ export const handleLightweightChatRequest: ApiRouteHandler = async (
       body: {
         error: userMessage,
         code: classified.errorCode,
-        message: process.env.NODE_ENV === "development" ? errorMessage : undefined,
+        message: isDevelopment ? errorMessage : undefined,
         path,
         timestamp: new Date().toISOString(),
       },

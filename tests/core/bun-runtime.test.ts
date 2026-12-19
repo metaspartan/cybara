@@ -12,8 +12,8 @@ import {
 } from "../../src/core/bun-runtime";
 
 describe("portable Bun runtime", () => {
-  test("pins packaged runtimes and build environments to Bun 1.4.5", async () => {
-    expect(CYBARA_BUN_RUNTIME_VERSION).toBe("1.4.5");
+  test("pins packaged runtimes and build environments to Bun 1.5.0", async () => {
+    expect(CYBARA_BUN_RUNTIME_VERSION).toBe("1.5.0");
     const root = new URL("../../", import.meta.url);
     for (const path of [
       ".github/workflows/ci.yml",
@@ -22,11 +22,11 @@ describe("portable Bun runtime", () => {
       ".github/workflows/release.yml",
     ]) {
       expect(await Bun.file(new URL(path, root)).text()).toMatch(
-        /(?:BUN_VERSION|bun-version): "1\.4\.5"/
+        /(?:BUN_VERSION|bun-version): "1\.5\.0"/
       );
     }
     const dockerfile = await Bun.file(new URL("Dockerfile", root)).text();
-    expect(dockerfile.match(/FROM oven\/bun:1\.4\.5 AS /g)).toHaveLength(2);
+    expect(dockerfile.match(/FROM oven\/bun:1\.5\.0 AS /g)).toHaveLength(2);
   });
 
   test("maps every supported desktop architecture", () => {
@@ -88,7 +88,7 @@ describe("portable Bun runtime", () => {
           return new Response("not the signed release", { status: 200 });
         })
       ).rejects.toThrow(
-        `Bun runtime checksum verification failed for bun-windows-x64.zip at 1.4.5: expected 815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30, received ${received}`
+        `Bun runtime checksum verification failed for bun-windows-x64.zip at 1.5.0: expected a0d14cdac6a3b97cb232fa0786fd371f2634241067e3e6b7f0ed73dcb3054511, received ${received}`
       );
       expect(readFileSync(installed, "utf8")).toBe("previous runtime");
       expect(readFileSync(join(destination, ".version"), "utf8")).toBe("1.4.3\n");

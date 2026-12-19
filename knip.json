@@ -13,7 +13,6 @@
       "project": ["src/**/*.{js,ts,tsx}", "scripts/*.ts", "tests/**/*.{ts,tsx}"],
       "ignoreDependencies": [
         "@huggingface/transformers",
-        "@typescript/native",
         "@vtsls/language-server",
         "bash-language-server",
         "chromium-bidi",
@@ -41,13 +40,11 @@
     },
     "ui": {
       "entry": ["src/**/*.test.ts"],
-      "project": ["src/**/*.{ts,tsx}", "*.config.{js,ts}"],
-      "ignoreDependencies": ["@typescript/native"]
+      "project": ["src/**/*.{ts,tsx}", "*.config.{js,ts}"]
     },
     "apps/mobile": {
       "entry": ["App.tsx", "src/**/*.{ts,tsx}"],
-      "project": ["src/**/*.{ts,tsx}"],
-      "ignoreDependencies": ["@typescript/native"]
+      "project": ["src/**/*.{ts,tsx}"]
     }
   }
 }

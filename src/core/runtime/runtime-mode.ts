@@ -3,6 +3,12 @@ export interface RuntimeModeOptions {
   nodeEnv?: string;
 }
 
+const NODE_ENV_KEY = "NODE_ENV";
+
+export function readRuntimeNodeEnv(): string | undefined {
+  return process.env[NODE_ENV_KEY];
+}
+
 export function isCompiledRuntime(execPath = process.execPath): boolean {
   const executable = execPath.replaceAll("\\", "/").split("/").at(-1)?.toLowerCase() ?? "";
   return executable !== "bun" && executable !== "bun.exe";
@@ -10,13 +16,13 @@ export function isCompiledRuntime(execPath = process.execPath): boolean {
 
 export function isProductionRuntime(options: RuntimeModeOptions = {}): boolean {
   return (
-    (options.nodeEnv ?? process.env.NODE_ENV) === "production" ||
+    (options.nodeEnv ?? readRuntimeNodeEnv()) === "production" ||
     isCompiledRuntime(options.execPath ?? process.execPath)
   );
 }
 
 export function isHostedRuntime(options: RuntimeModeOptions = {}): boolean {
-  return (options.nodeEnv ?? process.env.NODE_ENV) === "production";
+  return (options.nodeEnv ?? readRuntimeNodeEnv()) === "production";
 }
 
 export interface GatewayExposureOptions {
