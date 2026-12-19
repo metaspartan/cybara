@@ -143,6 +143,7 @@ describe("Live Overlay safety gate and planner parser", () => {
   });
 
   test("matches hands-free voice confirmations, expanded grammar, and compact defaults", () => {
+    expect(DEFAULT_LIVE_OVERLAY_SETTINGS.mode).toBe("drive");
     expect(DEFAULT_LIVE_OVERLAY_SETTINGS.compactByDefault).toBe(true);
     expect(DEFAULT_LIVE_OVERLAY_SETTINGS.autoLaunchWindow).toBe(true);
     expect(DEFAULT_LIVE_OVERLAY_SETTINGS.autoApproveAll).toBe(false);

@@ -19,7 +19,6 @@ import {
 } from "@/lib/tauriLiveOverlay";
 import { CompactOverlayPill } from "@/pages/live-overlay/CompactOverlayPill";
 import { ExpandedOverlayDrawer } from "@/pages/live-overlay/ExpandedOverlayDrawer";
-import { OVERLAY_MODE_META } from "@/pages/live-overlay/overlayMeta";
 import { useLiveOverlayVoice } from "@/pages/live-overlay/useLiveOverlayVoice";
 import { useLiveStreamFeed } from "@/pages/live-overlay/useLiveStreamFeed";
 import { useMouseOverrideWatchdog } from "@/pages/live-overlay/useMouseOverrideWatchdog";
@@ -30,10 +29,11 @@ function buildMediaPreviewUrl(filePath?: string | null): string | null {
   return `/api/media?path=${encodeURIComponent(filePath)}`;
 }
 
-function nextModeInCycle(current: LiveOverlayMode): LiveOverlayMode {
-  if (current === "dry-run") return "guide";
-  if (current === "guide") return "drive";
-  return "dry-run";
+function readDevModeOverride(): LiveOverlayMode {
+  if (typeof window === "undefined") return "drive";
+  const value = new URLSearchParams(window.location.search).get("mode");
+  if (value === "dry-run" || value === "guide") return value;
+  return "drive";
 }
 
 function readInitialExpandedOverride(floatingWindow: boolean): boolean | null {
@@ -55,9 +55,9 @@ export function LiveOverlay({
     [floatingWindow]
   );
 
+  const mode = useMemo(() => readDevModeOverride(), []);
   const [configData, setConfigData] = useState<LiveOverlaySettingsResponse | null>(null);
   const [stateData, setStateData] = useState<LiveOverlayStateResponse | null>(null);
-  const [mode, setMode] = useState<LiveOverlayMode>("dry-run");
   const [speakReplies, setSpeakReplies] = useState(false);
   const [handsFree, setHandsFree] = useState(false);
   const [autoApproveAll, setAutoApproveAll] = useState(false);
@@ -101,7 +101,6 @@ export function LiveOverlay({
     ]);
     if (settingsRes.success && settingsRes.data) {
       setConfigData(settingsRes.data);
-      setMode(settingsRes.data.settings.mode);
       setSpeakReplies(settingsRes.data.settings.speakReplies);
       setHandsFree(settingsRes.data.settings.handsFreeEnabled);
       setAutoApproveAll(settingsRes.data.settings.autoApproveAll);
@@ -244,9 +243,6 @@ export function LiveOverlay({
         }
         setStateData(res.data.state);
         setPrompt("");
-        if (res.data.turn.mode !== mode) {
-          setMode(res.data.turn.mode);
-        }
         if (speakReplies && res.data.turn.reply) {
           await voice.speakText(res.data.turn.reply);
         } else {
@@ -329,11 +325,6 @@ export function LiveOverlay({
     },
     [confirming, speakReplies, stateData?.pendingConfirmation, voice]
   );
-
-  const handleModeChange = useCallback(async (nextMode: LiveOverlayMode) => {
-    setMode(nextMode);
-    await liveOverlayApi.updateSettings({ mode: nextMode });
-  }, []);
 
   const handleToggleSpeak = useCallback(async () => {
     const next = !speakReplies;
@@ -432,7 +423,6 @@ export function LiveOverlay({
     ];
   }, [submitting, voice.audioLevel, voice.listening, voice.speaking]);
 
-  const activeModeMeta = OVERLAY_MODE_META.find((item) => item.id === mode) ?? OVERLAY_MODE_META[0];
   const decisionLabel = configData?.settings.decisionEnabled
     ? configData.settings.decisionModel || "typesafe/kev-4b"
     : "Off";
@@ -450,7 +440,6 @@ export function LiveOverlay({
       autoApproveAll={autoApproveAll}
       speakReplies={speakReplies}
       mainMinimized={mainMinimized}
-      mode={mode}
       statusLabel={statusMeta.label}
       statusDotClass={statusMeta.dotClass}
       phaseDetail={phaseDetail}
@@ -472,7 +461,6 @@ export function LiveOverlay({
       onToggleVoice={voice.toggleVoice}
       onStop={() => void handleStop()}
       onCollapse={() => setExpanded(false)}
-      onModeChange={(nextMode) => void handleModeChange(nextMode)}
       onToggleHandsFree={() => void handleToggleHandsFree()}
       onToggleAutoApprove={() => void handleToggleAutoApprove()}
       onToggleSpeak={() => void handleToggleSpeak()}
@@ -490,10 +478,6 @@ export function LiveOverlay({
       autoApproveAll={autoApproveAll}
       speakReplies={speakReplies}
       mainMinimized={mainMinimized}
-      mode={mode}
-      modeLabel={activeModeMeta.label}
-      modeShort={activeModeMeta.short}
-      modeHint={activeModeMeta.hint}
       statusLabel={statusMeta.label}
       statusDotClass={statusMeta.dotClass}
       tickerText={compactTickerText}
@@ -513,7 +497,6 @@ export function LiveOverlay({
       onStop={() => void handleStop()}
       onExpand={() => setExpanded(true)}
       onToggleHandsFree={() => void handleToggleHandsFree()}
-      onCycleMode={() => void handleModeChange(nextModeInCycle(mode))}
       onToggleAutoApprove={() => void handleToggleAutoApprove()}
       onToggleSpeak={() => void handleToggleSpeak()}
       onToggleMinimizeMain={() => void handleToggleMinimizeMain()}

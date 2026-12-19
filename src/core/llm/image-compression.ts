@@ -16,27 +16,41 @@ export interface JpegCompressionResult {
   compressedBytes: number;
 }
 
-interface SharpPipeline {
+export interface SharpPipeline {
   metadata(): Promise<{ width?: number; height?: number; format?: string }>;
   jpeg(options: { quality: number; mozjpeg?: boolean }): SharpPipeline;
-  resize(options: {
-    width?: number;
-    height?: number;
-    fit: "inside";
-    withoutEnlargement: boolean;
-  }): SharpPipeline;
+  resize(
+    widthOrOptions:
+      | number
+      | {
+          width?: number;
+          height?: number;
+          fit?: "inside" | "fill";
+          withoutEnlargement?: boolean;
+        },
+    height?: number,
+    options?: { fit?: "inside" | "fill" }
+  ): SharpPipeline;
+  greyscale(): SharpPipeline;
+  raw(): SharpPipeline;
   toBuffer(): Promise<Buffer>;
 }
 
-async function loadSharp(): Promise<((input: Uint8Array) => SharpPipeline) | undefined> {
+export type SharpFactory = (input: Uint8Array) => SharpPipeline;
+
+let cachedSharpFactory: SharpFactory | null | undefined;
+
+export async function loadSharp(): Promise<SharpFactory | undefined> {
+  if (cachedSharpFactory !== undefined) return cachedSharpFactory ?? undefined;
   try {
     const imported = (await import("sharp")) as unknown as {
-      default?: (input: Uint8Array) => SharpPipeline;
+      default?: SharpFactory;
     };
-    return typeof imported.default === "function" ? imported.default : undefined;
+    cachedSharpFactory = typeof imported.default === "function" ? imported.default : null;
   } catch {
-    return undefined;
+    cachedSharpFactory = null;
   }
+  return cachedSharpFactory ?? undefined;
 }
 
 export function shouldCompressImageBytes(

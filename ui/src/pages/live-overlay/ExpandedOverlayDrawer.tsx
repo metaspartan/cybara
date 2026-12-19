@@ -1,7 +1,6 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type {
-  LiveOverlayMode,
   LiveStreamFramePayload,
   LiveStreamStatusData,
   OverlayAnnotation,
@@ -40,7 +39,6 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { OVERLAY_MODE_META } from "./overlayMeta";
 import type { ReactElement, RefObject } from "react";
 
 function AnnotationSvgOverlay({
@@ -116,7 +114,6 @@ export interface ExpandedOverlayDrawerProps {
   autoApproveAll: boolean;
   speakReplies: boolean;
   mainMinimized: boolean;
-  mode: LiveOverlayMode;
   statusLabel: string;
   statusDotClass: string;
   phaseDetail: string;
@@ -138,7 +135,6 @@ export interface ExpandedOverlayDrawerProps {
   onToggleVoice: () => void;
   onStop: () => void;
   onCollapse: () => void;
-  onModeChange: (mode: LiveOverlayMode) => void;
   onToggleHandsFree: () => void;
   onToggleAutoApprove: () => void;
   onToggleSpeak: () => void;
@@ -156,7 +152,6 @@ export function ExpandedOverlayDrawer(props: ExpandedOverlayDrawerProps): ReactE
     autoApproveAll,
     speakReplies,
     mainMinimized,
-    mode,
     statusLabel,
     statusDotClass,
     phaseDetail,
@@ -178,7 +173,6 @@ export function ExpandedOverlayDrawer(props: ExpandedOverlayDrawerProps): ReactE
     onToggleVoice,
     onStop,
     onCollapse,
-    onModeChange,
     onToggleHandsFree,
     onToggleAutoApprove,
     onToggleSpeak,
@@ -222,25 +216,6 @@ export function ExpandedOverlayDrawer(props: ExpandedOverlayDrawerProps): ReactE
         </div>
 
         <div className="flex items-center gap-1">
-          <div className="flex items-center rounded-lg border border-[var(--surface-border)] bg-[var(--surface-backdrop)] p-0.5">
-            {OVERLAY_MODE_META.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onModeChange(item.id)}
-                title={item.hint}
-                className={cn(
-                  "rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors",
-                  mode === item.id
-                    ? "bg-[rgba(var(--accent-primary),0.22)] text-[rgb(var(--accent-primary))]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
           <button
             type="button"
             onClick={onToggleAutoApprove}
@@ -379,7 +354,7 @@ export function ExpandedOverlayDrawer(props: ExpandedOverlayDrawerProps): ReactE
           placeholder={
             listening
               ? interimTranscript || "Listening... speak your command"
-              : "Talk or type a desktop command (e.g. scroll down, inspect screen)..."
+              : "Speak or type anything to control your computer..."
           }
           className="flex-1 min-w-0 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-backdrop)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] !outline-none focus:border-[rgba(var(--accent-primary),0.6)]"
         />

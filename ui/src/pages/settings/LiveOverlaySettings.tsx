@@ -5,7 +5,6 @@ import { Input, Select } from "@/components/ui/Input";
 import { Switch } from "@/components/ui/Switch";
 import {
   liveOverlayApi,
-  type LiveOverlayMode,
   type LiveOverlaySettingsData,
   type LiveOverlaySettingsResponse,
   type OverlayDecisionTelemetry,
@@ -18,28 +17,6 @@ import { Brain, ExternalLink, Loader2, MonitorPlay, Play, Save, Sparkles } from 
 import { LiveOverlayToggles } from "./LiveOverlayToggles";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-
-const MODE_OPTIONS: ReadonlyArray<{
-  id: LiveOverlayMode;
-  label: string;
-  description: string;
-}> = [
-  {
-    id: "dry-run",
-    label: "Dry-run",
-    description: "Plans steps on your live screen and previews targets without clicking.",
-  },
-  {
-    id: "guide",
-    label: "Guide",
-    description: "Explains what to do and highlights screen targets without injecting input.",
-  },
-  {
-    id: "drive",
-    label: "Drive",
-    description: "Executes mouse and keyboard steps directly through Cybara computer use.",
-  },
-];
 
 export function LiveOverlaySettings(): ReactElement {
   const navigate = useNavigate();
@@ -74,7 +51,7 @@ export function LiveOverlaySettings(): ReactElement {
     if (!draft) return;
     setSaving(true);
     try {
-      const res = await liveOverlayApi.updateSettings(draft);
+      const res = await liveOverlayApi.updateSettings({ ...draft, mode: "drive" });
       if (!res.success || !res.data) {
         throw new Error(res.error || "Failed to save Live Overlay settings");
       }
@@ -160,8 +137,8 @@ export function LiveOverlaySettings(): ReactElement {
               Live Desktop Overlay (Voice + Vision Computer Use)
             </CardTitle>
             <CardDescription className="mt-1">
-              Compact always-on-top overlay HUD with push-to-talk speech, fast decision-model
-              gating, and VLM/LLM desktop action planning.
+              Always-on-top floating HUD with hands-free voice, live video stream, and full desktop
+              control.
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -227,32 +204,6 @@ export function LiveOverlaySettings(): ReactElement {
             </div>
           </div>
           <Switch checked={draft.enabled} onChange={(enabled) => updateDraft({ enabled })} />
-        </div>
-
-        <div className="space-y-2">
-          <div className="text-sm font-medium text-[var(--text-primary)]">Execution Mode</div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {MODE_OPTIONS.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => updateDraft({ mode: option.id })}
-                className={cn(
-                  "rounded-xl border p-3 text-left transition-colors",
-                  draft.mode === option.id
-                    ? "border-[rgba(var(--accent-primary),0.6)] bg-[rgba(var(--accent-primary),0.12)]"
-                    : "border-[var(--surface-border)] bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)]"
-                )}
-              >
-                <div className="text-xs font-semibold text-[var(--text-primary)]">
-                  {option.label}
-                </div>
-                <div className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                  {option.description}
-                </div>
-              </button>
-            ))}
-          </div>
         </div>
 
         <div className="space-y-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-subtle)] p-3.5">

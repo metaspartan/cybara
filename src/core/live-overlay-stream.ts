@@ -2,37 +2,7 @@ import { createHash } from "crypto";
 import { readFileSync } from "fs";
 import { handleComputerUse } from "./computer-use";
 import { screenshotDimensions } from "./computer-use-screenshot";
-
-interface OverlaySharpPipeline {
-  resize(
-    widthOrOptions:
-      | number
-      | { width?: number; height?: number; fit?: "fill" | "inside"; withoutEnlargement?: boolean },
-    height?: number,
-    options?: { fit?: "fill" | "inside" }
-  ): OverlaySharpPipeline;
-  greyscale(): OverlaySharpPipeline;
-  raw(): OverlaySharpPipeline;
-  jpeg(options: { quality: number; mozjpeg?: boolean }): OverlaySharpPipeline;
-  toBuffer(): Promise<Buffer>;
-}
-
-type OverlaySharpFactory = (input: Uint8Array) => OverlaySharpPipeline;
-
-let cachedSharpFactory: OverlaySharpFactory | null | undefined;
-
-async function loadOverlaySharp(): Promise<OverlaySharpFactory | null> {
-  if (cachedSharpFactory !== undefined) return cachedSharpFactory;
-  try {
-    const imported = (await import("sharp")) as unknown as {
-      default?: OverlaySharpFactory;
-    };
-    cachedSharpFactory = typeof imported.default === "function" ? imported.default : null;
-  } catch {
-    cachedSharpFactory = null;
-  }
-  return cachedSharpFactory;
-}
+import { loadSharp } from "./llm/image-compression";
 
 export interface FrameChangedRect {
   x: number;
@@ -173,7 +143,7 @@ export class FrameGate {
       return { changed: false, changeRatio: 0, changedRect: null };
     }
     this.lastHash = hash;
-    const sharpFactory = await loadOverlaySharp();
+    const sharpFactory = await loadSharp();
     if (!sharpFactory) {
       return {
         changed: true,
@@ -415,7 +385,7 @@ class LiveOverlayFrameStream {
             this.changedFrames += 1;
             this.unchangedStreak = 0;
             let previewJpeg: Buffer | undefined;
-            const sharpFactory = await loadOverlaySharp();
+            const sharpFactory = await loadSharp();
             if (sharpFactory) {
               try {
                 previewJpeg = await sharpFactory(rawBuf)

@@ -176,7 +176,7 @@ const MAX_TURN_HISTORY = 20;
 
 export const DEFAULT_LIVE_OVERLAY_SETTINGS: LiveOverlaySettings = {
   enabled: false,
-  mode: "dry-run",
+  mode: "drive",
   decisionEnabled: true,
   decisionModel: "typesafe/kev-4b",
   plannerSource: "provider",
@@ -459,13 +459,6 @@ export function matchInstantOverlayCommand(utterance: string): {
       reply: "Switched to Guide mode.",
       actions: [],
       settingsPatch: { mode: "guide" },
-    };
-  }
-  if (/^(switch to |enable )?dry[- ]?run( mode)?$/.test(lower)) {
-    return {
-      reply: "Switched to Dry-run mode.",
-      actions: [],
-      settingsPatch: { mode: "dry-run" },
     };
   }
   if (/^(always approve|enable auto[- ]?approve|turn on auto[- ]?approve)$/.test(lower)) {

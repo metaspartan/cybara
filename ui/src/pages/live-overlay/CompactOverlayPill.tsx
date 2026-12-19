@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { LiveOverlayMode, OverlayPendingConfirmation } from "@/lib/api/live-overlay";
+import type { OverlayPendingConfirmation } from "@/lib/api/live-overlay";
 import {
   closeLiveOverlayWindow,
   snapLiveOverlayToTopCenter,
@@ -35,10 +35,6 @@ export interface CompactOverlayPillProps {
   autoApproveAll: boolean;
   speakReplies: boolean;
   mainMinimized: boolean;
-  mode: LiveOverlayMode;
-  modeLabel: string;
-  modeShort: string;
-  modeHint: string;
   statusLabel: string;
   statusDotClass: string;
   tickerText: string;
@@ -52,7 +48,6 @@ export interface CompactOverlayPillProps {
   onStop: () => void;
   onExpand: () => void;
   onToggleHandsFree: () => void;
-  onCycleMode: () => void;
   onToggleAutoApprove: () => void;
   onToggleSpeak: () => void;
   onToggleMinimizeMain: () => void;
@@ -69,10 +64,6 @@ export function CompactOverlayPill(props: CompactOverlayPillProps): ReactElement
     autoApproveAll,
     speakReplies,
     mainMinimized,
-    mode,
-    modeLabel,
-    modeShort,
-    modeHint,
     statusLabel,
     statusDotClass,
     tickerText,
@@ -86,7 +77,6 @@ export function CompactOverlayPill(props: CompactOverlayPillProps): ReactElement
     onStop,
     onExpand,
     onToggleHandsFree,
-    onCycleMode,
     onToggleAutoApprove,
     onToggleSpeak,
     onToggleMinimizeMain,
@@ -215,21 +205,6 @@ export function CompactOverlayPill(props: CompactOverlayPillProps): ReactElement
             }
           >
             <AudioLines className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onCycleMode}
-            aria-label={`Switch execution mode (current: ${modeLabel})`}
-            className={cn(
-              "rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors",
-              mode === "drive"
-                ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
-                : "border-[var(--surface-border)] bg-[var(--surface-backdrop)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            )}
-            title={`${modeLabel}: ${modeHint} (click to cycle)`}
-          >
-            {modeShort}
           </button>
 
           <button

@@ -88,22 +88,21 @@ function buildSmoothSvgPath(points: Array<{ x: number; y: number }>): string {
 function Sparkline({ values, color }: { values: number[]; color: string }) {
   const gradientId = useId();
   const width = 240;
-  const height = 36;
+  const height = 32;
   if (values.length < 2) {
-    return <div className="h-9 w-full rounded bg-[var(--surface-border)] opacity-30" aria-hidden />;
+    return <div className="h-8 w-full rounded bg-[var(--surface-border)] opacity-30" aria-hidden />;
   }
   const max = Math.max(1, ...values);
   const points = values.map((value, index) => ({
     x: (index / (values.length - 1)) * width,
-    y: height - 4 - (value / max) * (height - 8),
+    y: height - 3 - (value / max) * (height - 6),
   }));
   const line = buildSmoothSvgPath(points);
   const area = `${line} L ${width} ${height} L 0 ${height} Z`;
-  const last = points[points.length - 1];
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
-      className="h-9 w-full overflow-visible"
+      className="h-8 w-full overflow-visible"
       preserveAspectRatio="none"
       aria-hidden
     >
@@ -118,12 +117,11 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
         d={line}
         fill="none"
         stroke={color}
-        strokeWidth={2}
+        strokeWidth={1.75}
         strokeLinecap="round"
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"
       />
-      {last ? <circle cx={last.x} cy={last.y} r={2.5} fill={color} /> : null}
     </svg>
   );
 }
@@ -166,7 +164,7 @@ function StatTile({
           <Sparkline values={spark} color={sparkColor} />
         </div>
       ) : (
-        <div className="mt-3 h-9" aria-hidden />
+        <div className="mt-3 h-8" aria-hidden />
       )}
     </div>
   );
@@ -223,16 +221,35 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
   const cpuGradientId = useId();
   const memoryGradientId = useId();
   const cpuGlowId = useId();
-  const width = 720;
-  const height = 212;
-  const padTop = 14;
-  const padBottom = 24;
-  const padLeft = 38;
-  const padRight = 14;
-  const plotWidth = width - padLeft - padRight;
-  const plotHeight = height - padTop - padBottom;
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const [chartWidth, setChartWidth] = useState(720);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node) return;
+    const syncWidth = () => {
+      const measured = Math.round(node.clientWidth);
+      if (measured > 0) {
+        setChartWidth((prev) => (prev === measured ? prev : measured));
+      }
+    };
+    syncWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [samples.length]);
+
+  const width = Math.max(280, chartWidth);
+  const height = 196;
+  const padTop = 14;
+  const padBottom = 26;
+  const padLeft = 40;
+  const padRight = 14;
+  const plotWidth = Math.max(1, width - padLeft - padRight);
+  const plotHeight = height - padTop - padBottom;
 
   const scaleX = (index: number) =>
     padLeft + (samples.length <= 1 ? plotWidth : (index / (samples.length - 1)) * plotWidth);
@@ -267,11 +284,23 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
     samples.length > 0 ? samples.reduce((sum, item) => sum + item.cpuPct, 0) / samples.length : 0;
   const lastCpu = cpuPoints[cpuPoints.length - 1];
   const lastMemory = memoryPoints[memoryPoints.length - 1];
-  const midSample = samples.length >= 3 ? samples[Math.floor((samples.length - 1) / 2)] : null;
+
+  const xTickIndices = useMemo(() => {
+    if (samples.length < 2) return [];
+    const lastIdx = samples.length - 1;
+    if (width >= 680 && samples.length >= 4) {
+      return [0, Math.round(lastIdx / 3), Math.round((lastIdx * 2) / 3), lastIdx];
+    }
+    if (width >= 380 && samples.length >= 3) {
+      return [0, Math.floor(lastIdx / 2), lastIdx];
+    }
+    return [0, lastIdx];
+  }, [samples.length, width]);
 
   const handleMove = (event: React.MouseEvent<SVGSVGElement>) => {
     if (samples.length < 2 || !svgRef.current) return;
     const rect = svgRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const relative = ((event.clientX - rect.left) / rect.width) * width;
     const ratio = Math.min(1, Math.max(0, (relative - padLeft) / plotWidth));
     setHoverIndex(Math.round(ratio * (samples.length - 1)));
@@ -279,14 +308,14 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
 
   if (samples.length < 2) {
     return (
-      <div className="flex h-[212px] items-center justify-center rounded-xl border border-[var(--surface-border)] bg-[var(--glass-surface,rgba(255,255,255,0.02))] text-sm text-[var(--text-muted)]">
+      <div className="flex h-[196px] items-center justify-center rounded-xl border border-[var(--surface-border)] bg-[var(--glass-surface,rgba(255,255,255,0.02))] text-sm text-[var(--text-muted)]">
         Collecting samples — live history appears after a few refreshes
       </div>
     );
   }
 
-  const hoverXRatio =
-    hoverIndex !== null ? (scaleX(hoverIndex) - padLeft) / Math.max(1, plotWidth) : 0;
+  const hoverX = hoverIndex !== null ? scaleX(hoverIndex) : padLeft;
+  const hoverXRatio = hoverIndex !== null ? (hoverX - padLeft) / Math.max(1, plotWidth) : 0;
   const tooltipTransform =
     hoverXRatio > 0.68
       ? "translateX(calc(-100% - 12px))"
@@ -325,217 +354,219 @@ function UsageChart({ samples }: { samples: MonitorSample[] }) {
         </div>
       </div>
 
-      <div className="relative rounded-xl border border-[var(--surface-border)]/70 bg-[var(--glass-surface)] px-2 pt-2 pb-1">
-        <svg
-          ref={svgRef}
-          viewBox={`0 0 ${width} ${height}`}
-          className="w-full cursor-crosshair overflow-visible"
-          onMouseMove={handleMove}
-          onMouseLeave={() => setHoverIndex(null)}
-          role="img"
-          aria-label="CPU and memory usage over the recent sample window"
-        >
-          <defs>
-            <linearGradient id={cpuGradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={cpuColor} stopOpacity={0.3} />
-              <stop offset="55%" stopColor={cpuColor} stopOpacity={0.1} />
-              <stop offset="100%" stopColor={cpuColor} stopOpacity={0.0} />
-            </linearGradient>
-            <linearGradient id={memoryGradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={MEMORY_SERIES_COLOR} stopOpacity={0.18} />
-              <stop offset="100%" stopColor={MEMORY_SERIES_COLOR} stopOpacity={0.0} />
-            </linearGradient>
-            <filter id={cpuGlowId} x="-10%" y="-20%" width="120%" height="150%">
-              <feGaussianBlur stdDeviation="2.5" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
-          {gridLevels.map((level) => (
-            <g key={level}>
-              <line
-                x1={padLeft}
-                x2={width - padRight}
-                y1={scaleY(level)}
-                y2={scaleY(level)}
-                stroke="var(--surface-border)"
-                strokeDasharray={level === 0 ? undefined : "2 4"}
-                strokeOpacity={level === 0 ? 0.9 : 0.55}
-                strokeWidth={1}
-              />
-              <text
-                x={padLeft - 7}
-                y={scaleY(level) + 3}
-                textAnchor="end"
-                className="fill-[var(--text-muted)] text-[10px] tabular-nums"
-              >
-                {level}%
-              </text>
-            </g>
-          ))}
-          <path d={memoryArea} fill={`url(#${memoryGradientId})`} />
-          <path d={cpuArea} fill={`url(#${cpuGradientId})`} />
-          <path
-            d={memoryLine}
-            fill="none"
-            stroke={MEMORY_SERIES_COLOR}
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d={cpuLine}
-            fill="none"
-            stroke={cpuColor}
-            strokeWidth={2.5}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            filter={`url(#${cpuGlowId})`}
-          />
-          {!hovered && lastMemory ? (
-            <g>
-              <circle
-                cx={lastMemory.x}
-                cy={lastMemory.y}
-                r={6}
-                fill={MEMORY_SERIES_COLOR}
-                opacity={0.18}
-              />
-              <circle
-                cx={lastMemory.x}
-                cy={lastMemory.y}
-                r={3.25}
-                fill={MEMORY_SERIES_COLOR}
-                stroke="var(--surface-panel)"
-                strokeWidth={1.75}
-              />
-            </g>
-          ) : null}
-          {!hovered && lastCpu ? (
-            <g>
-              <circle cx={lastCpu.x} cy={lastCpu.y} r={6.5} fill={cpuColor} opacity={0.22} />
-              <circle
-                cx={lastCpu.x}
-                cy={lastCpu.y}
-                r={3.5}
-                fill={cpuColor}
-                stroke="var(--surface-panel)"
-                strokeWidth={1.75}
-              />
-            </g>
-          ) : null}
+      <div className="relative rounded-xl border border-[var(--surface-border)]/70 bg-[var(--glass-surface)] px-3 pt-2.5 pb-1.5">
+        <div ref={containerRef} className="relative h-[196px] w-full">
+          <svg
+            ref={svgRef}
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            className="block h-[196px] w-full cursor-crosshair overflow-visible"
+            onMouseMove={handleMove}
+            onMouseLeave={() => setHoverIndex(null)}
+            role="img"
+            aria-label="CPU and memory usage over the recent sample window"
+          >
+            <defs>
+              <linearGradient id={cpuGradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={cpuColor} stopOpacity={0.28} />
+                <stop offset="55%" stopColor={cpuColor} stopOpacity={0.09} />
+                <stop offset="100%" stopColor={cpuColor} stopOpacity={0.0} />
+              </linearGradient>
+              <linearGradient id={memoryGradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={MEMORY_SERIES_COLOR} stopOpacity={0.16} />
+                <stop offset="100%" stopColor={MEMORY_SERIES_COLOR} stopOpacity={0.0} />
+              </linearGradient>
+              <filter id={cpuGlowId} x="-10%" y="-20%" width="120%" height="150%">
+                <feGaussianBlur stdDeviation="2" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+            {gridLevels.map((level) => (
+              <g key={level}>
+                <line
+                  x1={padLeft}
+                  x2={width - padRight}
+                  y1={scaleY(level)}
+                  y2={scaleY(level)}
+                  stroke="var(--surface-border)"
+                  strokeDasharray={level === 0 ? undefined : "2 4"}
+                  strokeOpacity={level === 0 ? 0.85 : 0.5}
+                  strokeWidth={1}
+                />
+                <text
+                  x={padLeft - 8}
+                  y={scaleY(level) + 3.5}
+                  textAnchor="end"
+                  fontSize={10}
+                  className="fill-[var(--text-muted)] tabular-nums"
+                >
+                  {level}%
+                </text>
+              </g>
+            ))}
+            <path d={memoryArea} fill={`url(#${memoryGradientId})`} />
+            <path d={cpuArea} fill={`url(#${cpuGradientId})`} />
+            <path
+              d={memoryLine}
+              fill="none"
+              stroke={MEMORY_SERIES_COLOR}
+              strokeWidth={1.75}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={cpuLine}
+              fill="none"
+              stroke={cpuColor}
+              strokeWidth={2.25}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              filter={`url(#${cpuGlowId})`}
+            />
+            {!hovered && lastMemory ? (
+              <g>
+                <circle
+                  cx={lastMemory.x}
+                  cy={lastMemory.y}
+                  r={5.5}
+                  fill={MEMORY_SERIES_COLOR}
+                  opacity={0.18}
+                />
+                <circle
+                  cx={lastMemory.x}
+                  cy={lastMemory.y}
+                  r={3}
+                  fill={MEMORY_SERIES_COLOR}
+                  stroke="var(--surface-panel)"
+                  strokeWidth={1.5}
+                />
+              </g>
+            ) : null}
+            {!hovered && lastCpu ? (
+              <g>
+                <circle cx={lastCpu.x} cy={lastCpu.y} r={6} fill={cpuColor} opacity={0.22} />
+                <circle
+                  cx={lastCpu.x}
+                  cy={lastCpu.y}
+                  r={3.25}
+                  fill={cpuColor}
+                  stroke="var(--surface-panel)"
+                  strokeWidth={1.5}
+                />
+              </g>
+            ) : null}
+            {hovered ? (
+              <g>
+                <line
+                  x1={hoverX}
+                  x2={hoverX}
+                  y1={padTop}
+                  y2={baselineY}
+                  stroke={cpuColor}
+                  strokeDasharray="3 3"
+                  strokeWidth={1.25}
+                  opacity={0.55}
+                />
+                <circle
+                  cx={hoverX}
+                  cy={scaleY(hovered.cpuPct)}
+                  r={7}
+                  fill={cpuColor}
+                  opacity={0.2}
+                />
+                <circle
+                  cx={hoverX}
+                  cy={scaleY(hovered.cpuPct)}
+                  r={4}
+                  fill={cpuColor}
+                  stroke="var(--surface-panel)"
+                  strokeWidth={1.75}
+                />
+                <circle
+                  cx={hoverX}
+                  cy={scaleY(hovered.memoryPct)}
+                  r={4}
+                  fill={MEMORY_SERIES_COLOR}
+                  stroke="var(--surface-panel)"
+                  strokeWidth={1.75}
+                />
+              </g>
+            ) : null}
+            {xTickIndices.map((sampleIndex, tickPosition) => {
+              const tickSample = samples[sampleIndex];
+              if (!tickSample) return null;
+              const anchor =
+                tickPosition === 0
+                  ? "start"
+                  : tickPosition === xTickIndices.length - 1
+                    ? "end"
+                    : "middle";
+              return (
+                <text
+                  key={`${sampleIndex}-${tickSample.timestamp}`}
+                  x={scaleX(sampleIndex)}
+                  y={height - 6}
+                  textAnchor={anchor}
+                  fontSize={10}
+                  className="fill-[var(--text-muted)] tabular-nums"
+                >
+                  {formatClock(tickSample.timestamp)}
+                </text>
+              );
+            })}
+          </svg>
           {hovered ? (
-            <g>
-              <line
-                x1={scaleX(hoverIndex ?? 0)}
-                x2={scaleX(hoverIndex ?? 0)}
-                y1={padTop}
-                y2={baselineY}
-                stroke={cpuColor}
-                strokeDasharray="3 3"
-                strokeWidth={1.25}
-                opacity={0.55}
-              />
-              <circle
-                cx={scaleX(hoverIndex ?? 0)}
-                cy={scaleY(hovered.cpuPct)}
-                r={8}
-                fill={cpuColor}
-                opacity={0.2}
-              />
-              <circle
-                cx={scaleX(hoverIndex ?? 0)}
-                cy={scaleY(hovered.cpuPct)}
-                r={4.5}
-                fill={cpuColor}
-                stroke="var(--surface-panel)"
-                strokeWidth={2}
-              />
-              <circle
-                cx={scaleX(hoverIndex ?? 0)}
-                cy={scaleY(hovered.memoryPct)}
-                r={4.5}
-                fill={MEMORY_SERIES_COLOR}
-                stroke="var(--surface-panel)"
-                strokeWidth={2}
-              />
-            </g>
-          ) : null}
-          <text
-            x={padLeft}
-            y={height - 6}
-            className="fill-[var(--text-muted)] text-[10px] tabular-nums"
-          >
-            {formatClock(samples[0].timestamp)}
-          </text>
-          {midSample ? (
-            <text
-              x={padLeft + plotWidth / 2}
-              y={height - 6}
-              textAnchor="middle"
-              className="fill-[var(--text-muted)] text-[10px] tabular-nums"
+            <div
+              className="theme-tooltip-panel pointer-events-none absolute top-2 z-20 min-w-[188px] rounded-xl border px-3 py-2.5 text-xs shadow-xl backdrop-blur-md"
+              style={{
+                left: `${Math.min(width - 12, Math.max(12, hoverX))}px`,
+                transform: tooltipTransform,
+              }}
             >
-              {formatClock(midSample.timestamp)}
-            </text>
-          ) : null}
-          <text
-            x={width - padRight}
-            y={height - 6}
-            textAnchor="end"
-            className="fill-[var(--text-muted)] text-[10px] tabular-nums"
-          >
-            {formatClock(samples[samples.length - 1].timestamp)}
-          </text>
-        </svg>
-        {hovered ? (
-          <div
-            className="theme-tooltip-panel pointer-events-none absolute top-2.5 z-20 min-w-[188px] rounded-xl border px-3 py-2.5 text-xs shadow-xl backdrop-blur-md"
-            style={{
-              left: `${(Math.min(0.92, Math.max(0.08, hoverXRatio)) * 100).toFixed(1)}%`,
-              transform: tooltipTransform,
-            }}
-          >
-            <p className="font-semibold text-[var(--text-primary)]">
-              {formatClock(hovered.timestamp)}
-            </p>
-            <div className="mt-1.5 space-y-1 tabular-nums">
-              <p className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-1.5 text-[var(--text-muted)]">
-                  <span
-                    className="inline-block h-2 w-2 rounded-full"
-                    style={{ background: cpuColor }}
-                  />
-                  CPU
-                </span>
-                <span className="font-semibold text-[var(--text-primary)]">
-                  {formatPct(hovered.cpuPct)}
-                </span>
+              <p className="font-semibold text-[var(--text-primary)]">
+                {formatClock(hovered.timestamp)}
               </p>
-              <p className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-1.5 text-[var(--text-muted)]">
-                  <span
-                    className="inline-block h-2 w-2 rounded-full"
-                    style={{ background: MEMORY_SERIES_COLOR }}
-                  />
-                  Memory
-                </span>
-                <span className="font-semibold text-[var(--text-primary)]">
-                  {formatPct(hovered.memoryPct)}
-                </span>
-              </p>
-              <div className="mt-1.5 border-t border-[var(--surface-border)] pt-1.5 text-[11px] text-[var(--text-muted)]">
-                <span className="flex items-center justify-between gap-3">
-                  <span>Cybara</span>
-                  <span className="text-[var(--text-secondary)]">
-                    {formatPct(hovered.processCpuPct)} · {formatBytes(hovered.processRssBytes)}
+              <div className="mt-1.5 space-y-1 tabular-nums">
+                <p className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-1.5 text-[var(--text-muted)]">
+                    <span
+                      className="inline-block h-2 w-2 rounded-full"
+                      style={{ background: cpuColor }}
+                    />
+                    CPU
                   </span>
-                </span>
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    {formatPct(hovered.cpuPct)}
+                  </span>
+                </p>
+                <p className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-1.5 text-[var(--text-muted)]">
+                    <span
+                      className="inline-block h-2 w-2 rounded-full"
+                      style={{ background: MEMORY_SERIES_COLOR }}
+                    />
+                    Memory
+                  </span>
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    {formatPct(hovered.memoryPct)}
+                  </span>
+                </p>
+                <div className="mt-1.5 border-t border-[var(--surface-border)] pt-1.5 text-[11px] text-[var(--text-muted)]">
+                  <span className="flex items-center justify-between gap-3">
+                    <span>Cybara</span>
+                    <span className="text-[var(--text-secondary)]">
+                      {formatPct(hovered.processCpuPct)} · {formatBytes(hovered.processRssBytes)}
+                    </span>
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     </div>
   );
