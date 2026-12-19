@@ -334,6 +334,7 @@ class MCPServerManager extends EventEmitter {
 
     instance.status = "stopped";
     this.rejectPendingRequests(instance, new Error("MCP server stopped"));
+    instance.httpSessionId = undefined;
     instance.process = null;
     instance.tools = [];
     this.toolCache.delete(id);
@@ -405,6 +406,11 @@ class MCPServerManager extends EventEmitter {
       return this.httpRpc(instance, method, params, notification, false);
     }
     if (!response.ok) {
+      // The server no longer knows our session (e.g. it restarted): drop the stale ID and retry once without it.
+      if (instance.httpSessionId && (response.status === 400 || response.status === 404) && method !== "initialize") {
+        instance.httpSessionId = undefined;
+        return this.httpRpc(instance, method, params, notification, retryAuthorization);
+      }
       throw new Error(`MCP HTTP ${method} -> ${response.status} ${response.statusText}`);
     }
     if (notification || response.status === 202 || response.status === 204) return undefined;
@@ -420,6 +426,7 @@ class MCPServerManager extends EventEmitter {
     const instance = this.instances.get(id);
     if (!instance) return { success: false, error: "Server not found" };
     try {
+      instance.httpSessionId = undefined;
       await this.httpRpc(instance, "initialize", {
         protocolVersion: "2025-06-18",
         capabilities: {},
