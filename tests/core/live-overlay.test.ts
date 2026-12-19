@@ -260,6 +260,7 @@ describe("Live Overlay safety gate and planner parser", () => {
     );
     expect(voiceSrc).toContain("playbackFinishRef");
     expect(voiceSrc).toContain("playbackTokenRef");
+    expect(voiceSrc).toContain("captureTokenRef");
 
     const watchdogSrc = readFileSync(
       resolve(process.cwd(), "ui/src/pages/live-overlay/useMouseOverrideWatchdog.ts"),

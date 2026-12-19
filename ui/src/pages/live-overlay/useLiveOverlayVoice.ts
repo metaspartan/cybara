@@ -73,6 +73,7 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
   const audioRevokeRef = useRef<(() => void) | null>(null);
   const playbackFinishRef = useRef<(() => void) | null>(null);
   const playbackTokenRef = useRef(0);
+  const captureTokenRef = useRef(0);
   const handsFreeRef = useRef(handsFree);
   const submittingRef = useRef(submitting);
   const speakingRef = useRef(false);
@@ -227,11 +228,30 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
   );
 
   const stopVoiceCapture = useCallback(() => {
+    captureTokenRef.current += 1;
     clearResumeTimer();
-    recognitionRef.current?.stop();
+    const recognition = recognitionRef.current;
     recognitionRef.current = null;
-    if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      recorderRef.current.stop();
+    if (recognition) {
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+      const abortable = recognition as SpeechRecognitionLike & { abort?: () => void };
+      if (typeof abortable.abort === "function") {
+        abortable.abort();
+      } else {
+        recognition.stop();
+      }
+    }
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    chunksRef.current = [];
+    if (recorder) {
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
+      if (recorder.state !== "inactive") {
+        recorder.stop();
+      }
     }
     if (nativeRecorderActiveRef.current) {
       nativeRecorderActiveRef.current = false;
@@ -297,19 +317,23 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
   });
 
   const finishNativeRecording = useCallback(async () => {
+    const captureToken = captureTokenRef.current;
     nativeRecorderActiveRef.current = false;
     setListening(false);
     try {
       const recording = await stopNativeAudioRecording();
+      if (captureTokenRef.current !== captureToken) return;
       const result = await chatApi.dictate({
         ...recording,
         provider: dictationRuntime.serverProvider || undefined,
       });
+      if (captureTokenRef.current !== captureToken) return;
       if (!result.success || !result.data?.text) {
         throw new Error(result.error || "Transcription failed");
       }
       onTranscript(result.data.text);
     } catch (error) {
+      if (captureTokenRef.current !== captureToken) return;
       onError(error instanceof Error ? error.message : "Transcription failed");
     }
   }, [dictationRuntime.serverProvider, onError, onTranscript]);
@@ -325,6 +349,7 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
       return;
     }
     stopPlayback();
+    const captureToken = ++captureTokenRef.current;
 
     const canUseMediaVad =
       typeof navigator !== "undefined" &&
@@ -334,6 +359,10 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
     if (canUseMediaVad && (handsFreeRef.current || dictationRuntime.engine === "recording")) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (captureTokenRef.current !== captureToken) {
+          for (const track of stream.getTracks()) track.stop();
+          return;
+        }
         streamRef.current = stream;
         chunksRef.current = [];
         speechDetectedRef.current = false;
@@ -356,6 +385,7 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
           recorderRef.current = null;
           stopLevelMeter();
           setListening(false);
+          if (captureTokenRef.current !== captureToken) return;
           const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
           if (handsFreeRef.current && !speechDetectedRef.current) {
             scheduleHandsFreeResume(150);
@@ -374,10 +404,12 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
                   mimeType: blob.type,
                   fileName: "overlay-voice.webm",
                 };
+            if (captureTokenRef.current !== captureToken) return;
             const result = await chatApi.dictate({
               ...payload,
               provider: dictationRuntime.serverProvider || undefined,
             });
+            if (captureTokenRef.current !== captureToken) return;
             if (!result.success || !result.data?.text?.trim()) {
               scheduleHandsFreeResume(250);
               return;
@@ -386,6 +418,7 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
             onInterimText(text);
             onTranscript(text);
           } catch (error) {
+            if (captureTokenRef.current !== captureToken) return;
             onError(error instanceof Error ? error.message : "Voice transcription failed");
             scheduleHandsFreeResume(500);
           }
@@ -394,6 +427,7 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
         setListening(true);
         return;
       } catch (error) {
+        if (captureTokenRef.current !== captureToken) return;
         if (!SpeechCtor) {
           onError(error instanceof Error ? error.message : "Microphone access failed");
           handsFreeRef.current = false;
@@ -409,6 +443,7 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
       recognition.interimResults = true;
       recognition.lang = "en-US";
       recognition.onresult = (event) => {
+        if (captureTokenRef.current !== captureToken) return;
         let combined = "";
         let isFinal = false;
         const results = event.results ?? [];
@@ -428,12 +463,14 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
         }
       };
       recognition.onerror = () => {
+        if (captureTokenRef.current !== captureToken) return;
         recognitionRef.current = null;
         setListening(false);
         setInterimTranscript("");
         if (handsFreeRef.current) scheduleHandsFreeResume(600);
       };
       recognition.onend = () => {
+        if (captureTokenRef.current !== captureToken) return;
         recognitionRef.current = null;
         setListening(false);
         if (handsFreeRef.current && !submittingRef.current && !speakingRef.current) {
@@ -449,9 +486,14 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
     if (isTauriDesktopRuntime()) {
       try {
         await startNativeAudioRecording();
+        if (captureTokenRef.current !== captureToken) {
+          void stopNativeAudioRecording().catch(() => undefined);
+          return;
+        }
         nativeRecorderActiveRef.current = true;
         setListening(true);
       } catch (error) {
+        if (captureTokenRef.current !== captureToken) return;
         onError(error instanceof Error ? error.message : "Desktop microphone failed");
       }
       return;
@@ -487,6 +529,10 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
       if (recorderRef.current && recorderRef.current.state === "recording") {
         speechDetectedRef.current = true;
         recorderRef.current.stop();
+        return;
+      }
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
         return;
       }
       stopVoiceCapture();
