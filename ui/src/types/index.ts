@@ -18,6 +18,7 @@ export interface Agent {
   max_tokens?: number;
   tools?: string[];
   config?: Record<string, unknown> | string;
+  promptMode?: "full" | "minimal" | "none" | "agent-lean" | "agent-strict-only";
   createdAt?: string;
   created_at?: string;
   updatedAt?: string;

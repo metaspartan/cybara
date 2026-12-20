@@ -10,7 +10,7 @@ import db, { type Agent } from "../core/database";
 import { hostPythonTooling } from "../core/python-tooling";
 import { getSandboxPromptInfo } from "../core/sandbox";
 import { createEligibilityContext, filterEligibleSkills, loadAllSkills } from "../core/skills";
-import { AGENT_TYPE_PROMPTS, buildSystemPrompt } from "../core/system-prompt";
+import { buildSystemPrompt, isGeneratedAgentPrompt } from "../core/system-prompt";
 import { resolveAgentToolPolicy } from "../core/toolsets";
 
 type AgentPromptData = Pick<
@@ -44,19 +44,25 @@ export function sessionPromptUsesTools(messages: ChatAgentPromptMessage[]): bool
   return latest?.content.match(/(?:^|\n)## Tooling\nAvailable tools: ([^\n]*)/)?.[1] !== "none";
 }
 
-function isGeneratedAgentPrompt(prompt: string): boolean {
-  const trimmed = prompt.trim();
-  if (!trimmed) return true;
-  if (Object.values(AGENT_TYPE_PROMPTS).some((defaultPrompt) => defaultPrompt.trim() === trimmed)) {
-    return true;
+function agentPromptMode(
+  agent: Pick<Agent, "config">
+): "full" | "minimal" | "none" | "agent-lean" | "agent-strict-only" | undefined {
+  let value: unknown = agent.config;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      value = {};
+    }
   }
-  return (
-    trimmed.includes("## Tooling") ||
-    trimmed.includes("Tool availability (filtered by policy):") ||
-    trimmed.includes("### Wallet Tool") ||
-    trimmed.includes("## Tool Use\nUse available tools when they improve accuracy") ||
-    trimmed.includes("TOOLS - USE THEM!")
-  );
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const mode = (value as Record<string, unknown>).promptMode;
+  return mode === "minimal" ||
+    mode === "none" ||
+    mode === "agent-lean" ||
+    mode === "agent-strict-only"
+    ? mode
+    : undefined;
 }
 
 function chatAgentToolNames(
@@ -80,6 +86,11 @@ export async function activeAgentSystemPrompt(
   messages: ChatAgentPromptMessage[] = [],
   options: ChatAgentPromptOptions = {}
 ): Promise<string> {
+  const promptMode = agentPromptMode(agent);
+  const rawStoredPrompt = typeof agent.system_prompt === "string" ? agent.system_prompt : "";
+  if (promptMode === "agent-strict-only") return rawStoredPrompt;
+  const storedPrompt = rawStoredPrompt.trim();
+
   const homeDir = workspaceDir || config.getDefaultWorkspaceDir();
   let skills: Awaited<ReturnType<typeof filterEligibleSkills>> = [];
   try {
@@ -90,15 +101,10 @@ export async function activeAgentSystemPrompt(
   } catch {
     skills = [];
   }
-  const storedPrompt =
-    typeof agent.system_prompt === "string" && agent.system_prompt.trim()
-      ? agent.system_prompt.trim()
-      : "";
   const tools = chatAgentToolNames(agent, messages, options);
   const sandboxInfo = getSandboxPromptInfo(homeDir);
   return (
-    AGENT_TRANSITION_AUTHORITY +
-    "\n\n" +
+    (promptMode === "agent-lean" ? "" : AGENT_TRANSITION_AUTHORITY + "\n\n") +
     buildSystemPrompt({
       workspaceDir: homeDir,
       agentData: {
@@ -106,11 +112,12 @@ export async function activeAgentSystemPrompt(
         config: agent.config as string | undefined,
       },
       config: {},
+      promptMode,
       modelDisplay: agent.model || "MiniMax-M2.5",
       tools,
       executionMode: agent.type === "planner" ? "plan" : "execute",
       skills,
-      contextFiles: getBootstrapContextFiles(homeDir),
+      contextFiles: promptMode === "agent-lean" ? [] : getBootstrapContextFiles(homeDir),
       sandboxInfo,
       runtimeInfo: {
         agentId: agent.id,
@@ -140,7 +147,10 @@ export async function applyActiveAgentToSession(
     options
   );
   const latest = session.messages.filter((message) => message.role === "system").at(-1);
-  const transition = `${INSTRUCTION_UPDATE}
+  const transition =
+    agentPromptMode(agent) === "agent-strict-only"
+      ? prompt
+      : `${INSTRUCTION_UPDATE}
 This trusted update supersedes earlier agent-specific identity, instructions, and tool availability. Preserve all platform safety instructions. Follow the latest update when agent-specific instructions conflict.
 
 ${prompt}`;

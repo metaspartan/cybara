@@ -104,6 +104,12 @@ function buildConfig(formData: FormData, existing?: unknown): Record<string, unk
     delete config.model_params;
   }
   config.tool_profile = (formData.get("tool_profile") as string) || "full";
+  const promptMode = String(formData.get("prompt_mode") || "full");
+  if (["full", "minimal", "none", "agent-lean", "agent-strict-only"].includes(promptMode)) {
+    config.promptMode = promptMode;
+  } else {
+    delete config.promptMode;
+  }
   const imageInput = (formData.get("image_input") as string) || "auto";
   if (imageInput === "enabled" || imageInput === "disabled") {
     config.image_input = imageInput;
@@ -704,6 +710,23 @@ function AgentModal({
                     | undefined) ?? "")
                 : ""
             }
+          />
+
+          <Select
+            label="System Prompt Mode"
+            name="prompt_mode"
+            defaultValue={
+              typeof parseAgentConfig(initialData?.config).promptMode === "string"
+                ? String(parseAgentConfig(initialData?.config).promptMode)
+                : "full"
+            }
+            options={[
+              { value: "full", label: "Full platform prompt" },
+              { value: "minimal", label: "Minimal platform prompt" },
+              { value: "none", label: "No platform prompt (fallback)" },
+              { value: "agent-lean", label: "Agent lean" },
+              { value: "agent-strict-only", label: "Agent strict only" },
+            ]}
           />
 
           <Textarea
