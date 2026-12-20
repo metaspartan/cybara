@@ -1869,7 +1869,7 @@ export async function handleRequest(req: {
     };
   }
 
-  const { routeKey, params } = findRoute(method, path);
+  const { routeKey, params } = routeMatcher.match(method, path);
 
   for (const [key, value] of url.searchParams.entries()) {
     params[key] = value;
@@ -1995,11 +1995,4 @@ export async function handleRequest(req: {
       },
     };
   }
-}
-
-function findRoute(
-  method: string,
-  path: string
-): { routeKey: string | null; params: Record<string, string> } {
-  return routeMatcher.match(method, path);
 }
