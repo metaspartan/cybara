@@ -414,7 +414,12 @@ class MCPServerManager extends EventEmitter {
     }
     if (!response.ok) {
       // The server no longer knows our session (e.g. it restarted): re-initialize, then retry this request once.
-      if (instance.httpSessionId && (response.status === 400 || response.status === 404) && method !== "initialize" && !reinitialized) {
+      if (
+        instance.httpSessionId &&
+        (response.status === 400 || response.status === 404) &&
+        method !== "initialize" &&
+        !reinitialized
+      ) {
         await this.reinitializeHttpSession(instance);
         return this.httpRpc(instance, method, params, notification, retryAuthorization, true);
       }
