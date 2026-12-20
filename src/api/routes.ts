@@ -178,6 +178,8 @@ import {
 } from "./routes/_shared";
 import { accountConnectorRoutes } from "./routes/account-connectors";
 import { browserSupervisionRoutes } from "./routes/browser-supervision";
+import { dreamRoutes } from "./routes/dream";
+import { memoryImageRoutes } from "./routes/memory-images";
 import { evalRoutes } from "./routes/evals";
 import { externalTelemetryRoutes } from "./routes/external-telemetry";
 import { getProcessMemoryUsage, healthRoutes } from "./routes/health";
@@ -263,6 +265,7 @@ const CONFIG_VALUE_SETTERS: Record<string, (value: unknown) => void> = {
   web_tool_url_policy: (value) => config.setWebToolUrlPolicy(value),
   sensitive_file_policy: (value) => config.setSensitiveFilePolicy(value),
   memory: (value) => config.setMemoryBehaviorSettings(value),
+  memory_dream: (value) => config.setMemoryDreamSettings(value),
   llm_timeouts: (value) => config.setLlmTimeoutSettings(value),
   memory_provider: (value) => config.setMemoryProviderSettings(value),
   token_optimization: (value) => config.setTokenOptimizationSettings(value),
@@ -282,6 +285,8 @@ const routes: Record<string, RouteHandler> = {
   ...toolCapabilityPolicyRoutes,
   ...toolProfileRoutes,
   ...decisionRoutes,
+  ...dreamRoutes,
+  ...memoryImageRoutes,
   ...browserSupervisionRoutes,
   ...ideLspRoutes,
   ...runtimeRoutes,
@@ -373,6 +378,7 @@ const routes: Record<string, RouteHandler> = {
     sandbox_runtime: redactSandboxRuntimeConfig(config.getSandboxRuntime()),
     workspace_indexer: config.getWorkspaceIndexerSettings(),
     memory: config.getMemoryBehaviorSettings(),
+    memory_dream: config.getMemoryDreamSettings(),
     llm_timeouts: config.getLlmTimeoutSettings(),
     memory_provider: redactMemoryProviderSettings(config.getMemoryProviderSettings()),
     token_optimization: config.getTokenOptimizationSettings(),
@@ -882,8 +888,12 @@ const routes: Record<string, RouteHandler> = {
     return await handleMemoryList();
   },
   "POST /api/memory": async (body) => {
-    const data = body as { file?: string; content?: string };
-    return await handleMemoryCreate(data.file || "", data.content || "");
+    const data = body as {
+      file?: string;
+      content?: string;
+      images?: Array<{ alt?: string; url?: string }>;
+    };
+    return await handleMemoryCreate(data.file || "", data.content || "", data.images);
   },
   "GET /api/memory/search": async (_body, params) => {
     return await handleMemorySearch(params!.query || "");

@@ -1,5 +1,21 @@
 export const QWEN_TOKEN_PLAN_MODELS = [
   {
+    id: "qwen4-max",
+    name: "Qwen4 Max",
+    context: 1000000,
+    maxTokens: 65536,
+    reasoning: true,
+    input: ["text", "image"],
+  },
+  {
+    id: "qwen4-35b-a3b",
+    name: "Qwen4 35B-A3B",
+    context: 1000000,
+    maxTokens: 65536,
+    reasoning: true,
+    input: ["text", "image"],
+  },
+  {
     id: "qwen4-max-preview",
     name: "Qwen4 Max (Preview)",
     context: 1000000,
@@ -58,6 +74,22 @@ export const QWEN_TOKEN_PLAN_MODELS = [
 ] as const;
 
 export const QWENCLOUD_TOKEN_PLAN_MODELS = [
+  {
+    id: "qwen4-max",
+    name: "Qwen4 Max",
+    context: 1000000,
+    maxTokens: 65536,
+    reasoning: true,
+    input: ["text", "image"],
+  },
+  {
+    id: "qwen4-35b-a3b",
+    name: "Qwen4 35B-A3B",
+    context: 1000000,
+    maxTokens: 65536,
+    reasoning: true,
+    input: ["text", "image"],
+  },
   {
     id: "qwen4-max-preview",
     name: "Qwen4 Max (Preview)",
@@ -149,6 +181,22 @@ export const QWENCLOUD_TOKEN_PLAN_MODELS = [
 ] as const;
 
 export const QWENCLOUD_PAYG_MODELS = [
+  {
+    id: "qwen4-max",
+    name: "Qwen4 Max",
+    context: 1000000,
+    maxTokens: 65536,
+    reasoning: true,
+    input: ["text", "image"],
+  },
+  {
+    id: "qwen4-35b-a3b",
+    name: "Qwen4 35B-A3B",
+    context: 1000000,
+    maxTokens: 65536,
+    reasoning: true,
+    input: ["text", "image"],
+  },
   {
     id: "qwen3.7-plus",
     name: "Qwen3.7 Plus",

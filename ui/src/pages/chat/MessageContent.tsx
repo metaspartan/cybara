@@ -144,7 +144,7 @@ function InlineCodeSnippet({
   );
 }
 
-export function DiffCodeBlock({
+const DiffCodeBlockComponent = function DiffCodeBlock({
   code,
   fill = false,
   className,
@@ -153,54 +153,56 @@ export function DiffCodeBlock({
   fill?: boolean;
   className?: string;
 }) {
-  const lines = code.split(/\r?\n/);
-
-  const lineMeta = lines.map((line) => {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("diff --git") || trimmed.startsWith("index ")) {
+  const { lines, lineMeta } = useMemo(() => {
+    const parsedLines = code.split(/\r?\n/);
+    const meta = parsedLines.map((line) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("diff --git") || trimmed.startsWith("index ")) {
+        return {
+          prefix: "·",
+          rowClass: "bg-white/[0.02]",
+          numberClass: "text-gray-500",
+          markerClass: "text-gray-400",
+          textClass: "text-gray-300",
+        };
+      }
+      if (trimmed.startsWith("@@") || trimmed.startsWith("+++ ") || trimmed.startsWith("--- ")) {
+        return {
+          prefix: "↕",
+          rowClass: "bg-blue-500/10",
+          numberClass: "text-blue-300/80",
+          markerClass: "text-blue-300",
+          textClass: "text-blue-200",
+        };
+      }
+      if (line.startsWith("+")) {
+        return {
+          prefix: "+",
+          rowClass: "bg-green-500/12",
+          numberClass: "text-green-300/80",
+          markerClass: "text-green-300",
+          textClass: "text-green-200",
+        };
+      }
+      if (line.startsWith("-")) {
+        return {
+          prefix: "−",
+          rowClass: "bg-red-500/12",
+          numberClass: "text-red-300/80",
+          markerClass: "text-red-300",
+          textClass: "text-red-200",
+        };
+      }
       return {
-        prefix: "·",
-        rowClass: "bg-white/[0.02]",
+        prefix: " ",
+        rowClass: "",
         numberClass: "text-gray-500",
         markerClass: "text-gray-400",
         textClass: "text-gray-300",
       };
-    }
-    if (trimmed.startsWith("@@") || trimmed.startsWith("+++ ") || trimmed.startsWith("--- ")) {
-      return {
-        prefix: "↕",
-        rowClass: "bg-blue-500/10",
-        numberClass: "text-blue-300/80",
-        markerClass: "text-blue-300",
-        textClass: "text-blue-200",
-      };
-    }
-    if (line.startsWith("+")) {
-      return {
-        prefix: "+",
-        rowClass: "bg-green-500/12",
-        numberClass: "text-green-300/80",
-        markerClass: "text-green-300",
-        textClass: "text-green-200",
-      };
-    }
-    if (line.startsWith("-")) {
-      return {
-        prefix: "−",
-        rowClass: "bg-red-500/12",
-        numberClass: "text-red-300/80",
-        markerClass: "text-red-300",
-        textClass: "text-red-200",
-      };
-    }
-    return {
-      prefix: " ",
-      rowClass: "",
-      numberClass: "text-gray-500",
-      markerClass: "text-gray-400",
-      textClass: "text-gray-300",
-    };
-  });
+    });
+    return { lines: parsedLines, lineMeta: meta };
+  }, [code]);
 
   return (
     <div
@@ -245,9 +247,17 @@ export function DiffCodeBlock({
       </div>
     </div>
   );
-}
+};
 
-function SyntaxCodeBlock({ code, language }: { code: string; language: string }) {
+export const DiffCodeBlock = memo(DiffCodeBlockComponent);
+
+const SyntaxCodeBlock = memo(function SyntaxCodeBlock({
+  code,
+  language,
+}: {
+  code: string;
+  language: string;
+}) {
   const displayLanguage = language === "plaintext" ? "text" : language;
   const lineCount = code ? code.split(/\r?\n/).length : 0;
   return (
@@ -281,7 +291,7 @@ function SyntaxCodeBlock({ code, language }: { code: string; language: string })
       </Highlight>
     </div>
   );
-}
+});
 
 type MarkdownPreProps = ComponentPropsWithoutRef<"pre">;
 type MarkdownCodeProps = ComponentPropsWithoutRef<"code"> & { inline?: boolean };

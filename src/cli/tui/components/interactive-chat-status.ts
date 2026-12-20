@@ -11,6 +11,52 @@ import {
   type TUIStreamStatus,
 } from "../status-stream";
 
+const STREAM_TOKEN_BATCH_MS = 32;
+
+export interface StreamDeltaBatcher {
+  push: (delta: string) => void;
+  flush: () => void;
+  clear: () => void;
+  dispose: () => void;
+}
+
+export function createStreamDeltaBatcher(
+  onFlush: (chunk: string) => void,
+  intervalMs = STREAM_TOKEN_BATCH_MS
+): StreamDeltaBatcher {
+  let buffered = "";
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const flush = (): void => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (!buffered) return;
+    const chunk = buffered;
+    buffered = "";
+    onFlush(chunk);
+  };
+
+  const clear = (): void => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    buffered = "";
+  };
+
+  const push = (delta: string): void => {
+    if (!delta) return;
+    buffered += delta;
+    if (timer === null) {
+      timer = setTimeout(flush, Math.max(0, intervalMs));
+    }
+  };
+
+  return { push, flush, clear, dispose: clear };
+}
+
 interface InteractiveChatStatusOptions {
   apiBase: string;
   apiKey?: string | null;
@@ -82,9 +128,13 @@ export function useInteractiveChatStatus({
 
   React.useEffect(() => {
     const controller = new AbortController();
+    const tokenBatcher = createStreamDeltaBatcher((chunk) => {
+      setStreamingText((current) => current + chunk);
+    });
     const appendStatusActivity = (event: TUIStatusStreamEvent): void => {
       const activeSessionId = sessionIdRef.current;
       if (event.type === "snapshot") {
+        tokenBatcher.flush();
         setQueuedTurnHandoff((current) =>
           reconcileQueuedTurnHandoff(current, event, activeSessionId)
         );
@@ -107,9 +157,10 @@ export function useInteractiveChatStatus({
       }
       if (event.sessionId !== activeSessionId) return;
       if (event.type === "assistant_token") {
-        setStreamingText((current) => current + event.delta);
+        tokenBatcher.push(event.delta);
         return;
       }
+      tokenBatcher.flush();
       setQueuedTurnHandoff((current) =>
         reconcileQueuedTurnHandoff(current, event, activeSessionId)
       );
@@ -117,7 +168,10 @@ export function useInteractiveChatStatus({
       setStreamDetail(
         event.detail && !isProviderRecoveryStatusLabel(event.detail) ? event.detail : ""
       );
-      if (isDelegatedWaitStatusLabel(event.detail)) setStreamingText("");
+      if (isDelegatedWaitStatusLabel(event.detail)) {
+        tokenBatcher.clear();
+        setStreamingText("");
+      }
       if (!event.toolPhase && !event.toolName) return;
       const phase = event.toolPhase || (event.status === "error" ? "error" : "result");
       const id = event.toolCallId || `${event.toolName || "activity"}-${event.timestamp}`;
@@ -152,7 +206,10 @@ export function useInteractiveChatStatus({
         setStreamDetail(detail || "Reconnecting to gateway");
       },
     });
-    return () => controller.abort();
+    return () => {
+      tokenBatcher.dispose();
+      controller.abort();
+    };
   }, [apiBase, apiKey, gatewayPassword, sessionIdRef]);
 
   return {

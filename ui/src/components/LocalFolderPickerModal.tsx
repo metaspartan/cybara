@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, Folder, FolderOpen, Loader2, RefreshCw } from "lucide-react";
+import { ChevronLeft, Folder, FolderOpen, Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Button, Input, Modal } from "@/components/ui";
@@ -44,7 +44,6 @@ export function LocalFolderPickerModal({
   const [loading, setLoading] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
   const folders = useMemo(() => directoryEntries(result?.entries ?? []), [result]);
   const canGoUp = !!parentPath(path);
 
@@ -85,7 +84,7 @@ export function LocalFolderPickerModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, path, refreshKey]);
+  }, [isOpen, path]);
 
   async function selectCurrentPath() {
     const selected = (result?.path || draftPath || path).trim();
@@ -140,19 +139,6 @@ export function LocalFolderPickerModal({
           <div className="min-w-0 flex-1 truncate text-center font-mono text-xs text-gray-400">
             {result?.path || path}
           </div>
-          <button
-            type="button"
-            onClick={() => setRefreshKey((value) => value + 1)}
-            disabled={loading}
-            className="inline-flex items-center gap-2 rounded-lg px-2 py-1 text-xs text-gray-300 transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {loading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            Refresh
-          </button>
         </div>
 
         <div className="max-h-[360px] min-h-[240px] overflow-y-auto rounded-xl border border-white/10 bg-black/20 p-2">

@@ -8,6 +8,8 @@ import {
   healthNotice,
   keybindNotice,
   parseTurnIndex,
+  perfNotice,
+  pqcNotice,
   readForkSessionId,
   resolveRewindTarget,
   revertRequestBody,
@@ -192,6 +194,34 @@ describe("tui diagnostic notices", () => {
     expect(backupNotice({ backups: [] })).toBe("No checkpoints found.");
     expect(backupNotice(null)).toBe("No checkpoints found.");
   });
+
+  test("pqc and perf notices format post-quantum and runtime metrics", () => {
+    const pqc = pqcNotice({
+      enabled: true,
+      suite: "X25519+ML-KEM-768+ML-DSA-65/AES-256-GCM/HKDF-SHA-512",
+      kem: { algorithm: "X25519+ML-KEM-768", standard: "NIST FIPS 203" },
+      signature: { algorithm: "ML-DSA-65", standard: "NIST FIPS 204" },
+      symmetric: { cipher: "AES-256-GCM", key_backup_kdf: "scrypt" },
+    });
+    expect(pqc).toContain("Post-Quantum Cryptography: ENABLED");
+    expect(pqc).toContain("ML-KEM-768");
+    expect(pqc).toContain("ML-DSA-65");
+
+    const perf = perfNotice(
+      { checks: { memory: { rss: 256, heapUsed: 96 }, system: { cpuUsagePct: 14 } } },
+      { messageCount: 12, markdownCache: { entries: 40, maxEntries: 512, hits: 80, misses: 20 } }
+    );
+    expect(perf).toContain("Performance & Runtime Metrics");
+    expect(perf).toContain("12 messages in session");
+    expect(perf).toContain("80% hit rate");
+    expect(perf).toContain("256 MB RSS");
+
+    const healthWithPqc = healthNotice({
+      status: "healthy",
+      post_quantum: { enabled: true, suite: "X25519+ML-KEM-768" },
+    });
+    expect(healthWithPqc).toContain("Post-quantum: enabled (X25519+ML-KEM-768)");
+  });
 });
 
 describe("runTuiSessionCommand dispatch", () => {
@@ -341,6 +371,33 @@ describe("runTuiSessionCommand dispatch", () => {
     });
     expect(noTurns.notice).toBe("No turns to act on yet.");
   });
+
+  test("/pqc and /perf fetch gateway metadata and degrade gracefully", async () => {
+    const pqcMock = fakeFetch({
+      enabled: true,
+      suite: "X25519+ML-KEM-768+ML-DSA-65/AES-256-GCM/HKDF-SHA-512",
+    });
+    const pqcResult = await runTuiSessionCommand({
+      ...base,
+      fetchAPI: pqcMock.fetchAPI,
+      argument: "",
+      command: "pqc",
+    });
+    expect(pqcResult.handled).toBe(true);
+    expect(pqcMock.calls[0]?.path).toBe("/api/security/pqc");
+    expect(pqcResult.notice).toContain("Post-Quantum Cryptography: ENABLED");
+
+    const perfMock = fakeFetch({ checks: { memory: { rss: 120, heapUsed: 44 } } });
+    const perfResult = await runTuiSessionCommand({
+      ...base,
+      fetchAPI: perfMock.fetchAPI,
+      argument: "",
+      command: "perf",
+    });
+    expect(perfResult.handled).toBe(true);
+    expect(perfMock.calls[0]?.path).toBe("/api/health");
+    expect(perfResult.notice).toContain("Performance & Runtime Metrics");
+  });
 });
 
 describe("tui command catalog", () => {
@@ -355,6 +412,8 @@ describe("tui command catalog", () => {
       "/theme",
       "/doctor",
       "/health",
+      "/pqc",
+      "/perf",
       "/cost",
       "/keybinds",
     ]) {

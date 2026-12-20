@@ -108,19 +108,34 @@ describe("index.css design-system utilities", () => {
     expect(store).toContain('{ value: "oled", label: "OLED Black"');
     expect(store).toContain('{ value: "deep-ocean", label: "Deep Ocean"');
     expect(store).toContain('{ value: "burgundy", label: "Burgundy"');
+    expect(store).toContain('{ value: "nord", label: "Nord"');
+    expect(store).toContain('{ value: "synthwave", label: "Synthwave"');
+    expect(store).toContain('{ value: "espresso", label: "Espresso"');
+    expect(store).toContain('{ value: "sunrise", label: "Sunrise"');
     expect(css).toMatch(/html\[data-theme-mode="graphite"\][\s\S]*--surface-backdrop:\s*#171717/);
     expect(css).toMatch(/html\[data-theme-mode="graphite"\][\s\S]*--surface-raised:\s*#2b2b2b/);
     expect(css).toMatch(/html\[data-theme-mode="oled"\][\s\S]*--surface-backdrop:\s*#000000/);
     expect(css).toMatch(/html\[data-theme-mode="deep-ocean"\][\s\S]*--surface-panel:\s*#0b1a1d/);
     expect(css).toMatch(/html\[data-theme-mode="burgundy"\][\s\S]*--surface-panel:\s*#211116/);
+    expect(css).toMatch(/html\[data-theme-mode="nord"\][\s\S]*--surface-panel:\s*#242a35/);
+    expect(css).toMatch(/html\[data-theme-mode="synthwave"\][\s\S]*--surface-panel:\s*#171029/);
+    expect(css).toMatch(/html\[data-theme-mode="espresso"\][\s\S]*--surface-panel:\s*#1b1512/);
+    expect(css).toMatch(/html\[data-theme-mode="sunrise"\][\s\S]*--surface-backdrop:\s*#fbf6f0/);
     expect(previews).toMatch(/graphite:\s*\{[\s\S]*?background:\s*"#171717"/);
     expect(previews).toMatch(/oled:\s*\{[\s\S]*?background:\s*"#000000"/);
     expect(previews).toContain('"deep-ocean": {');
     expect(previews).toMatch(/burgundy:\s*\{[\s\S]*?background:\s*"#160b0e"/);
+    expect(previews).toMatch(/nord:\s*\{[\s\S]*?background:\s*"#1b2029"/);
+    expect(previews).toMatch(/synthwave:\s*\{[\s\S]*?background:\s*"#0e0919"/);
+    expect(previews).toMatch(/espresso:\s*\{[\s\S]*?background:\s*"#120e0c"/);
+    expect(previews).toMatch(/sunrise:\s*\{[\s\S]*?background:\s*"#fbf6f0"/);
     expect(terminal).toContain('graphite: "#171717"');
     expect(terminal).toContain('oled: "#000000"');
     expect(terminal).toContain('"deep-ocean": "#061012"');
     expect(terminal).toContain('burgundy: "#160b0e"');
+    expect(terminal).toContain('nord: "#1b2029"');
+    expect(terminal).toContain('synthwave: "#0e0919"');
+    expect(terminal).toContain('espresso: "#120e0c"');
   });
 
   test("uses theme-aware neutral tokens for chat and workspace actions", () => {

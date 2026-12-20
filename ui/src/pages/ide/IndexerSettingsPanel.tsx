@@ -293,30 +293,6 @@ export function IndexerSettingsPanel({
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => fetchEmbeddingCatalog()}
-            disabled={
-              embeddingCatalogLoading || embeddingRuntimeActionLoading || embeddingRuntimeLoading
-            }
-            className="h-7 px-2 text-xs"
-          >
-            Refresh Models
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => fetchEmbeddingRuntimeStatus()}
-            disabled={embeddingRuntimeLoading || embeddingRuntimeActionLoading}
-            className="h-7 px-2 text-xs"
-          >
-            {embeddingRuntimeLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              "Refresh Runtime"
-            )}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
             onClick={() => loadEmbeddingRuntime()}
             disabled={
               !canManageLocalRuntime || embeddingRuntimeActionLoading || embeddingRuntimeLoading

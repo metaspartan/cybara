@@ -206,9 +206,24 @@ export function composerWindow(value: string, cursor: number, maxLines: number):
   return window;
 }
 
+const TRANSCRIPT_WINDOW_CACHE_LIMIT = 256;
+const TRANSCRIPT_WINDOW_MAX_CACHE_CHARS = 32768;
+const transcriptWindowCache = new Map<string, TranscriptLine[]>();
+
+function isAsciiText(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) > 0x7f) return false;
+  }
+  return true;
+}
+
+function terminalCharacterCount(value: string): number {
+  return isAsciiText(value) ? value.length : Array.from(value).length;
+}
+
 function terminalLineRows(line: TranscriptLine, maxColumns: number): number {
   if (!Number.isFinite(maxColumns)) return 1;
-  return Math.max(1, Math.ceil(Math.max(1, Array.from(line.text).length) / maxColumns));
+  return Math.max(1, Math.ceil(Math.max(1, terminalCharacterCount(line.text)) / maxColumns));
 }
 
 function terminalLineFragment(
@@ -218,6 +233,16 @@ function terminalLineFragment(
   tail: boolean
 ): TranscriptLine {
   const characters = Math.max(1, maxColumns * rows);
+  if (isAsciiText(line.text)) {
+    if (line.text.length <= characters) return line;
+    if (characters === 1) return { ...line, text: "…" };
+    return {
+      ...line,
+      text: tail
+        ? `…${line.text.slice(-(characters - 1))}`
+        : `${line.text.slice(0, characters - 1)}…`,
+    };
+  }
   const values = Array.from(line.text);
   if (values.length <= characters) return line;
   if (characters === 1) return { ...line, text: "…" };
@@ -234,27 +259,42 @@ function terminalWindowSide(
   maxColumns: number,
   rowBudget: number,
   tail: boolean
-): TranscriptLine[] {
-  if (rowBudget <= 0) return [];
+): { selected: TranscriptLine[]; consumedCount: number } {
+  if (rowBudget <= 0 || lines.length === 0) return { selected: [], consumedCount: 0 };
   const selected: TranscriptLine[] = [];
   let remaining = rowBudget;
-  const indexes = tail
-    ? Array.from({ length: lines.length }, (_, index) => lines.length - index - 1)
-    : Array.from({ length: lines.length }, (_, index) => index);
-  for (const index of indexes) {
+  let consumedCount = 0;
+  if (tail) {
+    for (let index = lines.length - 1; index >= 0 && remaining > 0; index -= 1) {
+      const line = lines[index];
+      if (!line) continue;
+      const rows = terminalLineRows(line, maxColumns);
+      if (rows <= remaining) {
+        selected.push(line);
+        remaining -= rows;
+        consumedCount += 1;
+      } else {
+        selected.push(terminalLineFragment(line, maxColumns, remaining, true));
+        remaining = 0;
+      }
+    }
+    selected.reverse();
+    return { selected, consumedCount };
+  }
+  for (let index = 0; index < lines.length && remaining > 0; index += 1) {
     const line = lines[index];
     if (!line) continue;
     const rows = terminalLineRows(line, maxColumns);
     if (rows <= remaining) {
       selected.push(line);
       remaining -= rows;
+      consumedCount += 1;
     } else {
-      selected.push(terminalLineFragment(line, maxColumns, remaining, tail));
+      selected.push(terminalLineFragment(line, maxColumns, remaining, false));
       remaining = 0;
     }
-    if (remaining <= 0) break;
   }
-  return tail ? selected.reverse() : selected;
+  return { selected, consumedCount };
 }
 
 export function transcriptWindow(
@@ -263,6 +303,19 @@ export function transcriptWindow(
   maxColumns = Number.POSITIVE_INFINITY,
   hiddenText = "… more content hidden · /expand shows more"
 ): TranscriptLine[] {
+  const limit = Math.max(1, maxLines);
+  const columns = Number.isFinite(maxColumns) ? Math.max(12, Math.floor(maxColumns)) : maxColumns;
+  const cacheable = content.length <= TRANSCRIPT_WINDOW_MAX_CACHE_CHARS;
+  const cacheKey = cacheable ? `${limit}:${columns}:${hiddenText}\u0000${content}` : "";
+  if (cacheable) {
+    const cached = transcriptWindowCache.get(cacheKey);
+    if (cached) {
+      transcriptWindowCache.delete(cacheKey);
+      transcriptWindowCache.set(cacheKey, cached);
+      return cached;
+    }
+  }
+
   let inCode = false;
   const sourceLines = content
     .replace(/\r\n/g, "\n")
@@ -279,31 +332,45 @@ export function transcriptWindow(
         language: fence[1] || undefined,
       };
     });
-  const limit = Math.max(1, maxLines);
-  const columns = Number.isFinite(maxColumns) ? Math.max(12, Math.floor(maxColumns)) : maxColumns;
-  const renderedRows = sourceLines.reduce(
-    (total, line) => total + terminalLineRows(line, columns),
-    0
-  );
-  if (renderedRows <= limit) return sourceLines;
-  const contentRows = Math.max(1, limit - 1);
-  const headRows = Math.ceil(contentRows / 2);
-  const tailRows = Math.floor(contentRows / 2);
-  const head = terminalWindowSide(sourceLines, columns, headRows, false);
-  const usedHeadIndexes = new Set(
-    head.map((line) => sourceLines.indexOf(line)).filter((index) => index >= 0)
-  );
-  const tailSource = sourceLines.filter((_, index) => !usedHeadIndexes.has(index));
-  const tail = terminalWindowSide(tailSource, columns, tailRows, true);
-  return [
-    ...head,
-    {
-      text: hiddenText,
-      code: false,
-      hidden: true,
-    },
-    ...tail,
-  ];
+
+  let renderedRows = 0;
+  for (const line of sourceLines) {
+    renderedRows += terminalLineRows(line, columns);
+    if (renderedRows > limit) break;
+  }
+
+  let result: TranscriptLine[];
+  if (renderedRows <= limit) {
+    result = sourceLines;
+  } else {
+    const contentRows = Math.max(1, limit - 1);
+    const headRows = Math.ceil(contentRows / 2);
+    const tailRows = Math.floor(contentRows / 2);
+    const headResult = terminalWindowSide(sourceLines, columns, headRows, false);
+    const tailSource =
+      headResult.consumedCount > 0 ? sourceLines.slice(headResult.consumedCount) : sourceLines;
+    const tailResult = terminalWindowSide(tailSource, columns, tailRows, true);
+    result = [
+      ...headResult.selected,
+      {
+        text: hiddenText,
+        code: false,
+        hidden: true,
+      },
+      ...tailResult.selected,
+    ];
+  }
+
+  if (cacheable) {
+    if (transcriptWindowCache.size >= TRANSCRIPT_WINDOW_CACHE_LIMIT) {
+      const oldestKey = transcriptWindowCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        transcriptWindowCache.delete(oldestKey);
+      }
+    }
+    transcriptWindowCache.set(cacheKey, result);
+  }
+  return result;
 }
 
 export function clipboardCandidates(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[][] {

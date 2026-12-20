@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BUN_VERSION: "1.4.4"
+  BUN_VERSION: "1.4.5"
   PUPPETEER_SKIP_DOWNLOAD: "true"
   SKIP_SPAWN_TESTS: "1"
 
@@ -80,7 +80,7 @@ jobs:
 
   native-macos:
     name: Native macOS
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -94,7 +94,6 @@ jobs:
 
   darwin-x64-cli-build:
     name: Build CLI darwin-x64
-    if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -128,7 +127,6 @@ jobs:
 
   darwin-x64-cli-smoke:
     name: Smoke CLI darwin-x64
-    if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: darwin-x64-cli-build
     runs-on: macos-26
     timeout-minutes: 10

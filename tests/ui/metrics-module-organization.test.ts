@@ -18,8 +18,7 @@ describe("metrics module organization", () => {
     expect(page).toContain("useMetricsSnapshot");
     expect(page).not.toContain("useMetricsTokenAnalysis");
     expect(page).toContain('aria-label="Metric sections"');
-    expect(page).toContain("queryClient.refetchQueries");
-    expect(page).toContain('aria-label="Refresh metrics"');
+    expect(page).not.toContain('aria-label="Refresh metrics"');
     expect(page).toContain("overview.fileOperations.filesSearched");
     expect(page).toContain('label="Tool Calls"');
     expect(components).toContain("export function SessionRuntimeTable");

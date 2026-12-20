@@ -43,9 +43,10 @@ describe("computer-use driver runtime", () => {
   });
 
   test("pins release assets and checksums for each platform", () => {
+    expect(CUA_DRIVER_VERSION).toBe("0.76.3");
     expect(getCuaDriverRelease("darwin-arm64")).toEqual({
       asset: `cua-driver-rs-${CUA_DRIVER_VERSION}-darwin-universal-binary.tar.gz`,
-      sha256: "43a78c1789c6f0fff12f87b5d4089e4d4da5f256832ca9a7c5f5fdaa79ba76d4",
+      sha256: "8539eea9a9986ae76a897b0ce0c274a922398c9eb0c49039c5c1fdd11b5860ab",
     });
     expect(getCuaDriverRelease("windows-x64").asset).toEndWith("windows-x86_64-binary.zip");
     expect(getCuaDriverRelease("linux-arm64").asset).toEndWith("linux-arm64-binary.tar.gz");

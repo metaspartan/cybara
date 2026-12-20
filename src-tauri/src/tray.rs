@@ -1,6 +1,7 @@
 use serde::Deserialize;
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
@@ -13,6 +14,8 @@ pub struct UpdateMenu(pub std::sync::Mutex<MenuItem<tauri::Wry>>);
 
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(300);
 const UPDATE_FIRST_CHECK_DELAY: Duration = Duration::from_secs(1);
+const USAGE_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+static LAST_TRAY_BADGE_STATE: AtomicU8 = AtomicU8::new(0);
 
 fn macos_template_icon(source: &tauri::image::Image) -> tauri::image::Image<'static> {
     let mut rgba = source.rgba().to_vec();
@@ -150,7 +153,11 @@ pub fn apply_update_state(app: &AppHandle, snapshot: &DesktopUpdateSnapshot) {
     }
     if let Some(tray) = app.tray_by_id("cybara-tray") {
         let _ = tray.set_tooltip(Some(update_tooltip_text(snapshot)));
-        if let Some(base) = app.default_window_icon() {
+        let desired_badge_state = if available || busy { 2 } else { 1 };
+        if LAST_TRAY_BADGE_STATE.swap(desired_badge_state, Ordering::Relaxed)
+            != desired_badge_state
+            && let Some(base) = app.default_window_icon()
+        {
             let _ = tray.set_icon(Some(tray_image(base, available || busy)));
             let _ = tray.set_icon_as_template(cfg!(target_os = "macos"));
         }
@@ -226,11 +233,28 @@ fn show_route(app: &AppHandle, route: &str) {
     show_main_window(app);
 }
 
+fn connect_tray_stream(addr: &str) -> Result<TcpStream, String> {
+    let mut last_error = String::from("invalid gateway address");
+    let resolved = addr.to_socket_addrs().map_err(|error| error.to_string())?;
+    for socket_addr in resolved {
+        match TcpStream::connect_timeout(&socket_addr, USAGE_CONNECT_TIMEOUT) {
+            Ok(stream) => {
+                let _ = stream.set_nodelay(true);
+                return Ok(stream);
+            }
+            Err(error) => {
+                last_error = error.to_string();
+            }
+        }
+    }
+    Err(last_error)
+}
+
 fn read_http_body(
     endpoint: &crate::gateway::GatewayEndpoint,
     path: &str,
 ) -> Result<String, String> {
-    let mut stream = TcpStream::connect(&endpoint.addr).map_err(|error| error.to_string())?;
+    let mut stream = connect_tray_stream(&endpoint.addr)?;
     let _ = stream.set_read_timeout(Some(USAGE_REQUEST_TIMEOUT));
     let _ = stream.set_write_timeout(Some(USAGE_REQUEST_TIMEOUT));
     let authorization = cybara_api_key()
@@ -493,20 +517,25 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     start_update_check(app.handle());
     let app_handle = app.handle().clone();
     std::thread::spawn(move || {
+        let mut last_connected: Option<bool> = None;
         loop {
             let endpoint = crate::gateway_endpoint(&app_handle);
-            let label = if crate::gateway::is_compatible_gateway_at(
+            let connected = crate::gateway::is_compatible_gateway_at(
                 &endpoint.addr,
                 env!("CARGO_PKG_VERSION"),
-            ) {
-                "Gateway · Connected"
-            } else {
-                "Gateway · Offline"
-            };
-            let item = gateway_item.clone();
-            let _ = app_handle.run_on_main_thread(move || {
-                let _ = item.set_text(label);
-            });
+            );
+            if last_connected != Some(connected) {
+                last_connected = Some(connected);
+                let label = if connected {
+                    "Gateway · Connected"
+                } else {
+                    "Gateway · Offline"
+                };
+                let item = gateway_item.clone();
+                let _ = app_handle.run_on_main_thread(move || {
+                    let _ = item.set_text(label);
+                });
+            }
             std::thread::sleep(Duration::from_secs(10));
         }
     });
@@ -517,8 +546,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ProviderUsagePlan, ProviderUsageWindow, macos_template_icon, macos_update_template_icon,
-        truncate_label, update_arrow_pixel, update_menu_text, usage_reset_text, usage_window_text,
+        ProviderUsagePlan, ProviderUsageWindow, connect_tray_stream, macos_template_icon,
+        macos_update_template_icon, truncate_label, update_arrow_pixel, update_menu_text,
+        usage_reset_text, usage_window_text,
     };
     use crate::desktop_update::DesktopUpdateSnapshot;
 
@@ -657,5 +687,15 @@ mod tests {
     fn labels_are_unicode_safe() {
         assert_eq!(truncate_label("MiniMax Provider", 7), "MiniMax…");
         assert_eq!(truncate_label("短い名前", 8), "短い名前");
+    }
+
+    #[test]
+    fn connect_tray_stream_fails_fast_on_unused_port() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe listener");
+        let unused_addr = listener.local_addr().expect("probe addr").to_string();
+        drop(listener);
+        let started = std::time::Instant::now();
+        assert!(connect_tray_stream(&unused_addr).is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
     }
 }

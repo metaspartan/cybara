@@ -134,7 +134,12 @@ describe("app release surface wiring", () => {
 
     expect(workflow).toContain("build-ios:");
     expect(workflow).toContain("name: iOS build");
-    expect(workflow).toContain("runs-on: macos-26");
+    expect(workflow).toContain("runs-on: xcode-27");
+    expect(workflow).toContain("Select and verify Xcode 27 / iOS 27+ SDK");
+    expect(workflow).toContain("xcrun --sdk iphoneos --show-sdk-version");
+    expect(workflow).toContain("Clean up iOS signing keychain");
+    expect(workflow).toContain("<key>uploadSymbols</key><true/>");
+    expect(workflow).toContain("<key>manageAppVersionAndBuildNumber</key><false/>");
     expect(workflow).toContain("cd apps/mobile && bunx expo prebuild --platform ios --no-install");
     expect(workflow).toContain("cd apps/mobile/ios && pod install --repo-update");
     expect(workflow).toContain("xcodebuild -list -json");
@@ -271,13 +276,11 @@ describe("app release surface wiring", () => {
     expect(workflow).toContain("path: release/browser-extension/*.zip");
   });
 
-  test("dev CI cross-compiles and smoke-tests the Darwin x64 CLI artifact", () => {
+  test("CI cross-compiles and smoke-tests the Darwin x64 CLI artifact without skipping PRs", () => {
     const workflow = read(".github/workflows/ci.yml");
-    const recoveryCondition =
-      "github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')";
 
     expect(workflow).toContain("darwin-x64-cli-build:");
-    expect(workflow.split(recoveryCondition)).toHaveLength(3);
+    expect(workflow).not.toContain("github.ref == 'refs/heads/dev'");
     expect(workflow).toContain("cd ui && bash ../scripts/ci-install.sh && bun run build");
     expect(workflow).toContain(
       "bun run scripts/build-standalone-cli.ts bun-darwin-x64 cybara-darwin-x64"
@@ -294,7 +297,7 @@ describe("app release surface wiring", () => {
     expect(workflow).toContain("build-native-macos:");
     expect(workflow).toContain("name: Native macOS");
     expect(workflow).toContain("runs-on: ${{ matrix.runner }}");
-    expect(workflow).toContain("runner: macos-26");
+    expect(workflow).toContain("runner: xcode-27");
     expect(workflow).toContain("xcrun --find xctest");
     expect(workflow).toContain("swift test --package-path apps/macos/Cybara");
     expect(workflow).toContain("bun run scripts/package-native-macos.ts");
@@ -312,8 +315,15 @@ describe("app release surface wiring", () => {
           bundleIdentifier?: string;
           buildNumber?: string;
           infoPlist?: {
+            ITSAppUsesNonExemptEncryption?: boolean;
             NSLocalNetworkUsageDescription?: string;
             NSAppTransportSecurity?: { NSAllowsLocalNetworking?: boolean };
+          };
+          privacyManifests?: {
+            NSPrivacyAccessedAPITypes?: Array<{
+              NSPrivacyAccessedAPIType?: string;
+              NSPrivacyAccessedAPITypeReasons?: string[];
+            }>;
           };
         };
         android?: {
@@ -345,12 +355,18 @@ describe("app release surface wiring", () => {
     expect(appJson.expo?.newArchEnabled).toBe(true);
     expect(appJson.expo?.ios?.bundleIdentifier).toBe("com.ck.cybara");
     expect(appJson.expo?.ios?.buildNumber).toBe(String(expectedVersionCode));
+    expect(appJson.expo?.ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(appJson.expo?.ios?.infoPlist?.NSLocalNetworkUsageDescription).toContain(
       "Cybara gateway"
     );
     expect(appJson.expo?.ios?.infoPlist?.NSAppTransportSecurity?.NSAllowsLocalNetworking).toBe(
       true
     );
+    expect(
+      appJson.expo?.ios?.privacyManifests?.NSPrivacyAccessedAPITypes?.map(
+        (entry) => entry.NSPrivacyAccessedAPIType
+      )
+    ).toContain("NSPrivacyAccessedAPICategoryUserDefaults");
     expect(appJson.expo?.android?.package).toBe("com.ck.cybara");
     expect(appJson.expo?.android?.softwareKeyboardLayoutMode).toBe("resize");
     expect(appJson.expo?.android?.versionCode).toBe(expectedVersionCode);

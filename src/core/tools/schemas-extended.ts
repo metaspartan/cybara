@@ -1260,8 +1260,10 @@ ACTIONS:
             "wait",
             "list_apps",
             "focus_app",
+            "batch",
           ],
-          description: "The desktop action to perform.",
+          description:
+            "The desktop action to perform. Use 'batch' with 'actions' to run multiple actions sequentially in one round trip.",
         },
         mode: {
           type: "string",
@@ -1271,7 +1273,11 @@ ACTIONS:
         app: { type: "string", description: "App name/bundle id, or 'screen'/'desktop'." },
         element: {
           type: "number",
-          description: "1-based SOM element index (preferred over coordinate).",
+          description: "Element index from the captured UI tree (preferred over coordinate).",
+        },
+        elementToken: {
+          type: "string",
+          description: "Snapshot-scoped element token from capture (for example 's00000001:14').",
         },
         coordinate: {
           type: "array",
@@ -1299,6 +1305,12 @@ ACTIONS:
         captureAfter: {
           type: "boolean",
           description: "Re-capture the screen after the action so the model can verify the result.",
+        },
+        actions: {
+          type: "array",
+          items: { type: "object" },
+          description:
+            "Batched actions for action='batch'. Each item is a computer_use action object; executed sequentially, then one combined capture returns screenshot + structured elements.",
         },
       },
       required: ["action"],

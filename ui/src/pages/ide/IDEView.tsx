@@ -25,6 +25,8 @@ import {
   X,
   Zap,
   CircleAlert,
+  PanelLeft,
+  WrapText,
 } from "lucide-react";
 import type { ReactElement } from "react";
 import { type CSSProperties, Suspense } from "react";
@@ -34,10 +36,11 @@ import { CreateDialog } from "./CreateDialog";
 import { FileTree } from "./FileTree";
 import { GitStatus } from "./GitStatus";
 import { IDE_DEFAULT_PREFERENCES } from "./ideConstants";
+import { supportsRichTogglePreview } from "./ideFileTypes";
 import { IDEKeyboardSettingsPanel } from "./IDEKeyboardSettingsPanel";
 import { IDEProblemsPanel } from "./IDEProblemsPanel";
 import { IDETerminalSettingsPanel } from "./IDETerminalSettingsPanel";
-import { fileEntryFromPath, getSymbolKindLabel, isMarkdownExtension } from "./ideUtils";
+import { fileEntryFromPath, formatSize, getFileIcon, getSymbolKindLabel } from "./ideUtils";
 import type { IDEViewModel } from "./IDEViewModel";
 import { IDEWelcomeScreen } from "./IDEWelcomeScreen";
 import { IndexerSettingsPanel } from "./IndexerSettingsPanel";
@@ -66,9 +69,19 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
     refreshKey,
     setRefreshKey,
     saveRequestToken,
+    goToLineRequestToken,
     requestedJumpLine,
     setRequestedJumpLine,
     cursorPosition,
+    activeDocumentInfo,
+    setActiveDocumentInfo,
+    isSidebarOpen,
+    toggleSidebar,
+    toggleWordWrap,
+    toggleMinimap,
+    requestGoToLine,
+    handleToggleActivePreview,
+    handleOpenPathInTerminal,
     gitHistoryStatus,
     setGitHistoryStatus,
     sidebarWidth,
@@ -199,6 +212,7 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
     handleNavigateToBreadcrumb,
     runGlobalSearch,
     openGlobalSearchMatch,
+    openQuickOpenPalette,
     closeQuickOpenPalette,
     openCommandPalette,
     closeCommandPalette,
@@ -250,21 +264,37 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
     visibleSettingsSectionIds,
     topMenus,
   } = model;
+  const canPreviewActiveFile =
+    !!selectedFile &&
+    supportsRichTogglePreview(selectedFile.extension, selectedFile.name || selectedFile.path);
   return (
-    <div className="h-screen max-md:h-[calc(100vh-3.5rem)] flex min-w-0 flex-col overflow-hidden bg-[#050508]">
+    <div className="h-screen max-md:h-[calc(100vh-3.5rem)] flex min-w-0 flex-col overflow-hidden bg-[var(--surface-backdrop)] text-[var(--text-primary)]">
       <div
         ref={menuRef}
-        className="h-8 px-2 max-md:pr-14 border-b border-white/10 bg-white/[0.02] flex min-w-0 items-center justify-between text-xs"
+        className="h-8 px-2 max-md:pr-14 border-b border-[var(--surface-border)] bg-[var(--surface-panel)] flex min-w-0 items-center justify-between text-xs"
       >
         <div className="hidden items-center gap-1 relative md:flex">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            className={cn(
+              "p-1 rounded transition-colors",
+              isSidebarOpen
+                ? "text-[rgb(var(--accent-primary))] bg-[rgba(var(--accent-primary),0.12)]"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+            )}
+            title={isSidebarOpen ? "Hide sidebar (Ctrl/Cmd+B)" : "Show sidebar (Ctrl/Cmd+B)"}
+          >
+            <PanelLeft className="w-3.5 h-3.5" />
+          </button>
           {topMenus.map((menu) => (
             <div key={`top-menu:${menu.id}`} className="relative">
               <button
                 type="button"
                 onClick={() => setOpenMenu((previous) => (previous === menu.id ? null : menu.id))}
                 className={cn(
-                  "px-2 py-1 rounded text-gray-300 hover:bg-white/5",
-                  openMenu === menu.id && "bg-white/10"
+                  "px-2 py-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]",
+                  openMenu === menu.id && "bg-[var(--surface-hover)] text-[var(--text-primary)]"
                 )}
               >
                 {menu.label}
@@ -272,24 +302,24 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
               {openMenu === menu.id && (
                 <div
                   className={cn(
-                    "absolute top-full left-0 mt-1 rounded-md border border-white/10 bg-[#0a0a10] shadow-xl z-40 overflow-hidden",
+                    "absolute top-full left-0 mt-1 rounded-md border border-[var(--surface-border)] bg-[var(--surface-elevated)] shadow-xl z-40 overflow-hidden",
                     menu.widthClassName || "w-72"
                   )}
                 >
                   {menu.items.map((item) => (
                     <div key={`top-menu-item:${menu.id}:${item.id}`}>
-                      {item.dividerAbove && <div className="h-px bg-white/10" />}
+                      {item.dividerAbove && <div className="h-px bg-[var(--surface-border)]" />}
                       <button
                         type="button"
                         onClick={() => {
                           item.run();
                           setOpenMenu(null);
                         }}
-                        className="w-full text-left px-3 py-2 text-gray-200 hover:bg-white/5 text-sm flex items-center justify-between gap-3"
+                        className="w-full text-left px-3 py-2 text-[var(--text-primary)] hover:bg-[var(--surface-hover)] text-sm flex items-center justify-between gap-3"
                       >
                         <span>{item.label}</span>
                         {item.shortcut ? (
-                          <span className="text-xs text-gray-500">{item.shortcut}</span>
+                          <span className="text-xs text-[var(--text-muted)]">{item.shortcut}</span>
                         ) : (
                           <span />
                         )}
@@ -303,7 +333,7 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
         </div>
         <div className="ml-auto flex min-w-0 max-w-full items-center gap-1 md:gap-2 md:max-w-[70vw]">
           <div
-            className="min-w-0 flex-1 truncate text-gray-500"
+            className="min-w-0 flex-1 truncate text-[var(--text-muted)]"
             title={rootInfo?.path || currentPath}
           >
             {(rootInfo?.path || currentPath)
@@ -316,8 +346,8 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
             className={cn(
               "px-2 py-1 rounded text-xs border transition-colors flex items-center justify-center gap-1 max-md:h-7 max-md:w-7 max-md:px-0",
               sidebarMode === "problems"
-                ? "border-red-500/40 bg-red-500/15 text-red-200"
-                : "border-white/10 text-gray-400 hover:text-gray-200 hover:bg-white/5"
+                ? "border-red-500/40 bg-red-500/15 text-red-300"
+                : "border-[var(--surface-border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
             )}
             title="Show workspace problems"
           >
@@ -330,8 +360,8 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
             className={cn(
               "px-2 py-1 rounded text-xs border transition-colors flex items-center justify-center gap-1 max-md:h-7 max-md:w-7 max-md:px-0",
               isTerminalPanelOpen
-                ? "border-indigo-500/40 bg-indigo-500/20 text-indigo-200"
-                : "border-white/10 text-gray-400 hover:text-gray-200 hover:bg-white/5"
+                ? "border-[rgba(var(--accent-primary),0.45)] bg-[rgba(var(--accent-primary),0.15)] text-[rgb(var(--accent-primary))]"
+                : "border-[var(--surface-border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
             )}
             title={isTerminalPanelOpen ? "Hide terminal panel" : "Show terminal panel"}
           >
@@ -344,8 +374,8 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
             className={cn(
               "px-2 py-1 rounded text-xs border transition-colors flex items-center justify-center gap-1 max-md:h-7 max-md:w-7 max-md:px-0",
               isIdeChatOpen
-                ? "border-indigo-500/40 bg-indigo-500/20 text-indigo-200"
-                : "border-white/10 text-gray-400 hover:text-gray-200 hover:bg-white/5"
+                ? "border-[rgba(var(--accent-primary),0.45)] bg-[rgba(var(--accent-primary),0.15)] text-[rgb(var(--accent-primary))]"
+                : "border-[var(--surface-border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
             )}
             title={isIdeChatOpen ? "Hide IDE chat panel" : "Show IDE chat panel"}
           >
@@ -355,7 +385,7 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
           <button
             type="button"
             onClick={() => openIdeSettings("general")}
-            className="px-2 py-1 rounded text-xs border border-white/10 text-gray-400 hover:text-gray-200 hover:bg-white/5 transition-colors flex items-center justify-center gap-1 max-md:h-7 max-md:w-7 max-md:px-0"
+            className="px-2 py-1 rounded text-xs border border-[var(--surface-border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors flex items-center justify-center gap-1 max-md:h-7 max-md:w-7 max-md:px-0"
             title="Open IDE settings"
           >
             <Settings2 className="w-3.5 h-3.5" />
@@ -366,7 +396,10 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
 
       <div className="flex-1 flex min-w-0 overflow-hidden" ref={workspacePaneRef}>
         <div
-          className="hidden border-r border-white/10 flex-col overflow-hidden bg-white/[0.01] relative md:flex"
+          className={cn(
+            "hidden border-r border-[var(--surface-border)] flex-col overflow-hidden bg-[var(--surface-panel)] relative",
+            isSidebarOpen && "md:flex"
+          )}
           style={{ width: `${sidebarWidth}px` }}
         >
           <div className="px-3 py-2 border-b border-white/10 bg-white/5 text-xs uppercase tracking-wide text-gray-500">
@@ -803,11 +836,11 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
           />
         </div>
 
-        <div className="relative flex-1 flex min-w-0 overflow-hidden bg-[#0d0d12]">
+        <div className="relative flex-1 flex min-w-0 overflow-hidden bg-[var(--surface-backdrop)]">
           <div className="flex-1 flex flex-col overflow-hidden min-w-0">
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
               <div
-                className="h-9 border-b border-white/10 bg-black/20 flex items-center overflow-x-auto"
+                className="h-9 border-b border-[var(--surface-border)] bg-[var(--surface-panel)] flex items-center overflow-x-auto"
                 style={{
                   fontFamily: "var(--font-zed-ui), var(--font-ui), Inter, system-ui, sans-serif",
                 }}
@@ -815,36 +848,57 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
                 {openTabs.length > 0 ? (
                   openTabs.map((tab) => {
                     const isActive = (activeTabPath || selectedFile?.path) === tab.path;
+                    const isDirty = isActive && activeDocumentInfo?.dirty === true;
+                    const tabEntry = fileEntryFromPath(tab.path);
                     return (
                       <div
                         key={`tab:${tab.path}`}
+                        onMouseDown={(event) => {
+                          if (event.button === 1) {
+                            event.preventDefault();
+                            handleCloseTab(tab.path);
+                          }
+                        }}
                         className={cn(
-                          "h-full min-w-[160px] max-w-[320px] px-3 border-r border-white/10 flex items-center gap-2 text-xs",
+                          "group relative h-full min-w-[148px] max-w-[280px] px-3 border-r border-[var(--surface-border)] flex items-center gap-2 text-xs transition-colors",
                           isActive
-                            ? "bg-indigo-500/20 text-indigo-200"
-                            : "bg-transparent text-gray-400 hover:text-gray-200 hover:bg-white/5"
+                            ? "bg-[var(--surface-backdrop)] text-[var(--text-primary)]"
+                            : "bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
                         )}
                       >
+                        {isActive && (
+                          <span className="absolute inset-x-0 top-0 h-[2px] bg-[rgb(var(--accent-primary))]" />
+                        )}
                         <button
                           type="button"
                           onClick={() => {
-                            setSelectedFile(fileEntryFromPath(tab.path));
+                            setSelectedFile(tabEntry);
                             setActiveTabPath(tab.path);
                             setRequestedJumpLine(null);
                           }}
-                          className="flex-1 min-w-0 truncate text-left"
+                          className="flex-1 min-w-0 flex items-center gap-1.5 truncate text-left"
                           title={tab.path}
                         >
+                          <span className="shrink-0">{getFileIcon(tabEntry)}</span>
                           {tab.previewMode && (
-                            <Eye className="w-3 h-3 text-indigo-300/80 flex-shrink-0" />
+                            <Eye className="w-3 h-3 text-[rgb(var(--accent-primary))] flex-shrink-0" />
                           )}
-                          {tab.name}
+                          <span className="truncate">{tab.name}</span>
                         </button>
+                        {isDirty && (
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-[rgb(var(--accent-primary))] shrink-0"
+                            title="Unsaved changes"
+                          />
+                        )}
                         <button
                           type="button"
                           onClick={() => handleCloseTab(tab.path)}
-                          className="p-0.5 rounded text-gray-500 hover:text-gray-300 hover:bg-white/10"
-                          title="Close tab"
+                          className={cn(
+                            "p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-opacity",
+                            isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                          )}
+                          title="Close tab (Ctrl/Cmd+W)"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -852,37 +906,58 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
                     );
                   })
                 ) : (
-                  <div className="h-full min-w-[160px] max-w-[320px] px-3 border-r border-white/10 flex items-center gap-2 text-xs bg-indigo-500/20 text-indigo-200">
-                    <Code className="w-3.5 h-3.5" />
+                  <div className="relative h-full min-w-[148px] max-w-[280px] px-3 border-r border-[var(--surface-border)] flex items-center gap-2 text-xs bg-[var(--surface-backdrop)] text-[var(--text-primary)]">
+                    <span className="absolute inset-x-0 top-0 h-[2px] bg-[rgb(var(--accent-primary))]" />
+                    <Code className="w-3.5 h-3.5 text-[rgb(var(--accent-primary))]" />
                     <span>Welcome</span>
                   </div>
                 )}
               </div>
 
-              <div className="h-8 border-b border-white/10 bg-black/25 px-2 flex items-center gap-1 overflow-x-auto">
-                {breadcrumbs.length > 0 ? (
-                  breadcrumbs.map((crumb, index) => (
-                    <div key={`crumb:${crumb.path}`} className="flex items-center gap-1 min-w-0">
-                      {index > 0 && (
-                        <ChevronRight className="w-3 h-3 text-gray-600 flex-shrink-0" />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleNavigateToBreadcrumb(crumb)}
-                        className={cn(
-                          "px-1.5 py-0.5 rounded text-xs truncate",
-                          crumb.isFile
-                            ? "text-indigo-200 bg-indigo-500/15"
-                            : "text-gray-400 hover:text-gray-200 hover:bg-white/5"
+              <div className="h-8 border-b border-[var(--surface-border)] bg-[var(--surface-panel)] px-2 flex items-center justify-between gap-2 overflow-x-auto">
+                <div className="flex items-center gap-1 min-w-0">
+                  {breadcrumbs.length > 0 ? (
+                    breadcrumbs.map((crumb, index) => (
+                      <div key={`crumb:${crumb.path}`} className="flex items-center gap-1 min-w-0">
+                        {index > 0 && (
+                          <ChevronRight className="w-3 h-3 text-[var(--text-muted)] flex-shrink-0" />
                         )}
-                        title={crumb.path}
-                      >
-                        {crumb.label}
-                      </button>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-xs text-gray-600 px-1">No file selected</span>
+                        <button
+                          type="button"
+                          onClick={() => handleNavigateToBreadcrumb(crumb)}
+                          className={cn(
+                            "px-1.5 py-0.5 rounded text-xs truncate transition-colors",
+                            crumb.isFile
+                              ? "text-[rgb(var(--accent-primary))] bg-[rgba(var(--accent-primary),0.12)] font-medium"
+                              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+                          )}
+                          title={crumb.path}
+                        >
+                          {crumb.label}
+                        </button>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-xs text-[var(--text-muted)] px-1">No file selected</span>
+                  )}
+                </div>
+                {canPreviewActiveFile && (
+                  <button
+                    type="button"
+                    onClick={handleToggleActivePreview}
+                    className={cn(
+                      "shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] transition-colors",
+                      activeTab?.previewMode
+                        ? "border-[rgba(var(--accent-primary),0.45)] bg-[rgba(var(--accent-primary),0.14)] text-[rgb(var(--accent-primary))]"
+                        : "border-[var(--surface-border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+                    )}
+                    title={
+                      activeTab?.previewMode ? "Switch to source editor" : "Open visual preview"
+                    }
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>{activeTab?.previewMode ? "Source" : "Preview"}</span>
+                  </button>
                 )}
               </div>
 
@@ -899,10 +974,12 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
                       previewMode={activeTab?.previewMode === true}
                       autoRefresh={true}
                       jumpToLineRequest={requestedJumpLine}
+                      goToLineRequestToken={goToLineRequestToken}
                       externalRefreshKey={refreshKey}
                       saveRequestToken={saveRequestToken}
                       onSaveSuccess={handleRefresh}
                       onCursorChange={handleCursorPositionChange}
+                      onDocumentInfoChange={setActiveDocumentInfo}
                       onGitHistoryStatusChange={setGitHistoryStatus}
                       onOpenLocation={(filePath, line) => {
                         openFileAtPath(filePath, line, false);
@@ -911,6 +988,7 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
                       editorFontSizePx={idePreferences.editorFontSizePx}
                       editorLineHeightPx={idePreferences.editorLineHeightPx}
                       showMinimap={idePreferences.showMinimap}
+                      wordWrap={idePreferences.wordWrap}
                       enableCompletions={false}
                       enableGhostCompletions={false}
                       pendingFileDiffs={idePendingFileDiffs}
@@ -987,6 +1065,7 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
                   onOpenWorkspace={() => {
                     void handlePromptOpenWorkspace();
                   }}
+                  onOpenQuickOpen={openQuickOpenPalette}
                   onOpenCommandPalette={openCommandPalette}
                   onOpenSettings={() => openIdeSettings("general")}
                   onOpenAiSettings={() => navigate("/providers")}
@@ -1209,8 +1288,8 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
                     closeQuickOpenPalette();
                   }
                 }}
-                placeholder="Quick Open (Ctrl/Cmd+P) — file or file:line"
-                className="flex-1 bg-transparent text-sm text-gray-100 placeholder-gray-500 !outline-none"
+                placeholder="Quick Open (Ctrl/Cmd+P) — file, file:line, :line, or >command"
+                className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] !outline-none"
               />
               {quickOpenLoading && <Loader2 className="w-4 h-4 animate-spin text-gray-400" />}
               <button
@@ -1598,28 +1677,40 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
               >
                 Rename
               </button>
-              {entry.type === "file" && isMarkdownExtension(entry.extension) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    openFileInEditor(entry, null, { previewMode: true });
-                    setTreeContextMenu(null);
-                  }}
-                  className="w-full rounded px-2 py-1.5 text-left text-xs text-indigo-200 hover:bg-white/10"
-                >
-                  Open Preview
-                </button>
-              )}
+              {entry.type === "file" &&
+                supportsRichTogglePreview(entry.extension, entry.name || entry.path) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openFileInEditor(entry, null, { previewMode: true });
+                      setTreeContextMenu(null);
+                    }}
+                    className="w-full rounded px-2 py-1.5 text-left text-xs text-[rgb(var(--accent-primary))] hover:bg-[var(--surface-hover)]"
+                  >
+                    Open Preview
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => {
                   void handleRevealInExplorer(entry.path);
                   setTreeContextMenu(null);
                 }}
-                className="w-full rounded px-2 py-1.5 text-left text-xs text-gray-200 hover:bg-white/10 flex items-center gap-1.5"
+                className="w-full rounded px-2 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1.5"
               >
                 <ExternalLink className="w-3 h-3" />
                 <span>View in Explorer</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleOpenPathInTerminal(entry.path);
+                  setTreeContextMenu(null);
+                }}
+                className="w-full rounded px-2 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1.5"
+              >
+                <TerminalSquare className="w-3 h-3" />
+                <span>Open in Terminal</span>
               </button>
               <button
                 type="button"
@@ -1629,10 +1720,31 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
                   }
                   setTreeContextMenu(null);
                 }}
-                className="w-full rounded px-2 py-1.5 text-left text-xs text-gray-200 hover:bg-white/10 flex items-center gap-1.5"
+                className="w-full rounded px-2 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1.5"
               >
                 <Copy className="w-3 h-3" />
                 <span>Copy Path</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (navigator.clipboard?.writeText) {
+                    const root = (rootInfo?.path || currentPath)
+                      .replace(/\\/g, "/")
+                      .replace(/\/+$/, "");
+                    const normalized = entry.path.replace(/\\/g, "/");
+                    const rel =
+                      root && normalized.startsWith(`${root}/`)
+                        ? normalized.slice(root.length + 1)
+                        : entry.name;
+                    void navigator.clipboard.writeText(rel);
+                  }
+                  setTreeContextMenu(null);
+                }}
+                className="w-full rounded px-2 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1.5"
+              >
+                <Copy className="w-3 h-3" />
+                <span>Copy Relative Path</span>
               </button>
               {entry.type === "directory" && (
                 <button
@@ -1646,16 +1758,6 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
                   Set Folder as Workspace
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  handleRefresh();
-                  setTreeContextMenu(null);
-                }}
-                className="w-full rounded px-2 py-1.5 text-left text-xs text-gray-200 hover:bg-white/10"
-              >
-                Refresh Explorer
-              </button>
               <div className="my-1 h-px bg-white/10" />
               <button
                 type="button"
@@ -1683,21 +1785,64 @@ export function IDEView({ model }: { model: IDEViewModel }): ReactElement {
           );
         })()}
 
-      <div className="h-8 border-t border-white/10 bg-black/30 px-3 flex min-w-0 items-center justify-between gap-3 text-xs">
+      <div className="h-8 border-t border-[var(--surface-border)] bg-[var(--surface-panel)] px-3 flex min-w-0 items-center justify-between gap-3 text-xs">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="text-gray-600">Ready</span>
+          <span className="text-[var(--text-muted)]">Ready</span>
           <GitStatus path={rootInfo?.path || currentPath} compact />
         </div>
         <div className="flex min-w-0 items-center justify-end gap-2 md:gap-3">
-          <span className="shrink-0 text-gray-500 tabular-nums">
+          <button
+            type="button"
+            onClick={requestGoToLine}
+            disabled={!selectedFile}
+            className="shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums disabled:opacity-50"
+            title="Go to Line (Ctrl/Cmd+G)"
+          >
             {selectedFile
               ? `Ln ${cursorPosition?.line || 1}, Col ${cursorPosition?.column || 1}`
               : "Ln -, Col -"}
+          </button>
+          {activeDocumentInfo && selectedFile && (
+            <span className="hidden text-[var(--text-muted)] tabular-nums lg:inline">
+              {activeDocumentInfo.lineCount.toLocaleString()} lines
+              {typeof activeDocumentInfo.size === "number"
+                ? ` · ${formatSize(activeDocumentInfo.size)}`
+                : ""}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={toggleWordWrap}
+            className={cn(
+              "hidden md:inline-flex items-center gap-1 transition-colors",
+              idePreferences.wordWrap
+                ? "text-[rgb(var(--accent-primary))]"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            )}
+            title="Toggle Word Wrap (Alt+Z)"
+          >
+            <WrapText className="w-3 h-3" />
+            <span>{idePreferences.wordWrap ? "Wrap: On" : "Wrap: Off"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleMinimap}
+            className={cn(
+              "hidden xl:inline transition-colors",
+              idePreferences.showMinimap
+                ? "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            )}
+            title="Toggle Minimap (Ctrl/Cmd+Shift+M)"
+          >
+            Minimap
+          </button>
+          <span className="hidden text-[var(--text-muted)] md:inline">{statusEncoding || "-"}</span>
+          <span className="hidden text-[var(--text-muted)] md:inline">{statusEol || "-"}</span>
+          <span className="hidden text-[var(--text-muted)] md:inline">{statusIndent || "-"}</span>
+          <span className="hidden text-[var(--text-secondary)] font-medium md:inline">
+            {statusLanguage || "-"}
           </span>
-          <span className="hidden text-gray-600 md:inline">{statusEncoding || "-"}</span>
-          <span className="hidden text-gray-600 md:inline">{statusEol || "-"}</span>
-          <span className="hidden text-gray-600 md:inline">{statusIndent || "-"}</span>
-          <span className="hidden text-gray-500 md:inline">{statusLanguage || "-"}</span>
           {gitHistoryStatusLabel && (
             <span
               className={cn(

@@ -25,6 +25,17 @@ import {
   EDITOR_TYPING_BURST_MS,
 } from "./ideConstants";
 import { isSameIdePath, shouldHydratePendingFileDiffFromGit } from "./ideDiffHelpers";
+import { resolveEditorKeyEdit } from "./ideEditorActions";
+import { describeIdeFile } from "./ideFileTypes";
+import {
+  buildLineOffsetIndex,
+  detectEol,
+  detectIndentation,
+  hasVeryLongVisibleLine,
+  lineColumnAtOffset,
+  offsetAtLine,
+  sliceVisibleLines,
+} from "./ideLargeFile";
 import type {
   Diagnostic,
   GitHistoryStatus,
@@ -41,16 +52,19 @@ export function CodeViewer({
   previewMode = false,
   autoRefresh,
   jumpToLineRequest,
+  goToLineRequestToken,
   externalRefreshKey,
   saveRequestToken,
   onSaveSuccess,
   onCursorChange,
+  onDocumentInfoChange,
   onGitHistoryStatusChange,
   onOpenLocation,
   completionAgentId,
   editorFontSizePx = EDITOR_FONT_SIZE_PX,
   editorLineHeightPx = EDITOR_LINE_HEIGHT_PX,
   showMinimap = true,
+  wordWrap = false,
   enableCompletions = false,
   enableGhostCompletions = false,
   completionDebounceMs = 110,
@@ -60,6 +74,12 @@ export function CodeViewer({
   const [content, setContent] = useState<string | null>(null);
   const [editContent, setEditContent] = useState<string>("");
   const [extension, setExtension] = useState<string>("");
+  const [fileSize, setFileSize] = useState<number | undefined>(undefined);
+  const [isImageFile, setIsImageFile] = useState(false);
+  const [isTruncatedPreview, setIsTruncatedPreview] = useState(false);
+  const [previewBytes, setPreviewBytes] = useState<number | undefined>(undefined);
+  const [detectedEol, setDetectedEol] = useState<"LF" | "CRLF">("LF");
+  const [detectedIndentation, setDetectedIndentation] = useState<string>("Spaces: 2");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -201,7 +221,14 @@ export function CodeViewer({
         const data: ReadResult = await res.json();
         if (fileReadRequestSeqRef.current !== requestId) return;
         if (data.success) {
-          const nextContent = (data.content || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+          const rawContent = data.content || "";
+          const nextContent = rawContent.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+          setDetectedEol(detectEol(rawContent));
+          setDetectedIndentation(detectIndentation(nextContent));
+          setFileSize(data.size);
+          setIsImageFile(data.isImage === true);
+          setIsTruncatedPreview(data.truncated === true);
+          setPreviewBytes(data.previewBytes);
           setContent(nextContent);
           setEditContent((previous) => {
             if (options?.resetEditor || !hasUnsavedChangesRef.current) {
@@ -609,23 +636,53 @@ export function CodeViewer({
     [updateScrollMetrics]
   );
 
+  const editLineOffsets = useMemo(() => buildLineOffsetIndex(editContent), [editContent]);
+  const editLineOffsetsRef = useRef<Int32Array>(editLineOffsets);
+  useEffect(() => {
+    editLineOffsetsRef.current = editLineOffsets;
+  }, [editLineOffsets]);
+
+  useEffect(() => {
+    if (!onDocumentInfoChange) return;
+    if (!path) return onDocumentInfoChange(null);
+    onDocumentInfoChange({
+      size: fileSize,
+      lineCount: editLineOffsets.length,
+      eol: detectedEol,
+      indentation: detectedIndentation,
+      isLargeFile: isLargeFileMode,
+      truncated: isTruncatedPreview,
+      previewBytes,
+      dirty: hasUnsavedChanges,
+    });
+  }, [
+    detectedEol,
+    detectedIndentation,
+    editLineOffsets.length,
+    fileSize,
+    hasUnsavedChanges,
+    isLargeFileMode,
+    isTruncatedPreview,
+    onDocumentInfoChange,
+    path,
+    previewBytes,
+  ]);
+
   const updateCursorFromSelection = useCallback(
     (textarea: HTMLTextAreaElement | null) => {
       if (!textarea) return;
-      const value = textarea.value;
       const selectionStart = Math.max(0, textarea.selectionStart ?? 0);
-      let line = 1;
-      for (let i = 0; i < selectionStart; i += 1) {
-        if (value.charCodeAt(i) === 10) line += 1;
-      }
-      const lastBreak = value.lastIndexOf("\n", selectionStart - 1);
-      const column = selectionStart - lastBreak;
+      const offsets = editLineOffsetsRef.current;
+      const { line, column } =
+        textarea.value.length === editContent.length
+          ? lineColumnAtOffset(offsets, selectionStart)
+          : getLineAndColumn(textarea.value, selectionStart);
       setCursorLine((previous) => (previous === line ? previous : line));
       setCursorColumn((previous) => (previous === column ? previous : column));
       setActiveLine((previous) => (previous === line ? previous : line));
       emitCursorChange({ line, column });
     },
-    [emitCursorChange]
+    [editContent.length, emitCursorChange]
   );
 
   const scheduleCursorUpdate = useCallback(
@@ -753,15 +810,10 @@ export function CodeViewer({
       const textarea = editorRef.current;
       if (!textarea) return;
 
-      const lines = editContent.split("\n");
-      const maxLine = Math.max(1, lines.length);
+      const offsets = editLineOffsetsRef.current;
+      const maxLine = Math.max(1, offsets.length);
       const line = Math.min(Math.max(requestedLine, 1), maxLine);
-
-      let offset = 0;
-      for (let i = 0; i < line - 1; i += 1) {
-        offset += lines[i]?.length || 0;
-        offset += 1;
-      }
+      const offset = offsetAtLine(offsets, editContent.length, line);
 
       textarea.focus();
       textarea.setSelectionRange(offset, offset);
@@ -775,7 +827,13 @@ export function CodeViewer({
       syncEditorScroll(textarea);
       updateCursorFromSelection(textarea);
     },
-    [editContent, selectPendingPreviewLine, syncEditorScroll, updateCursorFromSelection]
+    [
+      editContent.length,
+      normalizedLineHeight,
+      selectPendingPreviewLine,
+      syncEditorScroll,
+      updateCursorFromSelection,
+    ]
   );
 
   useEffect(() => {
@@ -798,8 +856,19 @@ export function CodeViewer({
     jumpToLine(parsed);
   }, [cursorLine, isBinary, jumpToLine]);
 
+  useEffect(() => {
+    if (!path || !goToLineRequestToken || goToLineRequestToken <= 0) return;
+    promptJumpToLine();
+  }, [goToLineRequestToken, path, promptJumpToLine]);
+
   const handleSave = useCallback(async () => {
     if (!path) return;
+    if (isTruncatedPreview) {
+      setSaveError(
+        "Saving is disabled for truncated large-file previews to protect the full file."
+      );
+      return;
+    }
 
     setIsSaving(true);
     setSaveError(null);
@@ -824,7 +893,7 @@ export function CodeViewer({
       setSaveError(String(e));
     }
     setIsSaving(false);
-  }, [path, editContent, onSaveSuccess, fetchBlame, fetchDiagnostics]);
+  }, [path, editContent, isTruncatedPreview, onSaveSuccess, fetchBlame, fetchDiagnostics]);
 
   useEffect(() => {
     if (!path || !saveRequestToken || saveRequestToken <= 0) return;
@@ -953,7 +1022,14 @@ export function CodeViewer({
       return;
     }
 
-    if (e.key === "Tab") {
+    if (e.key === "F2" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      handleRenameSymbol();
+      return;
+    }
+
+    if (e.key === "Tab" && !e.shiftKey) {
       if (enableGhostCompletions && applyGhostCompletion()) {
         e.preventDefault();
         e.stopPropagation();
@@ -964,17 +1040,25 @@ export function CodeViewer({
         e.stopPropagation();
         return;
       }
+    }
+
+    const target = e.currentTarget;
+    const editResult = resolveEditorKeyEdit(
+      e,
+      editContent,
+      target.selectionStart,
+      target.selectionEnd,
+      describeIdeFile(extension, path).commentSyntax
+    );
+    if (editResult) {
       e.preventDefault();
-      const target = e.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-      const nextContent = `${editContent.slice(0, start)}  ${editContent.slice(end)}`;
-      setEditContent(nextContent);
+      e.stopPropagation();
+      setEditContent(editResult.content);
       markTypingBurst();
       setCompletionVisible(false);
       requestAnimationFrame(() => {
-        target.selectionStart = start + 2;
-        target.selectionEnd = start + 2;
+        target.selectionStart = editResult.selectionStart;
+        target.selectionEnd = editResult.selectionEnd;
         updateCursorFromSelection(target);
       });
     }
@@ -1405,11 +1489,13 @@ export function CodeViewer({
     });
   }, [path, isBinary, syncEditorScroll, updateCursorFromSelection]);
 
-  const isMarkdownPreview =
-    !isBinary &&
-    previewMode &&
-    (extension.toLowerCase() === ".md" || extension.toLowerCase() === ".markdown");
+  const fileDescriptor = useMemo(() => describeIdeFile(extension, path), [extension, path]);
+  const isImagePreview = isImageFile || fileDescriptor.previewKind === "image";
+  const isSvgPreview = !isBinary && previewMode && fileDescriptor.previewKind === "svg";
+  const isCsvPreview = !isBinary && previewMode && fileDescriptor.previewKind === "csv";
+  const isMarkdownPreview = !isBinary && previewMode && fileDescriptor.previewKind === "markdown";
   const sourceText = useDeferredValue(editContent);
+  const sourceLineOffsets = useMemo(() => buildLineOffsetIndex(sourceText), [sourceText]);
   const sourceLines = useMemo(() => sourceText.split("\n"), [sourceText]);
   const hasCurrentPendingFileDiff = useMemo(
     () =>
@@ -1456,6 +1542,17 @@ export function CodeViewer({
     }
     return indices;
   }, [gutterEndLine, gutterStartLine]);
+  const visibleHighlightCode = useMemo(
+    () =>
+      wordWrap
+        ? sourceText
+        : sliceVisibleLines(sourceText, sourceLineOffsets, gutterStartLine, gutterEndLine),
+    [gutterEndLine, gutterStartLine, sourceLineOffsets, sourceText, wordWrap]
+  );
+  const hasMinifiedVisibleLine = useMemo(
+    () => hasVeryLongVisibleLine(sourceLines, gutterStartLine, gutterEndLine),
+    [gutterEndLine, gutterStartLine, sourceLines]
+  );
   const pendingDeletedBlocksByLine = useMemo(() => {
     const grouped = new Map<number, IdePendingDeletedBlock[]>();
     for (const block of pendingLineDecorations.deletedBlocks) {
@@ -1579,7 +1676,7 @@ export function CodeViewer({
     );
   }
 
-  const language = getPrismLanguage(extension);
+  const language = getPrismLanguage(extension, path);
   const highlightLanguage = isMarkdownFile ? "plaintext" : language;
 
   const showCompletionPanel =
@@ -1730,11 +1827,20 @@ export function CodeViewer({
   return (
     <CodeViewerView
       model={{
+        path,
+        extension,
+        fileSize,
         showMinimap,
+        wordWrap,
         editContent,
         setEditContent,
         saveError,
         isBinary,
+        isImagePreview,
+        isSvgPreview,
+        isCsvPreview,
+        isTruncatedPreview,
+        previewBytes,
         diagnostics,
         blameLines,
         gitHistoryStatus,
@@ -1774,7 +1880,9 @@ export function CodeViewer({
         normalizedFontSize,
         normalizedLineHeight,
         isLargeFileMode,
-        disableTokenizedHighlight: isLargeFileMode || isTypingBurst,
+        disableTokenizedHighlight:
+          isTypingBurst || hasMinifiedVisibleLine || (wordWrap && isLargeFileMode),
+        visibleHighlightCode,
         syncEditorScroll,
         scheduleCursorUpdate,
         markTypingBurst,

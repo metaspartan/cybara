@@ -69,3 +69,42 @@ export {
   getHeartbeatSummary,
   getHeartbeatStatePath,
 } from "./heartbeat-state";
+
+export {
+  type DreamCompletionRequest,
+  type DreamCompletionResult,
+  type DreamCompletionRunner,
+  type DreamSessionExcerpt,
+  type DreamStatusSnapshot,
+  type RunMemoryDreamOptions,
+  applyPendingDreamRun,
+  dismissDreamSkillDraft,
+  getDreamJourneyArtifacts,
+  getDreamStatus,
+  noteDreamChatActivity,
+  revertDreamRun,
+  runMemoryDream,
+  setDreamActivityProbe,
+  startDreamScheduler,
+  stopDreamScheduler,
+} from "./dream";
+
+export {
+  type DreamEntryCategory,
+  type DreamInsight,
+  type DreamProposal,
+  type DreamProposedEntry,
+  type DreamRunRecord,
+  type DreamRunStatus,
+  type DreamScheduleEvaluation,
+  type DreamSemanticLink,
+  type DreamSkillDraft,
+  type DreamSnapshot,
+  type DreamStoreState,
+  type DreamSupersededEntry,
+  type DreamTriggerKind,
+  evaluateDreamScheduleGate,
+  isWithinQuietWindow,
+  loadDreamState,
+  parseDreamModelOutput,
+} from "./dream-store";

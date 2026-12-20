@@ -1,5 +1,6 @@
 export interface DriverWindowRecord {
   appName: string;
+  title?: string;
   pid: number;
   windowId?: number;
   zIndex: number | null;
@@ -15,6 +16,7 @@ export function parseDriverWindows(raw: Array<Record<string, unknown>>): DriverW
     .filter((window) => numericField(window.pid) !== null)
     .map((window) => ({
       appName: typeof window.app_name === "string" ? window.app_name : "",
+      title: typeof window.title === "string" ? window.title : undefined,
       pid: Number(window.pid),
       windowId: numericField(window.window_id) ?? undefined,
       zIndex: numericField(window.z_index),

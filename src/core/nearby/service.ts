@@ -7,15 +7,23 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { createLogger } from "../logger";
 import { isWindows } from "../platform";
+import { PQ_HYBRID_SUITE } from "../pqc";
 import {
   createNearbyPairingProof,
+  decapsulateNearbyHybridSharedKey,
   decryptNearbyEnvelope,
   deriveNearbySharedKey,
   deriveNearbyVerificationCode,
+  encapsulateNearbyHybridSharedKey,
   encryptNearbyEnvelope,
   getNearbyFingerprint,
+  signNearbyPairRequest,
+  signNearbyPairResponse,
   verifyNearbyPairingProof,
+  verifyNearbyPairRequestSignature,
+  verifyNearbyPairResponseSignature,
   verifyNearbyPeerIdentity,
+  verifyNearbyPeerPqKeys,
 } from "./crypto";
 import {
   NearbyLanDiscovery,
@@ -71,6 +79,9 @@ const MAX_WORKSPACE_FIELD_CHARS = 256;
 interface PendingPairing extends NearbyPairingView {
   peerPublicKey: string;
   sharedKey: string;
+  pqEnabled: boolean;
+  pqAlgorithm?: string;
+  pqSignPublicKey?: string;
 }
 
 interface PairRequestBody {
@@ -79,6 +90,9 @@ interface PairRequestBody {
   peerName: string;
   publicKey: string;
   callbackPort: number;
+  pqKemPublicKey?: string;
+  pqSignPublicKey?: string;
+  pqSignature?: string;
 }
 
 interface PairConfirmBody {
@@ -173,7 +187,9 @@ export function isNearbyEncryptedEnvelope(value: unknown): value is NearbyEncryp
     isValidDate(envelope.timestamp) &&
     isBoundedString(envelope.nonce, 64) &&
     isBoundedString(envelope.ciphertext, MAX_BODY_BYTES * 2) &&
-    isBoundedString(envelope.tag, 64)
+    isBoundedString(envelope.tag, 64) &&
+    (envelope.pqAlgorithm === undefined || isBoundedString(envelope.pqAlgorithm, 128)) &&
+    (envelope.pqSignature === undefined || isBoundedString(envelope.pqSignature, 8192))
   );
 }
 
@@ -621,6 +637,12 @@ export class NearbyService {
     const baseUrl = parseNearbyBaseUrl(explicitBaseUrl || discovered?.baseUrl || "");
     const identity = getNearbyIdentity();
     const settings = getNearbySettings();
+    const pqSignature = signNearbyPairRequest(identity.pqSignPrivateKey, {
+      peerId: identity.id,
+      publicKey: identity.publicKey,
+      pqKemPublicKey: identity.pqKemPublicKey,
+      callbackPort: settings.port,
+    });
     const response = await fetch(`${baseUrl}/v1/pair/request`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -630,6 +652,9 @@ export class NearbyService {
         peerName: settings.displayName,
         publicKey: identity.publicKey,
         callbackPort: settings.port,
+        pqKemPublicKey: identity.pqKemPublicKey,
+        pqSignPublicKey: identity.pqSignPublicKey,
+        pqSignature,
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -648,7 +673,45 @@ export class NearbyService {
     ) {
       throw new Error("Peer returned an invalid identity");
     }
-    const sharedKey = deriveNearbySharedKey(identity.privateKey, result.publicKey);
+    let sharedKey: string;
+    let pqEnabled = false;
+    let pqAlgorithm: string | undefined;
+    let peerPqSignPublicKey: string | undefined;
+    const hasPqResponse =
+      result.pqKemCiphertext !== undefined ||
+      result.pqSignPublicKey !== undefined ||
+      result.pqSignature !== undefined;
+    if (hasPqResponse) {
+      if (
+        typeof result.pqKemCiphertext !== "string" ||
+        typeof result.pqSignPublicKey !== "string" ||
+        typeof result.pqSignature !== "string" ||
+        !verifyNearbyPairResponseSignature(
+          result.pqSignPublicKey,
+          {
+            pairingId: result.pairingId,
+            responderPeerId: result.peerId,
+            initiatorPeerId: identity.id,
+            responderPublicKey: result.publicKey,
+            kemCiphertext: result.pqKemCiphertext,
+          },
+          result.pqSignature
+        )
+      ) {
+        throw new Error("Peer post-quantum handshake verification failed");
+      }
+      sharedKey = decapsulateNearbyHybridSharedKey(
+        identity.privateKey,
+        result.publicKey,
+        identity.pqKemPrivateKey,
+        result.pqKemCiphertext
+      );
+      pqEnabled = true;
+      pqAlgorithm = typeof result.pqAlgorithm === "string" ? result.pqAlgorithm : PQ_HYBRID_SUITE;
+      peerPqSignPublicKey = result.pqSignPublicKey;
+    } else {
+      sharedKey = deriveNearbySharedKey(identity.privateKey, result.publicKey);
+    }
     const expiresAt = new Date(Date.now() + PAIRING_TTL_MS).toISOString();
     const pairing: PendingPairing = {
       id: result.pairingId,
@@ -658,6 +721,9 @@ export class NearbyService {
       peerBaseUrl: baseUrl,
       peerPublicKey: result.publicKey,
       sharedKey,
+      pqEnabled,
+      pqAlgorithm,
+      pqSignPublicKey: peerPqSignPublicKey,
       verificationCode: deriveNearbyVerificationCode(
         result.pairingId,
         identity.id,
@@ -721,8 +787,15 @@ export class NearbyService {
 
   async sendSession(peerId: string, sessionId: string): Promise<{ transferId: string }> {
     const peer = this.requirePeer(peerId);
+    const identity = getNearbyIdentity();
     const bundle = await createNearbySessionBundle(sessionId);
-    const envelope = encryptNearbyEnvelope(getNearbyIdentity().id, peer.sharedKey, bundle);
+    const envelope = encryptNearbyEnvelope(
+      identity.id,
+      peer.sharedKey,
+      bundle,
+      new Date(),
+      peer.pqEnabled ? identity.pqSignPrivateKey : undefined
+    );
     const response = await fetch(`${peer.baseUrl}/v1/transfer`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -769,6 +842,11 @@ export class NearbyService {
     return {
       settings: getNearbySettings(),
       identity: { id: identity.id, fingerprint: identity.fingerprint },
+      postQuantum: {
+        enabled: true,
+        suite: PQ_HYBRID_SUITE,
+        pqPairedPeerCount: peers.filter((peer) => peer.pqEnabled === true).length,
+      },
       running: this.server !== null,
       advertising: this.isDiscoverable(),
       discoverableUntil:
@@ -890,7 +968,55 @@ export class NearbyService {
     const identity = getNearbyIdentity();
     if (body.peerId === identity.id) throw new Error("Cannot pair this Cybara with itself");
     const pairingId = randomUUID();
-    const sharedKey = deriveNearbySharedKey(identity.privateKey, body.publicKey);
+    let sharedKey: string;
+    let pqEnabled = false;
+    let pqAlgorithm: string | undefined;
+    let pqKemCiphertext: string | undefined;
+    let pqResponseSignature: string | undefined;
+    let peerPqSignPublicKey: string | undefined;
+    const hasPqRequest =
+      body.pqKemPublicKey !== undefined ||
+      body.pqSignPublicKey !== undefined ||
+      body.pqSignature !== undefined;
+    if (hasPqRequest) {
+      if (
+        typeof body.pqKemPublicKey !== "string" ||
+        typeof body.pqSignPublicKey !== "string" ||
+        typeof body.pqSignature !== "string" ||
+        !verifyNearbyPeerPqKeys(body.pqKemPublicKey, body.pqSignPublicKey) ||
+        !verifyNearbyPairRequestSignature(
+          body.pqSignPublicKey,
+          {
+            peerId: body.peerId,
+            publicKey: body.publicKey,
+            pqKemPublicKey: body.pqKemPublicKey,
+            callbackPort,
+          },
+          body.pqSignature
+        )
+      ) {
+        throw new Error("Invalid post-quantum pairing request");
+      }
+      const hybrid = encapsulateNearbyHybridSharedKey(
+        identity.privateKey,
+        body.publicKey,
+        body.pqKemPublicKey
+      );
+      sharedKey = hybrid.sharedKey;
+      pqKemCiphertext = hybrid.kemCiphertext;
+      pqAlgorithm = hybrid.algorithm;
+      pqEnabled = true;
+      peerPqSignPublicKey = body.pqSignPublicKey;
+      pqResponseSignature = signNearbyPairResponse(identity.pqSignPrivateKey, {
+        pairingId,
+        responderPeerId: identity.id,
+        initiatorPeerId: body.peerId,
+        responderPublicKey: identity.publicKey,
+        kemCiphertext: pqKemCiphertext,
+      });
+    } else {
+      sharedKey = deriveNearbySharedKey(identity.privateKey, body.publicKey);
+    }
     const baseUrl = addressUrl(sourceAddress, callbackPort);
     if (!baseUrl) throw new Error("Unable to determine the peer address");
     const pairing: PendingPairing = {
@@ -901,6 +1027,9 @@ export class NearbyService {
       peerBaseUrl: baseUrl,
       peerPublicKey: body.publicKey,
       sharedKey,
+      pqEnabled,
+      pqAlgorithm,
+      pqSignPublicKey: peerPqSignPublicKey,
       verificationCode: deriveNearbyVerificationCode(
         pairingId,
         identity.id,
@@ -919,6 +1048,14 @@ export class NearbyService {
       peerName: getNearbySettings().displayName,
       publicKey: identity.publicKey,
       fingerprint: identity.fingerprint,
+      ...(pqEnabled
+        ? {
+            pqAlgorithm,
+            pqKemCiphertext,
+            pqSignPublicKey: identity.pqSignPublicKey,
+            pqSignature: pqResponseSignature,
+          }
+        : {}),
     };
   }
 
@@ -967,7 +1104,10 @@ export class NearbyService {
     if (!peer) throw new Error("Unknown nearby peer");
     if (this.replayIds.has(envelope.requestId))
       throw new Error("Nearby message was already received");
-    const payload = decryptNearbyEnvelope(envelope, peer.sharedKey);
+    const payload = decryptNearbyEnvelope(envelope, peer.sharedKey, Date.now(), 5 * 60 * 1000, {
+      requirePq: peer.pqEnabled === true,
+      pqSignPublicKey: peer.pqSignPublicKey,
+    });
     if (!isNearbySessionBundle(payload)) throw new Error("Unsupported nearby payload");
     if (peer.syncEnabled) {
       try {
@@ -1115,6 +1255,9 @@ export class NearbyService {
       sharedKey: pairing.sharedKey,
       pairedAt: new Date().toISOString(),
       syncEnabled: false,
+      pqEnabled: pairing.pqEnabled,
+      pqAlgorithm: pairing.pqAlgorithm,
+      pqSignPublicKey: pairing.pqSignPublicKey,
     };
     setNearbyPeers([...peers.filter((peer) => peer.id !== next.id), next]);
     if (pairing.direction === "outgoing") this.pairings.delete(pairing.id);

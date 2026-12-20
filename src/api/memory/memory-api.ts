@@ -1,6 +1,7 @@
 import { readFileSync, existsSync, writeFileSync, unlinkSync, readdirSync, mkdirSync } from "fs";
 import { join, basename } from "path";
 import { memoryDir } from "../../core/paths";
+import { extractMemoryImages, isAllowedMemoryImageUrl, type MemoryImageRef } from "./memory-images";
 
 export interface MemoryEntry {
   timestamp: string;
@@ -8,6 +9,7 @@ export interface MemoryEntry {
   type: string;
   tags: string[];
   content: string;
+  images: MemoryImageRef[];
   index: number;
 }
 
@@ -35,6 +37,7 @@ function parseMemoryFile(content: string, filename: string): MemoryEntry[] {
     const timestampMatch = line.match(/^## (\d{2}:\d{2}:\d{2}) - (\w+) \[([^\]]+)\]/);
     if (timestampMatch) {
       if (currentEntry) {
+        currentEntry.images = extractMemoryImages(currentEntry.content);
         currentEntry.index = entryIndex++;
         entries.push(currentEntry);
       }
@@ -44,6 +47,7 @@ function parseMemoryFile(content: string, filename: string): MemoryEntry[] {
         type: timestampMatch[2],
         tags: timestampMatch[3].split(", ").map((t) => t.trim()),
         content: "",
+        images: [],
         index: entryIndex,
       };
     } else if (currentEntry && line.trim() && !line.startsWith("#")) {
@@ -51,6 +55,7 @@ function parseMemoryFile(content: string, filename: string): MemoryEntry[] {
     }
   }
   if (currentEntry) {
+    currentEntry.images = extractMemoryImages(currentEntry.content);
     currentEntry.index = entryIndex;
     entries.push(currentEntry);
   }
@@ -183,16 +188,56 @@ export async function handleMemoryEdit(
 
 export async function handleMemoryCreate(
   file: string,
-  content: string
+  content: string,
+  images?: unknown
 ): Promise<{ success: boolean; file: string; appended: boolean }> {
   const trimmedFile = file.trim();
-  const trimmedContent = content.trim();
+  if (images !== undefined && !Array.isArray(images)) {
+    throw new Error("Validation error: images must be an array");
+  }
+  const rawImages = Array.isArray(images) ? images : [];
+  for (const img of rawImages) {
+    if (
+      img &&
+      typeof img === "object" &&
+      "alt" in img &&
+      (img as { alt?: unknown }).alt !== undefined &&
+      typeof (img as { alt?: unknown }).alt !== "string"
+    ) {
+      throw new Error("Validation error: image alt must be a string");
+    }
+  }
+  const safeImages = rawImages
+    .filter((img): img is { alt?: string; url: string } => {
+      return (
+        Boolean(img) &&
+        typeof img === "object" &&
+        typeof (img as { url?: unknown }).url === "string" &&
+        isAllowedMemoryImageUrl((img as { url: string }).url)
+      );
+    })
+    .map((img) => {
+      const rawAlt = typeof img.alt === "string" ? img.alt : "Memory image";
+      const alt = rawAlt
+        .replace(/[\r\n[\]()]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120);
+      return `![${alt || "Memory image"}](${img.url.trim()})`;
+    });
+
+  const bodyParts: string[] = [];
+  if (content.trim()) bodyParts.push(content.trim());
+  for (const md of safeImages) {
+    if (!content.includes(md)) bodyParts.push(md);
+  }
+  const trimmedContent = bodyParts.join("\n\n").trim();
 
   if (!trimmedFile) {
     throw new Error("Validation error: file is required");
   }
   if (!trimmedContent) {
-    throw new Error("Validation error: content is required");
+    throw new Error("Validation error: content or image is required");
   }
 
   const safeBaseName = basename(trimmedFile).replace(/[^\w.-]/g, "-");

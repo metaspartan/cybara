@@ -11,6 +11,8 @@ import {
   MOBILE_NATIVE_TEXT_RENDERING,
   MOBILE_VISIBLE_CHAT_MESSAGE_LIMIT,
   mobileGoalIterationNumber,
+  parseInlineMarkdown,
+  parseMarkdownBlocks,
   shouldUseSelectableNativeText,
   splitMessageContent,
   splitUnicodeTextRuns,
@@ -290,5 +292,36 @@ describe("mobile chat formatting", () => {
       "read-1",
       "read-2",
     ]);
+  });
+
+  test("caches repeated mobile markdown parsing and preserves deterministic output", () => {
+    const sample = [
+      "# Summary",
+      "Updated **gateway** with `gzip` and [docs](https://example.com).",
+      "",
+      "```ts",
+      "export const fast = true;",
+      "```",
+    ].join("\n");
+
+    const partsA = splitMessageContent(sample);
+    const partsB = splitMessageContent(sample);
+    expect(partsB).toBe(partsA);
+    expect(partsA).toHaveLength(2);
+
+    const blocksA = parseMarkdownBlocks(partsA[0]?.content ?? "");
+    const blocksB = parseMarkdownBlocks(partsA[0]?.content ?? "");
+    expect(blocksB).toBe(blocksA);
+    expect(blocksA.map((block) => block.type)).toEqual(["heading", "paragraph"]);
+
+    const inlineA = parseInlineMarkdown("Fast **bold** and `code`");
+    const inlineB = parseInlineMarkdown("Fast **bold** and `code`");
+    expect(inlineB).toBe(inlineA);
+    expect(inlineA.some((token) => token.type === "bold")).toBe(true);
+
+    const noImagesA = extractMobileMarkdownImages("Plain text without images");
+    const noImagesB = extractMobileMarkdownImages("Plain text without images");
+    expect(noImagesB).toBe(noImagesA);
+    expect(noImagesA.images).toEqual([]);
   });
 });

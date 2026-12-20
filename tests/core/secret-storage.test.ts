@@ -267,4 +267,65 @@ describe("credential storage", () => {
       config: JSON.stringify({ bot_token: "legacy-bot-token" }),
     });
   });
+
+  test("wraps storage keys with scrypt v2 and stays backward compatible with legacy v1", async () => {
+    const home = temporaryHome();
+    const output = await run(
+      home,
+      `
+        const crypto = await import("crypto");
+        const storage = await import("./src/core/secret-storage.ts");
+        const key = crypto.randomBytes(32);
+        const wrapped = storage.wrapStorageKey(key, "correct-horse-battery-staple");
+        const unwrapped = storage.unwrapStorageKey(wrapped, "correct-horse-battery-staple");
+        let wrongPasswordRejected = false;
+        let tamperedRejected = false;
+        try { storage.unwrapStorageKey(wrapped, "wrong-passphrase"); } catch { wrongPasswordRejected = true; }
+        const prefix = "cybara-keybackup:v2:";
+        const payload = Buffer.from(wrapped.slice(prefix.length), "base64url");
+        payload[payload.length - 1] ^= 0xff;
+        const tampered = prefix + payload.toString("base64url");
+        try { storage.unwrapStorageKey(tampered, "correct-horse-battery-staple"); } catch { tamperedRejected = true; }
+
+        const legacySalt = crypto.randomBytes(16);
+        const legacyIv = crypto.randomBytes(12);
+        const legacyDerived = crypto.pbkdf2Sync("legacy-passphrase", legacySalt, 310_000, 32, "sha256");
+        const cipher = crypto.createCipheriv("aes-256-gcm", legacyDerived, legacyIv);
+        const encrypted = Buffer.concat([cipher.update(key), cipher.final()]);
+        const tag = cipher.getAuthTag();
+        const legacyWrapped = "cybara-keybackup:v1:" + Buffer.concat([legacySalt, legacyIv, tag, encrypted]).toString("base64url");
+        const legacyUnwrapped = storage.unwrapStorageKey(legacyWrapped, "legacy-passphrase");
+
+        console.log("RESULT=" + JSON.stringify({
+          wrappedPrefix: wrapped.startsWith("cybara-keybackup:v2:"),
+          isWrappedV2: storage.isWrappedStorageKey(wrapped),
+          isWrappedV1: storage.isWrappedStorageKey(legacyWrapped),
+          roundTripMatch: Buffer.compare(key, unwrapped) === 0,
+          legacyMatch: Buffer.compare(key, legacyUnwrapped) === 0,
+          wrongPasswordRejected,
+          tamperedRejected,
+        }));
+      `
+    );
+    const marker = output
+      .trim()
+      .split("\n")
+      .find((line) => line.startsWith("RESULT="));
+    const result = JSON.parse(marker?.slice("RESULT=".length) ?? "{}") as {
+      wrappedPrefix: boolean;
+      isWrappedV2: boolean;
+      isWrappedV1: boolean;
+      roundTripMatch: boolean;
+      legacyMatch: boolean;
+      wrongPasswordRejected: boolean;
+      tamperedRejected: boolean;
+    };
+    expect(result.wrappedPrefix).toBe(true);
+    expect(result.isWrappedV2).toBe(true);
+    expect(result.isWrappedV1).toBe(true);
+    expect(result.roundTripMatch).toBe(true);
+    expect(result.legacyMatch).toBe(true);
+    expect(result.wrongPasswordRejected).toBe(true);
+    expect(result.tamperedRejected).toBe(true);
+  });
 });

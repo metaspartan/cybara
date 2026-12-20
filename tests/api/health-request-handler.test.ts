@@ -9,6 +9,7 @@ describe("lightweight health request handler", () => {
     expect(isLightweightHealthRequest("GET", "/api/health")).toBe(true);
     expect(isLightweightHealthRequest("GET", "/api/health/ready")).toBe(true);
     expect(isLightweightHealthRequest("GET", "/api/providers/health")).toBe(true);
+    expect(isLightweightHealthRequest("GET", "/api/security/pqc")).toBe(true);
     expect(isLightweightHealthRequest("POST", "/api/health")).toBe(false);
     expect(isLightweightHealthRequest("GET", "/api/info")).toBe(false);
   });
@@ -28,6 +29,12 @@ describe("lightweight health request handler", () => {
         api_version?: unknown;
         min_client_api_version?: unknown;
         identity_version?: unknown;
+      };
+      post_quantum?: {
+        enabled?: unknown;
+        suite?: unknown;
+        kem?: { algorithm?: unknown };
+        signature?: { algorithm?: unknown };
       };
       checks?: { memory?: { rss?: unknown }; database?: { status?: unknown } };
     };
@@ -49,6 +56,9 @@ describe("lightweight health request handler", () => {
       min_client_api_version: 1,
       identity_version: 1,
     });
+    expect(body.post_quantum?.enabled).toBe(true);
+    expect(body.post_quantum?.kem?.algorithm).toBe("ML-KEM-768");
+    expect(body.post_quantum?.signature?.algorithm).toBe("ML-DSA-65");
     expect(typeof body.checks?.memory?.rss).toBe("number");
     expect(body.checks?.database?.status).toBe("healthy");
   });

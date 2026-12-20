@@ -1,7 +1,5 @@
 import { type ChildProcess, spawn } from "child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "fs";
-import { join } from "path";
-import { PNG } from "pngjs";
+import { writeFileSync } from "fs";
 import { COMPUTER_FOCUS_UNAVAILABLE_ERROR } from "../../shared/computer-preview";
 import {
   assertActionAllowed,
@@ -54,7 +52,14 @@ import {
   type MobileSimulatorPlatform,
   runMobileSimulatorAction,
 } from "./mobile-simulator";
-import { screenshotsDir } from "./paths";
+import { buildDriverElementTarget, buildNativeRunSteps } from "./computer-use-batch";
+import {
+  isFullDesktopCaptureRequest,
+  nativeScreenCapture,
+  persistDriverScreenshot,
+  renderAgentCursorOnPng,
+  screenshotDimensions,
+} from "./computer-use-screenshot";
 
 export {
   assertActionAllowed,
@@ -75,6 +80,14 @@ export {
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export {
+  buildDriverElementTarget,
+  buildNativeRunSteps,
+} from "./computer-use-batch";
+export {
+  isFullDesktopCaptureRequest,
+  renderAgentCursorOnPng,
+} from "./computer-use-screenshot";
+export {
   type CuaDriverCommandSource,
   type CuaDriverResolution,
   resolveCuaDriverCommand,
@@ -82,12 +95,14 @@ export {
 
 let driverProcess: ChildProcess | null = null;
 let driverToolNames = new Set<string>();
+let driverToolParamNames = new Map<string, Set<string>>();
 let driverStartRecordingReliable = true;
 let activeWindowTarget: {
   pid: number;
   windowId?: number;
   appName?: string;
 } | null = null;
+const latestWindowSnapshots = new Map<string, string>();
 let nextRequestId = 1;
 const pending = new Map<
   number,
@@ -213,6 +228,7 @@ async function startDriver(): Promise<void> {
     if (driverProcess !== proc) return;
     driverProcess = null;
     declaredDriverSessions.clear();
+    latestWindowSnapshots.clear();
     rejectPendingDriverRequests(new Error(driverUnavailableMessage()));
   });
 
@@ -220,6 +236,7 @@ async function startDriver(): Promise<void> {
     if (driverProcess !== proc) return;
     driverProcess = null;
     declaredDriverSessions.clear();
+    latestWindowSnapshots.clear();
     rejectPendingDriverRequests(new Error(`cua-driver exited (code ${code})`));
   });
 
@@ -236,14 +253,23 @@ async function initializeSession(): Promise<void> {
 
   driverToolNames = new Set();
   driverStartRecordingReliable = true;
+  driverToolParamNames = new Map();
   activeWindowTarget = null;
+  latestWindowSnapshots.clear();
   try {
     const listed = (await sendRaw("tools/list", {})) as {
-      tools?: Array<{ name?: string }>;
+      tools?: Array<{
+        name?: string;
+        inputSchema?: { properties?: Record<string, unknown> };
+      }>;
     };
     for (const tool of listed?.tools || []) {
       if (typeof tool?.name === "string" && tool.name) {
         driverToolNames.add(tool.name);
+        const props = tool.inputSchema?.properties;
+        if (props && typeof props === "object") {
+          driverToolParamNames.set(tool.name, new Set(Object.keys(props)));
+        }
       }
     }
   } catch (error) {
@@ -292,6 +318,7 @@ async function sendWithReconnect(
       driverProcess = null;
     }
     declaredDriverSessions.clear();
+    latestWindowSnapshots.clear();
     await ensureDriver();
     return sendRaw(method, params);
   }
@@ -306,6 +333,7 @@ export interface ComputerUseResult {
   capturedAfter?: boolean;
   filePath?: string;
   viewport?: { width: number; height: number };
+  elements?: Record<string, unknown>;
   error?: string;
 }
 
@@ -341,145 +369,6 @@ const computerUsePreviewFiles = new Map<string, string>();
 const clearedComputerUsePreviews = new Set<string>();
 const COMPUTER_USE_PREVIEW_ACTIVE_MS = 5_000;
 const COMPUTER_USE_PREVIEW_LIMIT = 24;
-
-function pngDimensions(bytes: Buffer): { width: number; height: number } | undefined {
-  if (bytes.length < 24 || bytes.toString("ascii", 1, 4) !== "PNG") return undefined;
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-}
-
-function pointInsidePolygon(x: number, y: number, points: readonly [number, number][]): boolean {
-  let inside = false;
-  for (let index = 0, previous = points.length - 1; index < points.length; previous = index++) {
-    const currentPoint = points[index];
-    const previousPoint = points[previous];
-    if (!currentPoint || !previousPoint) continue;
-    const [currentX, currentY] = currentPoint;
-    const [previousX, previousY] = previousPoint;
-    const intersects =
-      currentY > y !== previousY > y &&
-      x < ((previousX - currentX) * (y - currentY)) / (previousY - currentY) + currentX;
-    if (intersects) inside = !inside;
-  }
-  return inside;
-}
-
-function writePixel(
-  png: PNG,
-  x: number,
-  y: number,
-  red: number,
-  green: number,
-  blue: number,
-  alpha: number
-): void {
-  if (x < 0 || y < 0 || x >= png.width || y >= png.height) return;
-  const offset = (png.width * y + x) * 4;
-  png.data[offset] = red;
-  png.data[offset + 1] = green;
-  png.data[offset + 2] = blue;
-  png.data[offset + 3] = alpha;
-}
-
-function paintCursorPolygon(
-  png: PNG,
-  originX: number,
-  originY: number,
-  scale: number,
-  points: readonly [number, number][],
-  color: readonly [number, number, number, number]
-): void {
-  const width = Math.ceil(22 * scale);
-  const height = Math.ceil(28 * scale);
-  for (let y = 0; y <= height; y += 1) {
-    for (let x = 0; x <= width; x += 1) {
-      if (!pointInsidePolygon(x / scale, y / scale, points)) continue;
-      writePixel(png, originX + x, originY + y, color[0], color[1], color[2], color[3]);
-    }
-  }
-}
-
-export function renderAgentCursorOnPng(screenshot: string, x: number, y: number): string {
-  const png = PNG.sync.read(Buffer.from(screenshot, "base64"));
-  const scale = Math.max(0.8, Math.min(2.2, Math.min(png.width, png.height) / 720));
-  const originX = Math.round(x);
-  const originY = Math.round(y);
-  const outline: readonly [number, number][] = [
-    [0, 0],
-    [0, 22],
-    [6, 17],
-    [11, 27],
-    [16, 24],
-    [11, 16],
-    [21, 16],
-  ];
-  const fill: readonly [number, number][] = [
-    [2, 3],
-    [2, 18],
-    [7, 14],
-    [12, 23],
-    [13, 22],
-    [8, 13],
-    [17, 13],
-  ];
-  paintCursorPolygon(png, originX, originY, scale, outline, [15, 17, 21, 255]);
-  paintCursorPolygon(png, originX, originY, scale, fill, [255, 255, 255, 255]);
-  return PNG.sync.write(png).toString("base64");
-}
-
-function jpegDimensions(bytes: Buffer): { width: number; height: number } | undefined {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;
-  let offset = 2;
-  while (offset + 8 < bytes.length) {
-    if (bytes[offset] !== 0xff) {
-      offset += 1;
-      continue;
-    }
-    const marker = bytes[offset + 1];
-    if (marker === 0xd8 || marker === 0xd9) {
-      offset += 2;
-      continue;
-    }
-    const length = bytes.readUInt16BE(offset + 2);
-    if (length < 2 || offset + length + 2 > bytes.length) return undefined;
-    if ((marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7)) {
-      return {
-        width: bytes.readUInt16BE(offset + 7),
-        height: bytes.readUInt16BE(offset + 5),
-      };
-    }
-    offset += length + 2;
-  }
-  return undefined;
-}
-
-function screenshotDimensions(
-  screenshot: string | undefined,
-  contentType: string | undefined
-): { width: number; height: number } | undefined {
-  if (!screenshot) return undefined;
-  const bytes = Buffer.from(screenshot, "base64");
-  return contentType?.includes("jpeg") || contentType?.includes("jpg")
-    ? jpegDimensions(bytes)
-    : (pngDimensions(bytes) ?? jpegDimensions(bytes));
-}
-
-function captureResult(
-  text: string,
-  screenshot: string,
-  screenshotMime: string,
-  filePath?: string
-): ComputerUseResult {
-  const viewport = screenshotDimensions(screenshot, screenshotMime);
-  return {
-    action: "capture",
-    ok: true,
-    text: viewport ? `${text} Image size: ${viewport.width}x${viewport.height}.` : text,
-    screenshot,
-    screenshotMime,
-    filePath,
-    viewport,
-  };
-}
 
 function normalizedComputerUseSessionId(value: string | undefined): string | null {
   const sessionId = value?.trim();
@@ -627,149 +516,6 @@ function isComputerUsePreviewActive(sessionId: string): boolean {
   return (
     Date.now() - (computerUsePreviewViews.get(sessionId) ?? 0) <= COMPUTER_USE_PREVIEW_ACTIVE_MS
   );
-}
-
-function persistDriverScreenshot(screenshot: string, mime: string): string | undefined {
-  try {
-    mkdirSync(screenshotsDir, { recursive: true });
-    const extension = mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : "png";
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const filePath = join(screenshotsDir, `computer_${stamp}.${extension}`);
-    writeFileSync(filePath, Buffer.from(screenshot, "base64"));
-    return filePath;
-  } catch {
-    return undefined;
-  }
-}
-
-function isWsl(): boolean {
-  if (process.platform !== "linux") return false;
-  if (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP) return true;
-  try {
-    return /microsoft|wsl/i.test(readFileSync("/proc/version", "utf8"));
-  } catch {
-    return false;
-  }
-}
-
-function resolvePowerShell(): string | null {
-  for (const exe of ["powershell.exe", "pwsh.exe", "powershell", "pwsh"]) {
-    if (Bun.which(exe)) return exe;
-  }
-  return null;
-}
-
-const WINDOWS_CAPTURE_PS = [
-  "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;",
-  "$b=[System.Windows.Forms.SystemInformation]::VirtualScreen;",
-  "$bmp=New-Object System.Drawing.Bitmap($b.Width,$b.Height);",
-  "$g=[System.Drawing.Graphics]::FromImage($bmp);",
-  "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size);",
-  "$ms=New-Object System.IO.MemoryStream;",
-  "$bmp.Save($ms,[System.Drawing.Imaging.ImageFormat]::Png);",
-  "[Convert]::ToBase64String($ms.ToArray())",
-].join(" ");
-
-export function isFullDesktopCaptureRequest(
-  args: Pick<ComputerUseArgs, "action" | "app">
-): boolean {
-  if (args.action !== "capture") return false;
-  const app = typeof args.app === "string" ? args.app.trim().toLowerCase() : "";
-  return (
-    !!app &&
-    [
-      "screen",
-      "desktop",
-      "display",
-      "monitor",
-      "full_screen",
-      "full-screen",
-      "entire_screen",
-    ].includes(app)
-  );
-}
-
-async function nativeScreenCapture(): Promise<ComputerUseResult | null> {
-  try {
-    if (!existsSync(screenshotsDir)) {
-      mkdirSync(screenshotsDir, { recursive: true });
-    }
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const filePath = join(screenshotsDir, `screen_${stamp}.png`);
-
-    const wantsWindowsCapture = process.platform === "win32" || isWsl();
-    if (wantsWindowsCapture) {
-      const ps = resolvePowerShell();
-      if (ps) {
-        const proc = Bun.spawnSync(
-          [ps, "-NoProfile", "-NonInteractive", "-Command", WINDOWS_CAPTURE_PS],
-          {
-            stdout: "pipe",
-            stderr: "pipe",
-          }
-        );
-        const base64 = proc.stdout?.toString().trim().replace(/\s+/g, "");
-        if (proc.success && base64 && base64.length > 32) {
-          writeFileSync(filePath, Buffer.from(base64, "base64"));
-          return captureResult(
-            "Captured the full desktop using PowerShell.",
-            base64,
-            "image/png",
-            filePath
-          );
-        }
-        if (process.platform === "win32") {
-          console.warn(
-            `[computer_use] windows screenshot failed: ${proc.stderr?.toString().trim() || "no output"}`
-          );
-          return null;
-        }
-      } else if (process.platform === "win32") {
-        console.warn("[computer_use] no PowerShell executable found (powershell.exe / pwsh)");
-        return null;
-      }
-    }
-
-    let cmd: string[] | null = null;
-    if (process.platform === "darwin") {
-      cmd = ["screencapture", "-x", "-t", "png", filePath];
-    } else if (process.platform === "linux") {
-      if (Bun.which("grim")) cmd = ["grim", filePath];
-      else if (Bun.which("scrot")) cmd = ["scrot", "-o", filePath];
-      else if (Bun.which("import")) cmd = ["import", "-window", "root", filePath];
-      else if (Bun.which("spectacle")) cmd = ["spectacle", "-b", "-n", "-o", filePath];
-    }
-
-    if (!cmd) {
-      if (process.platform === "linux") {
-        console.warn(
-          "[computer_use] no screenshot tool found — install grim, scrot, or imagemagick (or run in WSL with PowerShell available)"
-        );
-      }
-      return null;
-    }
-
-    const proc = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" });
-    if (!proc.success || !existsSync(filePath) || statSync(filePath).size === 0) {
-      console.warn(
-        `[computer_use] native screenshot failed: ${proc.stderr?.toString().trim() || "no output"}`
-      );
-      return null;
-    }
-
-    const screenshot = readFileSync(filePath).toString("base64");
-    return captureResult(
-      "Captured the full desktop using the native OS screenshot tool.",
-      screenshot,
-      "image/png",
-      filePath
-    );
-  } catch (error) {
-    console.warn(
-      `[computer_use] native screenshot error: ${error instanceof Error ? error.message : error}`
-    );
-    return null;
-  }
 }
 
 interface DriverCallResult {
@@ -1262,8 +1008,44 @@ export async function replayComputerUseTrajectory(
   }
 }
 
-async function listDriverWindows(): Promise<DriverWindow[]> {
-  const result = await callDriverTool("list_windows", { on_screen_only: true });
+function driverToolAcceptsParam(toolName: string, param: string): boolean {
+  return driverToolParamNames.get(toolName)?.has(param) ?? false;
+}
+
+function windowSnapshotKey(sessionId: string | undefined, pid: number, windowId?: number): string {
+  return `${sessionId ?? ""}:${pid}:${windowId ?? ""}`;
+}
+
+function rememberWindowSnapshot(
+  sessionId: string | undefined,
+  pid: number,
+  windowId: number | undefined,
+  structured: Record<string, unknown> | undefined
+): string | undefined {
+  const snapshotId =
+    typeof structured?.snapshot_id === "string" ? structured.snapshot_id.trim() : "";
+  if (!snapshotId) return undefined;
+  latestWindowSnapshots.set(windowSnapshotKey(sessionId, pid, windowId), snapshotId);
+  latestWindowSnapshots.set(windowSnapshotKey(sessionId, pid, undefined), snapshotId);
+  return snapshotId;
+}
+
+function cachedWindowSnapshot(
+  sessionId: string | undefined,
+  pid: number,
+  windowId?: number
+): string | undefined {
+  return (
+    latestWindowSnapshots.get(windowSnapshotKey(sessionId, pid, windowId)) ??
+    latestWindowSnapshots.get(windowSnapshotKey(sessionId, pid, undefined))
+  );
+}
+
+async function listDriverWindows(sessionId?: string): Promise<DriverWindow[]> {
+  const result = await callDriverTool("list_windows", {
+    on_screen_only: true,
+    session: sessionId,
+  });
   let rawWindows = (result.structured?.windows as Array<Record<string, unknown>>) || [];
   if (rawWindows.length === 0 && result.text) {
     try {
@@ -1276,14 +1058,21 @@ async function listDriverWindows(): Promise<DriverWindow[]> {
   return orderWindowsFrontmostFirst(parseDriverWindows(rawWindows));
 }
 
-async function resolveWindowTarget(app?: string): Promise<{ pid: number; windowId?: number }> {
-  const windows = await listDriverWindows();
+async function resolveWindowTarget(
+  app?: string,
+  sessionId?: string
+): Promise<{ pid: number; windowId?: number }> {
+  const windows = await listDriverWindows(sessionId);
   const wanted = typeof app === "string" ? app.trim().toLowerCase() : "";
   if (wanted) {
-    const match = windows.find((w) => w.appName.toLowerCase().includes(wanted));
+    const match = windows.find(
+      (w) =>
+        w.appName.toLowerCase().includes(wanted) ||
+        (typeof w.title === "string" && w.title.toLowerCase().includes(wanted))
+    );
     if (!match) {
       const available = windows
-        .map((w) => w.appName)
+        .map((w) => (w.title ? `${w.appName} (${w.title})` : w.appName))
         .filter(Boolean)
         .slice(0, 10);
       throw new Error(
@@ -1351,30 +1140,34 @@ async function performDriverAction(
   }
 
   if (action === "list_apps") {
-    return summarizeDriverApps(await callDriverTool("list_apps", {}));
+    return summarizeDriverApps(await callDriverTool("list_apps", { session: sessionId }));
   }
 
   if (action === "capture") {
-    const target = await resolveWindowTarget(typedArgs.app);
+    const target = await resolveWindowTarget(typedArgs.app, sessionId);
     if (driverToolNames.has("screenshot")) {
       const shot = await callDriverTool("screenshot", {
         window_id: target.windowId,
         format: "jpeg",
         quality: 85,
+        session: sessionId,
       });
       if (shot.screenshot) return shot;
     }
-    return callDriverTool("get_window_state", {
+    const state = await callDriverTool("get_window_state", {
       pid: target.pid,
       window_id: target.windowId,
+      session: sessionId,
     });
+    rememberWindowSnapshot(sessionId, target.pid, target.windowId, state.structured);
+    return state;
   }
 
   if (action === "focus_app") {
     if (!typedArgs.app) {
       throw new Error("Validation error: focus_app requires 'app'.");
     }
-    const target = await resolveWindowTarget(typedArgs.app);
+    const target = await resolveWindowTarget(typedArgs.app, sessionId);
     const appName = activeWindowTarget?.appName || typedArgs.app;
     if (typedArgs.raiseWindow !== false && focusApplicationNatively(appName)) {
       return {
@@ -1385,6 +1178,7 @@ async function performDriverAction(
       await callDriverTool("bring_to_front", {
         pid: target.pid,
         window_id: target.windowId,
+        session: sessionId,
       });
       return {
         text: `Focused ${appName} (pid ${target.pid}) and raised its window.`,
@@ -1409,13 +1203,55 @@ async function performDriverAction(
     });
   }
 
-  const target = await resolveWindowTarget(typedArgs.app);
+  const target = await resolveWindowTarget(typedArgs.app, sessionId);
+  const driverToolForAction =
+    action === "middle_click"
+      ? "click"
+      : action === "type"
+        ? driverHasTool("type_text")
+          ? "type_text"
+          : "type"
+        : action === "key"
+          ? splitHotkeyCombo(typedArgs.keys || "").length > 1 && driverHasTool("hotkey")
+            ? "hotkey"
+            : driverHasTool("press_key")
+              ? "press_key"
+              : "key"
+          : action;
+  const prefersElementToken =
+    driverToolAcceptsParam(driverToolForAction, "element_token") &&
+    !driverToolAcceptsParam(driverToolForAction, "element_index");
+  let snapshotId = cachedWindowSnapshot(sessionId, target.pid, target.windowId);
+  if (
+    prefersElementToken &&
+    typeof typedArgs.element === "number" &&
+    !typedArgs.elementToken &&
+    !snapshotId
+  ) {
+    const freshState = await callDriverTool("get_window_state", {
+      pid: target.pid,
+      window_id: target.windowId,
+      include_screenshot: false,
+      session: sessionId,
+    });
+    snapshotId = rememberWindowSnapshot(
+      sessionId,
+      target.pid,
+      target.windowId,
+      freshState.structured
+    );
+  }
   const base: Record<string, unknown> = {
     pid: target.pid,
     window_id: target.windowId,
     session: sessionId,
+    ...buildDriverElementTarget({
+      element: typedArgs.element,
+      elementToken: typedArgs.elementToken,
+      snapshotId,
+      prefersElementToken,
+    }),
   };
-  if (typeof typedArgs.element === "number") base.element_index = typedArgs.element;
 
   switch (action) {
     case "click":
@@ -1599,6 +1435,191 @@ export async function handleComputerUse(
       }
     }
     if (!driverReady) throw new Error("Computer-use driver is unavailable.");
+    if (typedArgs.action === "batch") {
+      const rawActions = Array.isArray(args.actions)
+        ? (args.actions as Record<string, unknown>[])
+        : [];
+      if (rawActions.length === 0) {
+        return {
+          action: "batch",
+          ok: false,
+          error: "Validation error: 'actions' is required for batch.",
+        };
+      }
+      const normalizedSubActions: ComputerUseArgs[] = [];
+      for (const item of rawActions) {
+        context?.abortSignal?.throwIfAborted();
+        const itemAction =
+          typeof item.action === "string" ? (item.action as ComputerUseAction) : undefined;
+        if (!itemAction || !VALID_ACTIONS.has(itemAction) || itemAction === "batch") {
+          return {
+            action: "batch",
+            ok: false,
+            error: `Validation error: invalid batch action "${String(item.action)}".`,
+          };
+        }
+        const mergedItem: Record<string, unknown> =
+          item.app === undefined && typedArgs.app !== undefined
+            ? { ...item, app: typedArgs.app }
+            : item;
+        const subTyped = normalizeComputerUseCompatToolArgs(
+          itemAction,
+          mergedItem
+        ) as unknown as ComputerUseArgs;
+        assertActionAllowed(subTyped.action, subTyped);
+        normalizedSubActions.push(subTyped);
+      }
+
+      if (driverToolNames.has("run_steps")) {
+        const target = await resolveWindowTarget(typedArgs.app, sessionId ?? undefined);
+        const prefersElementToken =
+          driverToolAcceptsParam("click", "element_token") &&
+          !driverToolAcceptsParam("click", "element_index");
+        const needsSnapshot =
+          prefersElementToken &&
+          normalizedSubActions.some((sub) => typeof sub.element === "number" && !sub.elementToken);
+        let snapshotId = cachedWindowSnapshot(sessionId ?? undefined, target.pid, target.windowId);
+        if (needsSnapshot && !snapshotId) {
+          const freshState = await callDriverTool("get_window_state", {
+            pid: target.pid,
+            window_id: target.windowId,
+            include_screenshot: false,
+            session: sessionId ?? undefined,
+          });
+          snapshotId = rememberWindowSnapshot(
+            sessionId ?? undefined,
+            target.pid,
+            target.windowId,
+            freshState.structured
+          );
+        }
+        const nativeSteps = buildNativeRunSteps(normalizedSubActions, {
+          defaultApp: typedArgs.app,
+          snapshotId,
+          prefersElementToken,
+        });
+        if (nativeSteps) {
+          const batchResult = await callDriverTool("run_steps", {
+            pid: target.pid,
+            window_id: target.windowId,
+            session: sessionId ?? undefined,
+            steps: nativeSteps,
+            observe: { include_screenshot: true, since: null },
+          });
+          const observation = batchResult.structured?.observation as
+            | { state?: Record<string, unknown> }
+            | undefined;
+          const observedState = observation?.state;
+          rememberWindowSnapshot(
+            sessionId ?? undefined,
+            target.pid,
+            target.windowId,
+            observedState
+          );
+          const screenshot = batchResult.screenshot;
+          const screenshotMime = batchResult.screenshotMime || "image/png";
+          const filePath = screenshot
+            ? persistDriverScreenshot(screenshot, screenshotMime)
+            : undefined;
+          if (sessionId) {
+            recordComputerUsePreview(
+              sessionId,
+              { ...typedArgs, app: typedArgs.app ?? activeWindowTarget?.appName },
+              screenshot,
+              screenshotMime,
+              filePath
+            );
+          }
+          const viewport = screenshotDimensions(screenshot, screenshotMime);
+          const dimensionsText = viewport
+            ? ` Image size: ${viewport.width}x${viewport.height}.`
+            : "";
+          const batchOk = batchResult.structured?.ok !== false;
+          const text = filePath
+            ? `${batchResult.text || "Batch complete."} Screenshot saved to ${filePath}.${dimensionsText}`
+            : batchResult.text || undefined;
+          const response: ComputerUseResult = {
+            action: "batch",
+            ok: batchOk,
+            text,
+            filePath,
+            screenshot,
+            screenshotMime: screenshot ? screenshotMime : undefined,
+            capturedAfter: Boolean(screenshot || observedState),
+            viewport,
+            elements: observedState ?? batchResult.structured,
+            error: batchOk ? undefined : batchResult.text || "Batch execution failed.",
+          };
+          appendActiveComputerUseTurn(
+            sessionId,
+            typedArgs,
+            {
+              ok: batchOk,
+              text,
+              error: response.error,
+              filePath,
+              viewport,
+              capturedAfter: response.capturedAfter,
+            },
+            screenshot,
+            screenshot ? screenshotMime : undefined
+          );
+          return response;
+        }
+      }
+
+      const texts: string[] = [];
+      let lastResult: DriverCallResult | undefined;
+      for (const subTyped of normalizedSubActions) {
+        context?.abortSignal?.throwIfAborted();
+        const subResult = await performDriverAction(
+          { ...subTyped, captureAfter: false },
+          sessionId ?? undefined
+        );
+        if (subResult.text) texts.push(subResult.text);
+        lastResult = subResult;
+      }
+      const after = await performDriverAction(
+        { action: "capture", mode: typedArgs.mode, app: typedArgs.app },
+        sessionId ?? undefined
+      );
+      const screenshot = after.screenshot ?? lastResult?.screenshot;
+      const screenshotMime = after.screenshotMime || lastResult?.screenshotMime || "image/png";
+      const filePath = screenshot ? persistDriverScreenshot(screenshot, screenshotMime) : undefined;
+      if (sessionId) {
+        recordComputerUsePreview(
+          sessionId,
+          { ...typedArgs, app: typedArgs.app ?? activeWindowTarget?.appName },
+          screenshot,
+          screenshotMime,
+          filePath
+        );
+      }
+      const viewport = screenshotDimensions(screenshot, screenshotMime);
+      const dimensionsText = viewport ? ` Image size: ${viewport.width}x${viewport.height}.` : "";
+      const text = filePath
+        ? `${texts.join("\n") || "Batch complete."} Screenshot saved to ${filePath}.${dimensionsText}`
+        : texts.join("\n") || undefined;
+      const response: ComputerUseResult = {
+        action: "batch",
+        ok: true,
+        text,
+        filePath,
+        screenshot,
+        screenshotMime: screenshot ? screenshotMime : undefined,
+        capturedAfter: true,
+        viewport,
+        elements: after.structured,
+      };
+      appendActiveComputerUseTurn(
+        sessionId,
+        typedArgs,
+        { ok: true, text, filePath, viewport, capturedAfter: true },
+        screenshot,
+        screenshot ? screenshotMime : undefined
+      );
+      return response;
+    }
     const result = await performDriverAction(typedArgs, sessionId ?? undefined);
     const observedCursor = [
       "move",
@@ -1617,6 +1638,7 @@ export async function handleComputerUse(
     let screenshotMime = result.screenshotMime || "image/png";
 
     let capturedAfter = false;
+    let capturedElements: Record<string, unknown> | undefined;
     const refreshActivePreview =
       sessionId !== null &&
       isComputerUsePreviewActive(sessionId) &&
@@ -1641,6 +1663,7 @@ export async function handleComputerUse(
           screenshot = after.screenshot;
           screenshotMime = after.screenshotMime || screenshotMime;
           capturedAfter = typedArgs.captureAfter === true;
+          capturedElements = after.structured;
         }
       } catch {}
     }
@@ -1673,6 +1696,7 @@ export async function handleComputerUse(
       screenshotMime: screenshot ? screenshotMime : undefined,
       capturedAfter,
       viewport,
+      elements: capturedElements ?? result.structured,
     };
     appendActiveComputerUseTurn(
       sessionId,

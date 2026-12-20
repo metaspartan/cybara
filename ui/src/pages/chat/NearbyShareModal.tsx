@@ -1,4 +1,4 @@
-import { Check, Laptop, Link2, Loader2, RefreshCw, Send, X } from "lucide-react";
+import { Check, Laptop, Link2, Loader2, Send, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -32,10 +32,10 @@ export function NearbyShareModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    void refresh();
+    void discover();
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => window.clearInterval(timer);
-  }, [isOpen, refresh]);
+  }, [discover, isOpen, refresh]);
 
   const run = useCallback(
     async (
@@ -274,14 +274,6 @@ export function NearbyShareModal({
               <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 Connect by address
               </h4>
-              <button
-                type="button"
-                onClick={() => void discover()}
-                className="flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                title="Refresh nearby devices"
-              >
-                <RefreshCw className="h-3 w-3" /> Refresh
-              </button>
             </div>
             <div className="flex gap-2">
               <Input

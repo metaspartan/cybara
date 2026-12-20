@@ -18,7 +18,12 @@ import {
 } from "./api/gateway-network";
 import { gatewayRequestIdleTimeoutSeconds } from "./api/gateway-request-timeout";
 import { createLivenessPayload, isLivenessProbe } from "./api/health-probe";
+import { readIdeRawImage } from "./api/ide-file-policy";
 import { createLazyApiRouteHandler } from "./api/lazy-route-handler";
+import {
+  createCachedStaticAssetResponse,
+  createCompressedApiResponse,
+} from "./api/http-compression";
 import { classifyRequestBodyReadFailure, readRequestText } from "./api/request-body";
 import {
   getGatewayAuthSettings,
@@ -102,6 +107,7 @@ import {
 import { config } from "./core/config";
 import { setAgentHandler, setWakeHandler, startScheduler } from "./core/cron";
 import { startGatewayTelemetryMaintenance } from "./core/metrics";
+import { startDreamScheduler, stopDreamScheduler } from "./core/memory/dream";
 import { startNativeParentWatch } from "./core/native-parent-watch";
 import { nearbyService } from "./core/nearby";
 import { listInstalledPlugins } from "./core/plugins";
@@ -115,6 +121,7 @@ import {
   gatewayPortSignal,
 } from "./core/runtime/gateway-port";
 import { serveMediaFile } from "./core/runtime/media-files";
+import { readMemoryImage } from "./api/memory/memory-images";
 import { isCompiledRuntime } from "./core/runtime/runtime-mode";
 import { readUiIndexContent } from "./core/runtime/ui-index";
 import { resolveUiPath } from "./core/runtime/ui-path";
@@ -704,6 +711,89 @@ function createGatewayServer(
         });
       }
 
+      if (pathname.startsWith("/api/memory/images/") && req.method === "GET") {
+        const mediaHeaders = withOptionalQueryToken(requestHeaders, url);
+        const security = securityCheck(req.method, pathname, mediaHeaders, clientIp);
+        if (!security.passed) {
+          return new Response(JSON.stringify({ error: security.error }), {
+            status: security.statusCode || 403,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        const filename = pathname.slice("/api/memory/images/".length);
+        const asset = readMemoryImage(filename);
+        if (!asset) {
+          return new Response(JSON.stringify({ error: "Image not found" }), {
+            status: 404,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        return new Response(asset.data, {
+          headers: {
+            "Content-Type": asset.contentType,
+            "Cache-Control": "private, max-age=31536000, immutable",
+            ...commonSecurityHeaders,
+            ...security.headers,
+          },
+        });
+      }
+
+      if (pathname === "/api/ide/raw" && req.method === "GET") {
+        const mediaHeaders = withOptionalQueryToken(requestHeaders, url);
+        const security = securityCheck(req.method, pathname, mediaHeaders, clientIp);
+        if (!security.passed) {
+          return new Response(JSON.stringify({ error: security.error }), {
+            status: security.statusCode || 403,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        const rawPath = url.searchParams.get("path");
+        if (!rawPath) {
+          return new Response(JSON.stringify({ error: "Missing 'path' parameter" }), {
+            status: 400,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        const asset = await readIdeRawImage(rawPath);
+        if (!asset.success) {
+          return new Response(JSON.stringify({ error: asset.error }), {
+            status: asset.status,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+        const extraHeaders: Record<string, string> =
+          asset.contentType === "image/svg+xml" ? { "Content-Security-Policy": "sandbox" } : {};
+        return new Response(asset.data, {
+          headers: {
+            "Content-Type": asset.contentType,
+            "Cache-Control": "private, no-cache",
+            ...commonSecurityHeaders,
+            ...extraHeaders,
+            ...security.headers,
+          },
+        });
+      }
+
       if (pathname === "/api/media") {
         const mediaHeaders = withOptionalQueryToken(requestHeaders, url);
         const security = securityCheck(req.method, pathname, mediaHeaders, clientIp);
@@ -835,7 +925,7 @@ function createGatewayServer(
           ip: clientIp,
           security: preflightSecurity,
         });
-        return new Response(
+        return createCompressedApiResponse(
           response.raw ? String(response.body ?? "") : JSON.stringify(response.body),
           {
             status: response.status,
@@ -845,6 +935,8 @@ function createGatewayServer(
               ...commonSecurityHeaders,
               ...response.headers,
             },
+            acceptEncoding: requestHeaders["accept-encoding"],
+            method: req.method,
           }
         );
       }
@@ -853,7 +945,12 @@ function createGatewayServer(
 
       if (!uiExists) {
         if (pathname === "/" || pathname === "/index.html" || !fileLikePath) {
-          return new Response(readUiIndex(), { headers: htmlHeaders() });
+          return createCompressedApiResponse(readUiIndex(), {
+            status: 200,
+            headers: htmlHeaders(),
+            acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+            method: req.method,
+          });
         }
         return new Response("Static asset not found", {
           status: 404,
@@ -865,7 +962,12 @@ function createGatewayServer(
       }
 
       if (pathname === "/" || pathname === "/index.html" || !fileLikePath) {
-        return new Response(readUiIndex(), { headers: htmlHeaders() });
+        return createCompressedApiResponse(readUiIndex(), {
+          status: 200,
+          headers: htmlHeaders(),
+          acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+          method: req.method,
+        });
       }
 
       if (!externalUiExists) {
@@ -882,12 +984,15 @@ function createGatewayServer(
         const ext = pathname.substring(pathname.lastIndexOf("."));
         const contentType = mimeTypes[ext] || "application/octet-stream";
         try {
-          return new Response(readFileSync(embeddedAssetPath), {
+          return createCachedStaticAssetResponse(embeddedAssetPath, {
+            contentType,
             headers: {
-              "Content-Type": contentType,
               "Cache-Control": cacheControlForStaticAsset(ext),
               ...commonSecurityHeaders,
             },
+            acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+            ifNoneMatch: req.headers.get("if-none-match") ?? undefined,
+            method: req.method,
           });
         } catch {
           return new Response("File error", {
@@ -917,13 +1022,15 @@ function createGatewayServer(
         const ext = pathname.substring(pathname.lastIndexOf("."));
         const contentType = mimeTypes[ext] || "application/octet-stream";
         try {
-          const content = readFileSync(filePath);
-          return new Response(content, {
+          return createCachedStaticAssetResponse(filePath, {
+            contentType,
             headers: {
-              "Content-Type": contentType,
               "Cache-Control": cacheControlForStaticAsset(ext),
               ...commonSecurityHeaders,
             },
+            acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+            ifNoneMatch: req.headers.get("if-none-match") ?? undefined,
+            method: req.method,
           });
         } catch {
           return new Response("File error", {
@@ -946,7 +1053,12 @@ function createGatewayServer(
         });
       }
 
-      return new Response(uiContent, { headers: htmlHeaders() });
+      return createCompressedApiResponse(uiContent, {
+        status: 200,
+        headers: htmlHeaders(),
+        acceptEncoding: req.headers.get("accept-encoding") ?? undefined,
+        method: req.method,
+      });
     },
     websocket: {
       open(ws) {
@@ -1502,8 +1614,11 @@ agentManager.autostartConfiguredAgents().catch((error) => {
   console.error("[Agents] Auto-start pass failed:", error);
 });
 
+startDreamScheduler();
+
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    stopDreamScheduler();
     void import("./core/mobile-simulator")
       .then((module) => module.shutdownOwnedMobileSimulators())
       .then(() => process.exit(0))

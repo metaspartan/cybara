@@ -34,11 +34,9 @@ restrictPermissions();
 
 const db = new Database(dbPath);
 restrictPermissions();
-db.exec("PRAGMA foreign_keys = ON");
-db.exec("PRAGMA journal_mode = WAL");
-db.exec("PRAGMA synchronous = NORMAL");
-db.exec("PRAGMA busy_timeout = 5000");
-db.exec("PRAGMA secure_delete = ON");
+db.exec(
+  "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -64000; PRAGMA mmap_size = 536870912; PRAGMA journal_size_limit = 67108864;"
+);
 
 try {
   db.exec(`
@@ -412,6 +410,7 @@ try {
   CREATE INDEX IF NOT EXISTS idx_session_messages_session_created ON session_messages(session_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_session_messages_created ON session_messages(created_at);
   CREATE INDEX IF NOT EXISTS idx_session_events_session_sequence ON session_events(session_id, sequence);
+  CREATE INDEX IF NOT EXISTS idx_session_events_session_type_run_seq ON session_events(session_id, event_type, run_id, sequence);
   CREATE INDEX IF NOT EXISTS idx_session_events_run_sequence ON session_events(run_id, sequence);
   CREATE INDEX IF NOT EXISTS idx_pending_chat_messages_session_sequence ON pending_chat_messages(session_id, sequence);
   CREATE INDEX IF NOT EXISTS idx_system_logs_level ON system_logs(level);
@@ -1021,13 +1020,12 @@ const stmts = {
       "SELECT * FROM session_events WHERE run_id = ? AND sequence > ? ORDER BY sequence ASC LIMIT ?"
     ),
     incompleteRuns: prepare(
-      `SELECT run_id as runId, MIN(sequence) as firstSequence, MAX(sequence) as lastSequence
-       FROM session_events
-       WHERE session_id = ?
-       GROUP BY run_id
-       HAVING SUM(CASE WHEN event_type = 'run_started' THEN 1 ELSE 0 END) > 0
-          AND SUM(CASE WHEN event_type = 'run_completed' THEN 1 ELSE 0 END) = 0
-       ORDER BY firstSequence ASC`
+      `SELECT s.run_id as runId, MIN(s.sequence) as firstSequence,
+        (SELECT MAX(e.sequence) FROM session_events e WHERE e.run_id = s.run_id) as lastSequence
+       FROM session_events s
+       WHERE s.session_id = ? AND s.event_type = 'run_started'
+         AND NOT EXISTS (SELECT 1 FROM session_events c WHERE c.session_id = s.session_id AND c.run_id = s.run_id AND c.event_type = 'run_completed')
+       GROUP BY s.run_id ORDER BY firstSequence ASC`
     ),
     latestSequence: prepare(
       "SELECT COALESCE(MAX(sequence), 0) AS sequence FROM session_events WHERE session_id = ?"

@@ -103,7 +103,58 @@ export function shouldUseSelectableNativeText(content: string): boolean {
   return !hasUnicodeTextFallback(content);
 }
 
+const MOBILE_PARSE_CACHE_LIMIT = 256;
+const MOBILE_PARSE_MAX_CACHE_CHARS = 16384;
+
+function readBoundedCache<T>(cache: Map<string, T>, key: string): T | undefined {
+  const hit = cache.get(key);
+  if (hit === undefined) return undefined;
+  cache.delete(key);
+  cache.set(key, hit);
+  return hit;
+}
+
+function writeBoundedCache<T>(cache: Map<string, T>, key: string, value: T): void {
+  if (cache.size >= MOBILE_PARSE_CACHE_LIMIT) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
+  cache.set(key, value);
+}
+
+const splitMessageContentCache = new Map<string, MessageContentPart[]>();
+const markdownImagesCache = new Map<string, MobileMarkdownImageExtraction>();
+const inlineMarkdownCache = new Map<string, MarkdownInline[]>();
+const markdownBlocksCache = new Map<string, MarkdownBlock[]>();
+
+const INLINE_MARKDOWN_PATTERNS: ReadonlyArray<{
+  re: RegExp;
+  make: (m: RegExpExecArray) => MarkdownInline;
+}> = [
+  { re: /`([^`]+)`/, make: (m) => ({ type: "code", text: m[1] }) },
+  {
+    re: /\[([^\]]+)\]\(([^)\s]+)[^)]*\)/,
+    make: (m) => ({ type: "link", text: m[1], href: m[2] }),
+  },
+  { re: /\*\*([^*]+)\*\*/, make: (m) => ({ type: "bold", text: m[1] }) },
+  { re: /__([^_]+)__/, make: (m) => ({ type: "bold", text: m[1] }) },
+  { re: /~~([^~]+)~~/, make: (m) => ({ type: "strike", text: m[1] }) },
+  {
+    re: /(?<![*\w])\*([^*\n]+)\*(?![*\w])/,
+    make: (m) => ({ type: "italic", text: m[1] }),
+  },
+  {
+    re: /(?<![_\w])_([^_\n]+)_(?![_\w])/,
+    make: (m) => ({ type: "italic", text: m[1] }),
+  },
+];
+
 export function splitMessageContent(content: string): MessageContentPart[] {
+  const cacheable = content.length <= MOBILE_PARSE_MAX_CACHE_CHARS;
+  if (cacheable) {
+    const cached = readBoundedCache(splitMessageContentCache, content);
+    if (cached) return cached;
+  }
   const parts: MessageContentPart[] = [];
   const regex = /```([^\n`]*)\n?([\s\S]*?)```/g;
   let cursor = 0;
@@ -131,7 +182,10 @@ export function splitMessageContent(content: string): MessageContentPart[] {
       key: `text-${cursor}`,
     });
   }
-  return parts.length > 0 ? parts : [{ type: "text", content, key: "text-0" }];
+  const result: MessageContentPart[] =
+    parts.length > 0 ? parts : [{ type: "text", content, key: "text-0" }];
+  if (cacheable) writeBoundedCache(splitMessageContentCache, content, result);
+  return result;
 }
 
 const REASONING_MARKUP_TOKEN_PATTERN =
@@ -595,6 +649,16 @@ function mobileMarkdownImageReference(
 }
 
 export function extractMobileMarkdownImages(input: string): MobileMarkdownImageExtraction {
+  const cacheable = input.length <= MOBILE_PARSE_MAX_CACHE_CHARS;
+  if (cacheable) {
+    const cached = readBoundedCache(markdownImagesCache, input);
+    if (cached) return cached;
+  }
+  if (!input.includes("![")) {
+    const empty = { content: input, images: [] };
+    if (cacheable) writeBoundedCache(markdownImagesCache, input, empty);
+    return empty;
+  }
   const images: MobileMarkdownImageReference[] = [];
   const pattern = /!\[([^\]]*)\]\(\s*(?:<([^>\n]+)>|([^\s)]+))(?:\s+["'][^"'\n]*["'])?\s*\)/gi;
   const content = input.replace(
@@ -606,38 +670,24 @@ export function extractMobileMarkdownImages(input: string): MobileMarkdownImageE
       return "";
     }
   );
-  return { content, images };
+  const result = { content, images };
+  if (cacheable) writeBoundedCache(markdownImagesCache, input, result);
+  return result;
 }
 
 export function parseInlineMarkdown(input: string): MarkdownInline[] {
+  const cacheable = input.length <= MOBILE_PARSE_MAX_CACHE_CHARS;
+  if (cacheable) {
+    const cached = readBoundedCache(inlineMarkdownCache, input);
+    if (cached) return cached;
+  }
   const tokens: MarkdownInline[] = [];
   let rest = input;
-  const patterns: Array<{
-    re: RegExp;
-    make: (m: RegExpExecArray) => MarkdownInline;
-  }> = [
-    { re: /`([^`]+)`/, make: (m) => ({ type: "code", text: m[1] }) },
-    {
-      re: /\[([^\]]+)\]\(([^)\s]+)[^)]*\)/,
-      make: (m) => ({ type: "link", text: m[1], href: m[2] }),
-    },
-    { re: /\*\*([^*]+)\*\*/, make: (m) => ({ type: "bold", text: m[1] }) },
-    { re: /__([^_]+)__/, make: (m) => ({ type: "bold", text: m[1] }) },
-    { re: /~~([^~]+)~~/, make: (m) => ({ type: "strike", text: m[1] }) },
-    {
-      re: /(?<![*\w])\*([^*\n]+)\*(?![*\w])/,
-      make: (m) => ({ type: "italic", text: m[1] }),
-    },
-    {
-      re: /(?<![_\w])_([^_\n]+)_(?![_\w])/,
-      make: (m) => ({ type: "italic", text: m[1] }),
-    },
-  ];
 
   let guard = 0;
   while (rest.length > 0 && guard++ < 5000) {
     let best: { index: number; length: number; token: MarkdownInline } | null = null;
-    for (const { re, make } of patterns) {
+    for (const { re, make } of INLINE_MARKDOWN_PATTERNS) {
       const m = re.exec(rest);
       if (m && (best === null || m.index < best.index)) {
         best = { index: m.index, length: m[0].length, token: make(m) };
@@ -651,7 +701,9 @@ export function parseInlineMarkdown(input: string): MarkdownInline[] {
     tokens.push(best.token);
     rest = rest.slice(best.index + best.length);
   }
-  return tokens.length > 0 ? tokens : [{ type: "text", text: input }];
+  const result: MarkdownInline[] = tokens.length > 0 ? tokens : [{ type: "text", text: input }];
+  if (cacheable) writeBoundedCache(inlineMarkdownCache, input, result);
+  return result;
 }
 
 function splitTableRow(line: string): string[] {
@@ -666,6 +718,11 @@ function splitTableRow(line: string): string[] {
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
 export function parseMarkdownBlocks(input: string): MarkdownBlock[] {
+  const cacheable = input.length <= MOBILE_PARSE_MAX_CACHE_CHARS;
+  if (cacheable) {
+    const cached = readBoundedCache(markdownBlocksCache, input);
+    if (cached) return cached;
+  }
   const lines = input.replace(/\r\n/g, "\n").split("\n");
   const blocks: MarkdownBlock[] = [];
   let paragraph: string[] = [];
@@ -752,6 +809,7 @@ export function parseMarkdownBlocks(input: string): MarkdownBlock[] {
     paragraph.push(trimmed);
   }
   flushParagraph();
+  if (cacheable) writeBoundedCache(markdownBlocksCache, input, blocks);
   return blocks;
 }
 

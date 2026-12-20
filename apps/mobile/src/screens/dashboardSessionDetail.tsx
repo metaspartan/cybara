@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react-native";
 import {
+  type ComponentRef,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
@@ -260,7 +261,7 @@ export function SessionDetailPanel({
   const [subagentsVisible, setSubagentsVisible] = useState(false);
   const [toolApprovalUpdating, setToolApprovalUpdating] = useState(false);
   const [pendingToolApprovalMode, setPendingToolApprovalMode] = useState<string | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [chatScroll] = useState(
     () =>
       new MobileChatScrollController(() => scrollRef.current?.scrollToEnd({ animated: false }), {
@@ -712,39 +713,42 @@ export function SessionDetailPanel({
     }
   };
 
-  const confirmRevertToMessage = (message: SessionDetailSummary["messages"][number]) => {
-    Alert.alert(
-      "Revert to before this message?",
-      "This message and every message after it will be removed from the session and its text returned to the composer.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Revert",
-          style: "destructive",
-          onPress: () => {
-            void api
-              .revertSession(sessionId, {
-                messageRole: "user",
-                messageContent: message.content,
-                messageTimestamp: message.timestamp,
-              })
-              .then((result) => {
-                if (result?.success === false) {
-                  throw new Error(result.error || "Failed to revert session");
-                }
-                clearCachedMobileOptimisticTranscript(sessionId);
-                setComposerDraft(result.revertedMessage?.content ?? message.content ?? "");
-                return loadSession(false);
-              })
-              .then(() => refreshSummary())
-              .catch((error) => {
-                setLoadError(error instanceof Error ? error.message : String(error));
-              });
+  const confirmRevertToMessage = useCallback(
+    (message: SessionDetailSummary["messages"][number]) => {
+      Alert.alert(
+        "Revert to before this message?",
+        "This message and every message after it will be removed from the session and its text returned to the composer.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Revert",
+            style: "destructive",
+            onPress: () => {
+              void api
+                .revertSession(sessionId, {
+                  messageRole: "user",
+                  messageContent: message.content,
+                  messageTimestamp: message.timestamp,
+                })
+                .then((result) => {
+                  if (result?.success === false) {
+                    throw new Error(result.error || "Failed to revert session");
+                  }
+                  clearCachedMobileOptimisticTranscript(sessionId);
+                  setComposerDraft(result.revertedMessage?.content ?? message.content ?? "");
+                  return loadSession(false);
+                })
+                .then(() => refreshSummary())
+                .catch((error) => {
+                  setLoadError(error instanceof Error ? error.message : String(error));
+                });
+            },
           },
-        },
-      ]
-    );
-  };
+        ]
+      );
+    },
+    [api, loadSession, refreshSummary, sessionId, setComposerDraft, setLoadError]
+  );
 
   const deleteChat = () => {
     Alert.alert("Delete chat?", "This removes the session from the gateway history.", [
@@ -1476,6 +1480,25 @@ export function SessionDetailPanel({
     () => latestVisibleChatMessages(renderMessages),
     [renderMessages]
   );
+  const lastAssistantId = useMemo(() => {
+    for (let index = visibleMessages.length - 1; index >= 0; index -= 1) {
+      const entry = visibleMessages[index];
+      if (entry?.role === "assistant") return entry.id;
+    }
+    return undefined;
+  }, [visibleMessages]);
+  const resolveMediaUrl = useCallback((filePath: string) => api.mediaUrl(filePath), [api]);
+  const handleClarifyAnswered = useCallback(() => {
+    void loadSession(false);
+  }, [loadSession]);
+  const detailSessionId = detail?.id;
+  const handleSendClarifyAnswer = useCallback(
+    async (text: string) => {
+      if (!detailSessionId) return;
+      await api.sendChat({ message: text, sessionId: detailSessionId });
+    },
+    [api, detailSessionId]
+  );
   const transcriptHasMixedAgents = useMemo(
     () => mobileTranscriptHasMixedAuthors(renderMessages),
     [renderMessages]
@@ -1554,29 +1577,22 @@ export function SessionDetailPanel({
             ) : null}
             <MobileGoalCard api={api} sessionId={sessionId} working={sessionActive} />
             {sessionActive && detail.plan ? <MobilePlanSummaryCard plan={detail.plan} /> : null}
-            {(() => {
-              const lastAssistantId = visibleMessages
-                .filter((entry) => entry.role === "assistant")
-                .at(-1)?.id;
-              return visibleMessages.map((message, index) => (
-                <ChatMessageRow
-                  key={`${message.id}-${index}`}
-                  accentColor={accentColor}
-                  appearance={chatAppearance}
-                  message={message}
-                  mediaUrl={(filePath) => api.mediaUrl(filePath)}
-                  nowMs={message.id === liveAssistant?.id && sessionActive ? liveNowMs : undefined}
-                  showAuthor={transcriptHasMixedAgents || Boolean(detail.room)}
-                  showClarify={message.role === "assistant" && message.id === lastAssistantId}
-                  onAddToChat={appendTextToComposer}
-                  onClarifyAnswered={() => void loadSession(false)}
-                  onRevert={message.role === "user" ? confirmRevertToMessage : undefined}
-                  onSendClarifyAnswer={async (text) => {
-                    await api.sendChat({ message: text, sessionId: detail.id });
-                  }}
-                />
-              ));
-            })()}
+            {visibleMessages.map((message, index) => (
+              <ChatMessageRow
+                key={`${message.id}-${index}`}
+                accentColor={accentColor}
+                appearance={chatAppearance}
+                message={message}
+                mediaUrl={resolveMediaUrl}
+                nowMs={message.id === liveAssistant?.id && sessionActive ? liveNowMs : undefined}
+                showAuthor={transcriptHasMixedAgents || Boolean(detail.room)}
+                showClarify={message.role === "assistant" && message.id === lastAssistantId}
+                onAddToChat={appendTextToComposer}
+                onClarifyAnswered={handleClarifyAnswered}
+                onRevert={message.role === "user" ? confirmRevertToMessage : undefined}
+                onSendClarifyAnswer={handleSendClarifyAnswer}
+              />
+            ))}
             {waitingForAssistant ? (
               <View style={styles.typingRow}>
                 <ActivityIndicator color={accentColor} size="small" />

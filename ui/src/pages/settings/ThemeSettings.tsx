@@ -26,7 +26,7 @@ import {
   MAX_CUSTOM_THEMES,
   normalizeCustomThemeBundle,
 } from "../../../../shared/custom-themes";
-import { Copy, Download, Palette, Plus, Upload } from "lucide-react";
+import { Check, Copy, Download, Palette, Plus, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CustomThemeEditor } from "./theme/CustomThemeEditor";
 import { ThemePresetGrid } from "./theme/ThemePresetGrid";
@@ -480,25 +480,36 @@ export function ThemeSettings() {
           <div className="space-y-3">
             <h4 className="text-sm font-medium text-[var(--text-primary)]">Preset highlight</h4>
             <div className="flex flex-wrap gap-2">
-              {themeAccentKeys.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={accent === key}
-                  disabled={savingAccent !== null || mode === "custom"}
-                  onClick={() => void updateAccent(key)}
-                  className={cn(
-                    "h-8 w-8 rounded-md border transition-transform",
-                    accent === key
-                      ? "scale-110 border-[var(--text-primary)]"
-                      : "border-[var(--surface-border)] opacity-75 hover:scale-105 hover:opacity-100",
-                    (savingAccent !== null || mode === "custom") && "cursor-not-allowed opacity-40"
-                  )}
-                  style={{ backgroundColor: `rgb(${themeAccents[key].primary})` }}
-                  title={themeAccents[key].name}
-                  aria-label={themeAccents[key].name}
-                />
-              ))}
+              {themeAccentKeys.map((key) => {
+                const selected = accent === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={savingAccent !== null || mode === "custom"}
+                    onClick={() => void updateAccent(key)}
+                    className={cn(
+                      "flex h-8 w-8 items-center justify-center rounded-lg border transition-all",
+                      selected
+                        ? "scale-105 border-[var(--text-primary)] ring-2 ring-[rgba(var(--accent-primary),0.35)]"
+                        : "border-[var(--surface-border)] opacity-80 hover:scale-105 hover:opacity-100",
+                      (savingAccent !== null || mode === "custom") &&
+                        "cursor-not-allowed opacity-40"
+                    )}
+                    style={{ backgroundColor: `rgb(${themeAccents[key].primary})` }}
+                    title={themeAccents[key].name}
+                    aria-label={themeAccents[key].name}
+                  >
+                    {selected ? (
+                      <Check
+                        className="h-4 w-4 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] stroke-[2.75]"
+                        aria-hidden
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className="space-y-2">

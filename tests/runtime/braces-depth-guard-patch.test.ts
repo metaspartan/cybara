@@ -66,20 +66,17 @@ describe("braces nesting-depth guard", () => {
   });
 
   test("patch is registered and applied in every workspace that resolves braces", async () => {
-    const workspaces = [
-      join(REPO_ROOT, "package.json"),
-      join(REPO_ROOT, "apps", "mobile", "package.json"),
-    ];
-    for (const manifestPath of workspaces) {
-      const cwd = join(manifestPath, "..");
-      const manifest = Bun.file(manifestPath);
-      expect(await manifest.exists()).toBe(true);
-      const patched = (await manifest.json()) as {
-        patchedDependencies?: Record<string, string>;
-      };
-      expect(patched.patchedDependencies?.["braces@3.0.3"]).toBe("patches/braces@3.0.3.patch");
-      expect(hasVerifiedBracesDepthGuardPatch(cwd)).toBe(true);
-    }
+    const rootManifestPath = join(REPO_ROOT, "package.json");
+    const rootManifest = Bun.file(rootManifestPath);
+    expect(await rootManifest.exists()).toBe(true);
+    const patched = (await rootManifest.json()) as {
+      patchedDependencies?: Record<string, string>;
+    };
+    expect(patched.patchedDependencies?.["braces@3.0.3"]).toBe("patches/braces@3.0.3.patch");
+    expect(hasVerifiedBracesDepthGuardPatch(REPO_ROOT)).toBe(true);
+
+    const mobileLock = await Bun.file(join(REPO_ROOT, "apps", "mobile", "bun.lock")).text();
+    expect(mobileLock).not.toContain('"braces@');
   });
 
   test("audit withholds the exception when the guard is absent or weakened", () => {

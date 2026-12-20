@@ -206,7 +206,7 @@ describe("system backups", () => {
     expect(backup.keyProtection).toBe("password");
     expect(existsSync(join(payload, "secure", "storage.key"))).toBe(false);
     const wrapped = readFileSync(join(payload, "secure", "storage.key.enc"), "utf8");
-    expect(wrapped).toStartWith("cybara-keybackup:v1:");
+    expect(wrapped).toStartWith("cybara-keybackup:v2:");
     expect(wrapped).not.toContain(keyBytes.toString("base64url"));
 
     expect(() => scheduleSystemRestore(backup.id, root, "wrong password")).toThrow();

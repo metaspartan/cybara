@@ -637,6 +637,14 @@ export const cloudProviderCatalog = {
         input: ["text"],
       },
       {
+        id: "deepseek-v4.1-flash",
+        name: "DeepSeek V4.1 Flash",
+        context: 1000000,
+        maxTokens: 384000,
+        reasoning: true,
+        input: ["text", "image"],
+      },
+      {
         id: "deepseek-v4-flash",
         name: "DeepSeek V4 Flash",
         context: 1000000,
@@ -650,7 +658,7 @@ export const cloudProviderCatalog = {
         context: 1000000,
         maxTokens: 384000,
         reasoning: true,
-        input: ["text"],
+        input: ["text", "image"],
       },
       {
         id: "deepseek-chat",
@@ -676,6 +684,22 @@ export const cloudProviderCatalog = {
     api: "openai-completions",
     authType: "api_key",
     models: [
+      {
+        id: "qwen4-max",
+        name: "Qwen4 Max",
+        context: 1000000,
+        maxTokens: 65536,
+        reasoning: true,
+        input: ["text", "image"],
+      },
+      {
+        id: "qwen4-35b-a3b",
+        name: "Qwen4 35B-A3B",
+        context: 1000000,
+        maxTokens: 65536,
+        reasoning: true,
+        input: ["text", "image"],
+      },
       {
         id: "qwen3.8-flash",
         name: "Qwen3.8 Flash",

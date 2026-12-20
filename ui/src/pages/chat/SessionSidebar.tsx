@@ -760,7 +760,9 @@ export function SessionsPanel({
                       )}
                     </div>
                   ) : (
-                    <span className="text-[10px] text-gray-600">{group.sessions.length}</span>
+                    <span className="rounded-full bg-[var(--surface-raised)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--text-muted)]">
+                      {group.sessions.length}
+                    </span>
                   )}
                 </div>
                 {(group.kind === "pinned" || !visibleCollapsedGroupIds.has(group.id)) &&
@@ -787,7 +789,7 @@ export function SessionsPanel({
                         className={`deferred-list-row group relative flex h-8 items-center rounded-lg px-2.5 py-0 transition-all ${
                           isSessionSelected
                             ? "bg-[rgba(var(--accent-primary),0.12)] border border-transparent"
-                            : "bg-white/[0.03] border border-white/5 hover:border-white/15"
+                            : "bg-white/[0.025] border border-white/5 hover:border-white/15 hover:bg-white/[0.045]"
                         }`}
                         data-loading={isRowLoading ? "true" : undefined}
                         onMouseEnter={(event) => {
@@ -801,6 +803,12 @@ export function SessionsPanel({
                         }}
                         onMouseLeave={() => setHoveredSessionTooltip(null)}
                       >
+                        {isSessionSelected ? (
+                          <span
+                            className="pointer-events-none absolute left-0.5 top-1.5 bottom-1.5 w-[2px] rounded-full bg-[rgb(var(--accent-primary))]"
+                            aria-hidden
+                          />
+                        ) : null}
                         {editingSessionId === session.id ? (
                           <div className="flex min-w-0 w-full items-center gap-1.5">
                             <input
@@ -891,7 +899,7 @@ export function SessionsPanel({
                             </button>
                             <div
                               className={cn(
-                                "pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-[var(--surface-panel,#11111a)] p-0.5 shadow-sm transition-opacity",
+                                "pointer-events-none absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-[var(--surface-border)] bg-[var(--surface-panel,#11111a)]/95 p-0.5 shadow-sm backdrop-blur-sm transition-opacity",
                                 "opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
                               )}
                             >

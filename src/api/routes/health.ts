@@ -2,6 +2,7 @@ import { agentManager } from "../../core/agent";
 import { getAppVersion } from "../../core/build-info";
 import { config } from "../../core/config";
 import { tables } from "../../core/database";
+import { getPostQuantumStatus } from "../../core/pqc";
 import { type ProviderType, providerManager, providers } from "../../core/providers";
 import { getSystemMonitorSnapshot } from "../../core/system-monitor";
 import { createLivenessPayload } from "../health-probe";
@@ -55,6 +56,53 @@ function checkDatabaseHealth(): { status: "healthy" | "unhealthy"; error?: strin
   }
 }
 
+interface PostQuantumApiResponse {
+  enabled: boolean;
+  suite: string;
+  kem: {
+    algorithm: string;
+    standard: string;
+    hybrid_classical: string;
+    security_level: string;
+  };
+  signature: {
+    algorithm: string;
+    standard: string;
+    security_level: string;
+  };
+  symmetric: {
+    cipher: string;
+    kdf: string;
+    key_backup_kdf: string;
+    security_level: string;
+  };
+}
+
+function postQuantumResponse(): PostQuantumApiResponse {
+  const status = getPostQuantumStatus();
+  return {
+    enabled: status.enabled,
+    suite: status.suite,
+    kem: {
+      algorithm: status.kem.algorithm,
+      standard: status.kem.standard,
+      hybrid_classical: status.kem.hybridClassical,
+      security_level: status.kem.securityLevel,
+    },
+    signature: {
+      algorithm: status.signature.algorithm,
+      standard: status.signature.standard,
+      security_level: status.signature.securityLevel,
+    },
+    symmetric: {
+      cipher: status.symmetric.cipher,
+      kdf: status.symmetric.kdf,
+      key_backup_kdf: status.symmetric.keyBackupKdf,
+      security_level: status.symmetric.securityLevel,
+    },
+  };
+}
+
 function healthResponse(): unknown {
   const now = new Date();
   const system = getSystemMonitorSnapshot();
@@ -71,6 +119,7 @@ function healthResponse(): unknown {
       min_client_api_version: CYBARA_GATEWAY_API_MIN_CLIENT_VERSION,
       identity_version: CYBARA_GATEWAY_IDENTITY_VERSION,
     },
+    post_quantum: postQuantumResponse(),
     system,
     checks: {
       database,
@@ -147,4 +196,5 @@ export const healthRoutes: Record<string, RouteHandler> = {
   "GET /api/health/ready": readinessResponse,
   "GET /api/health/live": () => createLivenessPayload(),
   "GET /api/providers/health": providerConfigurationResponse,
+  "GET /api/security/pqc": () => postQuantumResponse(),
 };

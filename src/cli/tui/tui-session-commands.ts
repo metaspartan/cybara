@@ -1,4 +1,6 @@
+import { getPostQuantumStatus } from "../../core/pqc";
 import type { TUIFetchAPI } from "./components/chat";
+import { getTerminalMarkdownCacheStats, type TerminalMarkdownCacheStats } from "./markdown";
 
 export type TuiSessionNotice = {
   handled: boolean;
@@ -112,6 +114,13 @@ export function healthNotice(payload: unknown): string {
           : `${Math.round(uptimeRaw)}s`;
   const lines = [`Gateway status: ${status}`, `Uptime: ${uptime}`];
   if (version) lines.push(`Version: ${version}`);
+  const postQuantum = payload.post_quantum;
+  if (isRecord(postQuantum)) {
+    const suite = stringField(postQuantum, ["suite"]);
+    lines.push(
+      `Post-quantum: ${postQuantum.enabled === true ? "enabled" : "disabled"}${suite ? ` (${suite})` : ""}`
+    );
+  }
   const checks = payload.checks;
   if (isRecord(checks)) {
     for (const [name, check] of Object.entries(checks)) {
@@ -194,6 +203,65 @@ export function themeNotice(current: string, requested: string | null): string {
   return `Terminal theme set to ${requested}. Restart the TUI to apply it.`;
 }
 
+export function pqcNotice(payload: unknown): string {
+  const local = getPostQuantumStatus();
+  const data = isRecord(payload) ? payload : null;
+  const enabled = data ? data.enabled === true : local.enabled;
+  const suite = (data ? stringField(data, ["suite"]) : "") || local.suite;
+  const kem = data && isRecord(data.kem) ? data.kem : null;
+  const sig = data && isRecord(data.signature) ? data.signature : null;
+  const sym = data && isRecord(data.symmetric) ? data.symmetric : null;
+  const kemAlgo = (kem ? stringField(kem, ["algorithm"]) : "") || local.kem.algorithm;
+  const kemStd = (kem ? stringField(kem, ["standard"]) : "") || local.kem.standard;
+  const sigAlgo = (sig ? stringField(sig, ["algorithm"]) : "") || local.signature.algorithm;
+  const sigStd = (sig ? stringField(sig, ["standard"]) : "") || local.signature.standard;
+  const cipher = (sym ? stringField(sym, ["cipher"]) : "") || local.symmetric.cipher;
+  const backupKdf =
+    (sym ? stringField(sym, ["key_backup_kdf", "keyBackupKdf"]) : "") ||
+    local.symmetric.keyBackupKdf;
+  return [
+    `Post-Quantum Cryptography: ${enabled ? "ENABLED" : "DISABLED"}`,
+    `  Suite: ${suite}`,
+    `  KEM: ${kemAlgo} (${kemStd})`,
+    `  Signatures: ${sigAlgo} (${sigStd})`,
+    `  Symmetric: ${cipher}`,
+    `  Key Backup: ${backupKdf}`,
+  ].join("\n");
+}
+
+export function perfNotice(
+  healthPayload: unknown,
+  stats: { messageCount: number; markdownCache: TerminalMarkdownCacheStats }
+): string {
+  const usage = process.memoryUsage();
+  const rssMb = Math.round(usage.rss / 1024 / 1024);
+  const heapMb = Math.round(usage.heapUsed / 1024 / 1024);
+  const totalLookups = stats.markdownCache.hits + stats.markdownCache.misses;
+  const hitRate =
+    totalLookups > 0 ? `${Math.round((stats.markdownCache.hits / totalLookups) * 100)}%` : "n/a";
+  const lines = [
+    "Performance & Runtime Metrics",
+    `  TUI memory: ${rssMb} MB RSS · ${heapMb} MB heap`,
+    `  Transcript: ${stats.messageCount} messages in session`,
+    `  Markdown cache: ${stats.markdownCache.entries}/${stats.markdownCache.maxEntries} entries (${hitRate} hit rate)`,
+    "  Token stream: 32ms frame-batched updates (~30fps)",
+  ];
+  if (isRecord(healthPayload)) {
+    const checks = isRecord(healthPayload.checks) ? healthPayload.checks : null;
+    const gwMem = checks && isRecord(checks.memory) ? checks.memory : null;
+    const gwSys = checks && isRecord(checks.system) ? checks.system : null;
+    const gwRss = gwMem ? numberField(gwMem, ["rss"]) : undefined;
+    const gwHeap = gwMem ? numberField(gwMem, ["heapUsed"]) : undefined;
+    const gwCpu = gwSys ? numberField(gwSys, ["cpuUsagePct"]) : undefined;
+    if (gwRss !== undefined || gwHeap !== undefined) {
+      lines.push(
+        `  Gateway memory: ${gwRss ?? 0} MB RSS · ${gwHeap ?? 0} MB heap${gwCpu !== undefined ? ` · ${Math.round(gwCpu)}% CPU` : ""}`
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
 export function backupNotice(payload: unknown): string {
   if (!isRecord(payload)) return "No checkpoints found.";
   const raw = Array.isArray(payload.backups) ? payload.backups : [];
@@ -234,6 +302,28 @@ export async function runTuiSessionCommand(options: {
   }
   if (command === "health") {
     return { handled: true, notice: healthNotice(await fetchAPI("/api/health")) };
+  }
+  if (command === "pqc") {
+    try {
+      return { handled: true, notice: pqcNotice(await fetchAPI("/api/security/pqc")) };
+    } catch {
+      return { handled: true, notice: pqcNotice(null) };
+    }
+  }
+  if (command === "perf") {
+    let healthPayload: unknown = null;
+    try {
+      healthPayload = await fetchAPI("/api/health");
+    } catch {
+      healthPayload = null;
+    }
+    return {
+      handled: true,
+      notice: perfNotice(healthPayload, {
+        messageCount: messages.length,
+        markdownCache: getTerminalMarkdownCacheStats(),
+      }),
+    };
   }
   if (command === "doctor") {
     return { handled: true, notice: doctorNotice(await fetchAPI("/api/computer-use/status")) };
