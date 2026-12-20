@@ -3,6 +3,7 @@ import { config, DEFAULT_SPEECH_SETTINGS } from "../../src/core/config";
 import { tables } from "../../src/core/database";
 import {
   createRealtimeVoiceSession,
+  getRealtimeConnectSrcOrigins,
   getRealtimeVoiceStatus,
   normalizeRealtimeServerUrl,
   testRealtimeVoiceConnection,
@@ -178,5 +179,15 @@ describe("realtime voice", () => {
     });
     expect(probedUrl).toBe("http://127.0.0.1:8091/v1/models");
     expect(authHeader).toBe("");
+
+    setRealtime({
+      provider: "local",
+      providerId: "",
+      serverUrl: "http://192.168.1.50:8088",
+    });
+    expect(getRealtimeConnectSrcOrigins()).toEqual([
+      "http://192.168.1.50:8088",
+      "ws://192.168.1.50:8088",
+    ]);
   });
 });

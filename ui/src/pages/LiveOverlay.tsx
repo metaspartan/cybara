@@ -310,6 +310,7 @@ export function LiveOverlay({
   });
 
   const handleToggleVoiceOrRealtime = useCallback(() => {
+    setErrorText(null);
     if (realtimeSession.connected) {
       realtimeSession.disconnect();
       return;

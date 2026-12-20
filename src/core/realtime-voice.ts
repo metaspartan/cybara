@@ -132,6 +132,24 @@ export function normalizeRealtimeServerUrl(value: string, label = "Moshi"): stri
   return parsed.toString().replace(/\/$/, "");
 }
 
+export function getRealtimeConnectSrcOrigins(): string[] {
+  const origins = new Set<string>();
+  try {
+    const status = getRealtimeVoiceStatus();
+    if (status.serverUrl) {
+      const parsed = new URL(status.serverUrl);
+      const httpProto =
+        parsed.protocol === "https:" || parsed.protocol === "wss:" ? "https:" : "http:";
+      const wsProto = httpProto === "https:" ? "wss:" : "ws:";
+      origins.add(`${httpProto}//${parsed.host}`);
+      origins.add(`${wsProto}//${parsed.host}`);
+    }
+  } catch {
+    return [];
+  }
+  return Array.from(origins);
+}
+
 export function getRealtimeVoiceStatus(
   settings = config.getSpeechSettings().realtime
 ): RealtimeVoiceStatus {
