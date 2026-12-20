@@ -1,4 +1,10 @@
-import { validateUrl } from "../api/security";
+import { Agent, fetch as undiciFetch } from "undici";
+import {
+  getMcpHttpAllowlistCidrs,
+  validateMcpHttpAllowlistUrl,
+  validateUrl,
+} from "../api/security";
+import { createCidrAllowlistConnector } from "./outbound-url-policy";
 
 export interface McpRpcResult {
   result?: unknown;
@@ -128,8 +134,8 @@ export function normalizeRemoteMcpUrl(input: unknown): string {
     throw new Error("Remote MCP URL is required");
   }
   const parsed = new URL(input.trim());
-  if (parsed.protocol !== "https:") {
-    throw new Error("Remote MCP servers must use HTTPS");
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Remote MCP servers must use HTTPS or an allowlisted HTTP destination");
   }
   if (parsed.username || parsed.password) {
     throw new Error("Remote MCP URLs cannot contain embedded credentials");
@@ -138,4 +144,38 @@ export function normalizeRemoteMcpUrl(input: unknown): string {
     throw new Error("Remote MCP URLs cannot contain fragments");
   }
   return parsed.toString();
+}
+
+export async function validateRemoteMcpUrl(
+  value: string
+): Promise<{ valid: boolean; error?: string }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return { valid: false, error: "Invalid MCP URL" };
+  }
+  return parsed.protocol === "http:" ? validateMcpHttpAllowlistUrl(value) : validateUrl(value);
+}
+
+export async function fetchMcpHttpUrl(url: string, init: RequestInit): Promise<Response> {
+  const dispatcher = new Agent({
+    connect: createCidrAllowlistConnector(getMcpHttpAllowlistCidrs),
+    connections: 1,
+    pipelining: 0,
+    keepAliveTimeout: 1,
+    keepAliveMaxTimeout: 1,
+  });
+  const options = {
+    ...init,
+    dispatcher,
+    redirect: "error",
+  } as Parameters<typeof undiciFetch>[1];
+  const response = await undiciFetch(url, options);
+  const body = await response.arrayBuffer();
+  return new Response([204, 205, 304].includes(response.status) ? null : body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
