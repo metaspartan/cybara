@@ -95,6 +95,7 @@ async function api(
 interface TaskShape {
   id: string;
   name: string;
+  action?: string;
   schedule?: string;
   status: string;
   next_run?: string | null;
@@ -129,7 +130,8 @@ describe("tasks and channels CRUD e2e", () => {
       body: {
         name: "crud e2e cron task",
         description: "cron crud contract",
-        action: "noop",
+        action: "Short summary",
+        config: { action: "noop" },
         schedule: "0 * * * *",
         enabled: false,
       },
@@ -154,6 +156,7 @@ describe("tasks and channels CRUD e2e", () => {
     const startedTask = afterStart.data as TaskShape;
     expect(startedTask.status).toBe("pending");
     expect(startedTask.name).toBe("crud e2e cron task");
+    expect(startedTask.action).toBe("Short summary");
     expect(startedTask.schedule).toBe("0 * * * *");
     expect(startedTask.config.action).toBe("noop");
     expect(startedTask.config.description).toBe("cron crud contract");
@@ -171,7 +174,8 @@ describe("tasks and channels CRUD e2e", () => {
       body: {
         name: "crud e2e cron task updated",
         description: "updated cron crud contract",
-        action: "updated noop",
+        action: "Updated summary",
+        config: { action: "updated noop" },
         schedule: "*/15 * * * *",
         enabled: true,
       },
@@ -181,6 +185,7 @@ describe("tasks and channels CRUD e2e", () => {
     expect(updatedTask.name).toBe("crud e2e cron task updated");
     expect(updatedTask.status).toBe("pending");
     expect(updatedTask.enabled).toBe(true);
+    expect(updatedTask.action).toBe("Updated summary");
     expect(updatedTask.schedule).toBe("*/15 * * * *");
     expect(updatedTask.config.action).toBe("updated noop");
     expect(updatedTask.config.description).toBe("updated cron crud contract");

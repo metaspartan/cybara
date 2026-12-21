@@ -310,7 +310,7 @@ export interface Task {
   sessionId?: string | null;
   session_id?: string | null;
   action?: string;
-  config?: { action?: string };
+  config?: Record<string, unknown>;
   status?: "pending" | "running" | "completed" | "failed" | "active" | "paused";
   enabled?: boolean;
   schedule?: string;
