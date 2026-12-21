@@ -18,6 +18,61 @@ const explicitToolAgent = {
 };
 
 describe("chat agent prompt tool mode", () => {
+  test("agent-strict-only returns the exact stored profile prompt", async () => {
+    const profilePrompt = "  ## Profile\nUse only the agent profile.  ";
+    const prompt = await activeAgentSystemPrompt(
+      {
+        ...explicitToolAgent,
+        config: { promptMode: "agent-strict-only" },
+        system_prompt: profilePrompt,
+      },
+      undefined
+    );
+
+    expect(prompt).toBe(profilePrompt);
+    expect(prompt).not.toContain("Server-owned agent transitions");
+    expect(prompt).not.toContain("## Tooling");
+  });
+
+  test("agent-lean combines the profile prompt with the reduced runtime envelope", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "cybara-chat-prompt-"));
+    try {
+      const prompt = await activeAgentSystemPrompt(
+        {
+          ...explicitToolAgent,
+          config: { promptMode: "agent-lean" },
+          system_prompt: "Follow the profile-specific workflow.",
+        },
+        workspace
+      );
+
+      expect(prompt).toContain("Follow the profile-specific workflow.");
+      expect(prompt).toContain("## Tooling");
+      expect(prompt).toContain("## Safety");
+      expect(prompt).not.toContain("Server-owned agent transitions");
+      expect(prompt).not.toContain("## Working Agreement");
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test("strict-only session updates do not add a transition wrapper", async () => {
+    const profilePrompt = "Use this exact profile.";
+    const session = {
+      agentId: explicitToolAgent.id,
+      messages: [{ role: "system" as const, content: "Old system prompt" }],
+      updatedAt: "stable",
+    };
+
+    await refreshSessionAgentSystemPromptIfNeeded(session, {
+      ...explicitToolAgent,
+      config: { promptMode: "agent-strict-only" },
+      system_prompt: profilePrompt,
+    });
+
+    expect(session.messages.at(-1)?.content).toBe(profilePrompt);
+    expect(session.messages.at(-1)?.content).not.toContain("Active agent instruction update");
+  });
   test("uses a lean system prompt when a chat turn disables tools", async () => {
     const workspace = mkdtempSync(join(tmpdir(), "cybara-chat-prompt-"));
     const prompt = await activeAgentSystemPrompt(

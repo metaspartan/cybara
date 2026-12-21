@@ -7,7 +7,7 @@ import type { SkillEntry } from "./skills/types";
 
 export const SILENT_REPLY_TOKEN = "[SILENT]";
 
-export type PromptMode = "full" | "minimal" | "none";
+export type PromptMode = "full" | "minimal" | "none" | "agent-lean" | "agent-strict-only";
 export type SystemPromptExecutionMode = "execute" | "plan";
 
 export interface SystemPromptParams {
@@ -139,11 +139,15 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
     promptFeatures?.promptMode ||
     "full";
 
-  const isMinimal = promptMode === "minimal" || promptMode === "none";
+  const isMinimal =
+    promptMode === "minimal" || promptMode === "none" || promptMode === "agent-lean";
   const hasTools = params.tools.length > 0;
 
   if (promptMode === "none") {
     return "You are a personal assistant running inside Cybara.";
+  }
+  if (promptMode === "agent-strict-only") {
+    return params.extraSystemPrompt ?? "";
   }
 
   const lines: string[] = [];
@@ -275,7 +279,7 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
     )
   );
 
-  if (!isMinimal && hasTools) {
+  if ((!isMinimal || promptMode === "agent-lean") && hasTools) {
     lines.push(...buildSafetySection());
   }
 
@@ -288,9 +292,16 @@ export function buildSystemPromptWithBootstrap(
   const contextFiles = getBootstrapContextFiles(params.workspaceDir);
 
   const firstRun = isFirstRun(params.workspaceDir);
+  const agentConfig = parseJsonObject(params.agentData?.config);
+  const promptMode = params.promptMode ?? (agentConfig.promptMode as PromptMode | undefined);
 
   let extraSystemPrompt = params.extraSystemPrompt || "";
-  if (firstRun && !params.promptMode?.includes("minimal")) {
+  if (
+    firstRun &&
+    !params.promptMode?.includes("minimal") &&
+    promptMode !== "agent-lean" &&
+    promptMode !== "agent-strict-only"
+  ) {
     extraSystemPrompt = [
       extraSystemPrompt,
       "",
@@ -305,7 +316,7 @@ export function buildSystemPromptWithBootstrap(
 
   return buildSystemPrompt({
     ...params,
-    contextFiles,
+    contextFiles: promptMode === "agent-lean" ? [] : contextFiles,
     extraSystemPrompt: extraSystemPrompt || undefined,
   });
 }
@@ -978,6 +989,21 @@ Think systematically, propose practical options, and prioritize by impact.`,
 
 Be careful with production systems, verify before changes, and favor safe rollouts.`,
 };
+
+export function isGeneratedAgentPrompt(prompt: string): boolean {
+  const trimmed = prompt.trim();
+  if (!trimmed) return true;
+  if (Object.values(AGENT_TYPE_PROMPTS).some((defaultPrompt) => defaultPrompt.trim() === trimmed)) {
+    return true;
+  }
+  return (
+    trimmed.includes("## Tooling") ||
+    trimmed.includes("Tool availability (filtered by policy):") ||
+    trimmed.includes("### Wallet Tool") ||
+    trimmed.includes("## Tool Use\nUse available tools when they improve accuracy") ||
+    trimmed.includes("TOOLS - USE THEM!")
+  );
+}
 
 export function getDefaultSystemPrompt(agentType: string): string {
   return AGENT_TYPE_PROMPTS[agentType] || AGENT_TYPE_PROMPTS.main;
