@@ -39,9 +39,12 @@ class TaskScheduler {
   private initialized = false;
 
   private taskWithEnabled(task: Task): Task {
+    const config = parseTaskConfig(task.config, task.id);
     return {
       ...task,
-      config: parseTaskConfig(task.config, task.id),
+      action: typeof config.action_summary === "string" ? config.action_summary : task.name,
+      description: typeof config.description === "string" ? config.description : task.description,
+      config,
       enabled: task.status === "running" || task.status === "pending",
     };
   }
@@ -103,7 +106,11 @@ class TaskScheduler {
 
     const config = {
       ...(data.config || {}),
-      action: data.action || data.name,
+      action_summary: data.action || data.name,
+      action:
+        typeof data.config?.action === "string" && data.config.action.trim()
+          ? data.config.action
+          : data.name,
       description: data.description || "",
     };
 
@@ -126,7 +133,7 @@ class TaskScheduler {
     }
 
     console.log(`[Task] Created: ${task.name} (${task.id})`);
-    return { ...task, enabled: data.enabled !== false };
+    return this.taskWithEnabled({ ...task, enabled: data.enabled !== false });
   }
 
   update(
@@ -158,7 +165,7 @@ class TaskScheduler {
       ...parseTaskConfig(current.config, current.id),
       ...(data.config || {}),
     };
-    if (data.action !== undefined) config.action = data.action;
+    if (data.action !== undefined) config.action_summary = data.action;
     if (data.description !== undefined) config.description = data.description;
 
     const agentId =

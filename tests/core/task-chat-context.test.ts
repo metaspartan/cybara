@@ -73,7 +73,8 @@ describe("scheduled task chat context", () => {
 
     const task = taskScheduler.create({
       name: "Continue assigned chat",
-      action: "Scheduled action marker",
+      action: "Scheduled follow-up",
+      config: { action: "Scheduled action marker" },
       session_id: sessionId,
       enabled: false,
     });
@@ -169,24 +170,29 @@ describe("scheduled task chat context", () => {
 
     const task = taskScheduler.create({
       name: "Queue into active chat",
-      action: "Queued scheduled marker",
+      action: "Queued follow-up",
+      config: { action: "Queued scheduled marker" },
       session_id: sessionId,
       enabled: false,
     });
     taskIds.push(task.id);
     const trigger = taskScheduler.trigger(task.id);
 
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      if (listPendingChatMessages(sessionId).length > 0) break;
-      await Bun.sleep(10);
+    try {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        if (listPendingChatMessages(sessionId).length > 0) break;
+        await Bun.sleep(10);
+      }
+      expect(listPendingChatMessages(sessionId).map((message) => message.content)).toEqual([
+        "Queued scheduled marker",
+      ]);
+      expect(tables.taskRuns.getByTask(task.id)[0]?.status).toBe("running");
+    } finally {
+      releaseActiveTurn?.();
+      await activeTurn;
+      await trigger;
     }
-    expect(listPendingChatMessages(sessionId).map((message) => message.content)).toEqual([
-      "Queued scheduled marker",
-    ]);
-    expect(tables.taskRuns.getByTask(task.id)[0]?.status).toBe("running");
 
-    releaseActiveTurn?.();
-    await activeTurn;
     expect(await trigger).toBe(true);
 
     const runs = tables.taskRuns.getByTask(task.id);
