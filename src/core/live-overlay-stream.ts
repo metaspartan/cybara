@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { readFileSync } from "fs";
 import { handleComputerUse } from "./computer-use";
 import { screenshotDimensions } from "./computer-use-screenshot";
+import { captureFastLiveFrame, stopFastLiveCaptureWorker } from "./live-overlay-capture";
 import { loadSharp } from "./llm/image-compression";
 
 export interface FrameChangedRect {
@@ -125,7 +126,7 @@ export async function encodeVlmScreenshot(
     try {
       const jpegBuf = await sharpFactory(rawBuf)
         .resize({ width: maxWidth, fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality: 78, mozjpeg: true })
+        .jpeg({ quality: 78, mozjpeg: false })
         .toBuffer();
       if (jpegBuf.length > 0) {
         return {
@@ -347,6 +348,7 @@ class LiveOverlayFrameStream {
       this.timer = null;
     }
     this.changeWaiters.clear();
+    stopFastLiveCaptureWorker();
     return this.getStatus();
   }
 
@@ -453,6 +455,78 @@ class LiveOverlayFrameStream {
     this.inFlight = true;
     const started = performance.now();
     try {
+      const fast = await captureFastLiveFrame(VLM_MAX_WIDTH);
+      if (fast) {
+        const elapsedMs = Math.round(performance.now() - started);
+        const gateResult = await this.gate.feedImageBuffer(
+          fast.buffer,
+          fast.screenWidth,
+          fast.screenHeight
+        );
+        const now = Date.now();
+        this.frameSeq += 1;
+        this.recentFrameTimestamps.push(now);
+
+        if (gateResult.changed || !this.latestFrame) {
+          this.changedFrames += 1;
+          this.unchangedStreak = 0;
+          const needsDownscale = fast.encodedWidth > VLM_MAX_WIDTH;
+          const vlmEncoded = needsDownscale
+            ? await encodeVlmScreenshot(
+                fast.buffer,
+                fast.screenWidth,
+                fast.screenHeight,
+                fast.mimeType
+              )
+            : {
+                base64: fast.base64,
+                mimeType: fast.mimeType,
+                width: fast.encodedWidth,
+                height: fast.encodedHeight,
+              };
+          const previewJpeg = needsDownscale
+            ? Buffer.from(vlmEncoded.base64, "base64")
+            : fast.buffer;
+          const frame: LiveStreamFrame = {
+            seq: this.frameSeq,
+            capturedAt: now,
+            captureElapsedMs: elapsedMs,
+            width: fast.screenWidth,
+            height: fast.screenHeight,
+            base64: vlmEncoded.base64,
+            mimeType: vlmEncoded.mimeType,
+            vlmBase64: vlmEncoded.base64,
+            vlmMimeType: vlmEncoded.mimeType,
+            vlmWidth: vlmEncoded.width,
+            vlmHeight: vlmEncoded.height,
+            changed: true,
+            changeRatio: gateResult.changeRatio,
+            changedRect: gateResult.changedRect,
+            previewJpeg,
+          };
+          this.latestFrame = frame;
+          for (const waiter of this.changeWaiters) {
+            waiter(frame);
+          }
+          for (const listener of this.frameListeners) {
+            listener(frame);
+          }
+        } else {
+          this.skippedFrames += 1;
+          this.unchangedStreak += 1;
+          this.latestFrame = {
+            ...this.latestFrame,
+            seq: this.frameSeq,
+            capturedAt: now,
+            captureElapsedMs: elapsedMs,
+            changed: false,
+            changeRatio: 0,
+            changedRect: null,
+          };
+        }
+        return;
+      }
+
       const result = await handleComputerUse({ action: "capture", fullScreen: true });
       const elapsedMs = Math.round(performance.now() - started);
       if (result.ok) {
@@ -478,17 +552,11 @@ class LiveOverlayFrameStream {
           if (gateResult.changed || !this.latestFrame) {
             this.changedFrames += 1;
             this.unchangedStreak = 0;
-            const sharpFactory = await loadSharp();
-            const [previewJpeg, vlmEncoded] = await Promise.all([
-              sharpFactory
-                ? sharpFactory(rawBuf)
-                    .resize({ width: 960, withoutEnlargement: true })
-                    .jpeg({ quality: 70, mozjpeg: true })
-                    .toBuffer()
-                    .catch(() => undefined)
-                : Promise.resolve(undefined),
-              encodeVlmScreenshot(rawBuf, width, height, mimeType),
-            ]);
+            const vlmEncoded = await encodeVlmScreenshot(rawBuf, width, height, mimeType);
+            const previewJpeg =
+              vlmEncoded.mimeType === "image/jpeg"
+                ? Buffer.from(vlmEncoded.base64, "base64")
+                : undefined;
             const elementsSummary = result.elements
               ? JSON.stringify(result.elements).slice(0, 3200)
               : undefined;

@@ -1,5 +1,6 @@
 import { chatApi } from "@/lib/api";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createRealtimePcmAudioPipeline, type RealtimeAudioPipeline } from "./realtimeAudioPcm";
 
 export interface RealtimeOverlayConfig {
   provider: "managed" | "openai" | "gemini" | "local" | "moshi";
@@ -33,6 +34,8 @@ interface RealtimeServerEvent {
 
 interface RealtimeTransportHandle {
   send: (payload: Record<string, unknown>) => boolean;
+  playAudioDelta?: (base64Pcm16: string) => void;
+  flushAudio?: () => void;
   close: () => void;
 }
 
@@ -42,6 +45,8 @@ function buildRealtimeSessionUpdate(config: RealtimeOverlayConfig): Record<strin
     session: {
       instructions:
         "You are Cybara Live Overlay, a real-time full-duplex desktop voice assistant. Whenever the user asks to inspect their screen, click, scroll, type, switch tabs, or control their computer, immediately call the `desktop_control` tool with their exact instruction, then summarize the result concisely aloud.",
+      input_audio_format: "pcm16",
+      output_audio_format: "pcm16",
       turn_detection: {
         type: "server_vad",
         silence_duration_ms: Math.max(300, Math.min(2000, config.silenceDurationMs || 700)),
@@ -183,10 +188,13 @@ async function openWebSocketTransport(options: {
   let closed = false;
   let settled = false;
   let opened = false;
+  let audioPipeline: RealtimeAudioPipeline | null = null;
 
   const close = () => {
     if (closed) return;
     closed = true;
+    audioPipeline?.close();
+    audioPipeline = null;
     ws.onopen = null;
     ws.onerror = null;
     ws.onmessage = null;
@@ -238,7 +246,26 @@ async function openWebSocketTransport(options: {
     };
   });
 
-  return { send, close };
+  audioPipeline = await createRealtimePcmAudioPipeline({
+    onMicPcmChunk: (audio) => {
+      send({ type: "input_audio_buffer.append", audio });
+    },
+  });
+  if (closed) {
+    audioPipeline.close();
+    audioPipeline = null;
+  }
+
+  return {
+    send,
+    playAudioDelta: (base64Pcm16) => {
+      audioPipeline?.enqueueAudioDelta(base64Pcm16);
+    },
+    flushAudio: () => {
+      audioPipeline?.flushPlayback();
+    },
+    close,
+  };
 }
 
 export function useRealtimeOverlaySession(options: {
@@ -311,12 +338,19 @@ export function useRealtimeOverlaySession(options: {
         return;
       }
       if (event.type === "input_audio_buffer.speech_started") {
+        transportRef.current?.flushAudio?.();
+        if (configRef.current?.bargeIn) {
+          sendPayload({ type: "response.cancel" });
+        }
         setSpeaking(false);
         speechStartRef.current?.();
         return;
       }
       if (event.type === "response.audio.delta" || event.type === "response.output_audio.delta") {
         setSpeaking(true);
+        if (typeof event.delta === "string" && event.delta.length > 0) {
+          transportRef.current?.playAudioDelta?.(event.delta);
+        }
         return;
       }
       if (
