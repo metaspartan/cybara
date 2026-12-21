@@ -73,7 +73,8 @@ describe("scheduled task chat context", () => {
 
     const task = taskScheduler.create({
       name: "Continue assigned chat",
-      action: "Scheduled action marker",
+      action: "Scheduled follow-up",
+      config: { action: "Scheduled action marker" },
       session_id: sessionId,
       enabled: false,
     });
@@ -169,7 +170,8 @@ describe("scheduled task chat context", () => {
 
     const task = taskScheduler.create({
       name: "Queue into active chat",
-      action: "Queued scheduled marker",
+      action: "Queued follow-up",
+      config: { action: "Queued scheduled marker" },
       session_id: sessionId,
       enabled: false,
     });
