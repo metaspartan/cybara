@@ -16,10 +16,11 @@ const LIVE_OVERLAY_WINDOW_LABEL = "live-overlay";
 const LIVE_OVERLAY_CANVAS_LABEL = "live-overlay-canvas";
 const LIVE_OVERLAY_POSITION_KEY = "cybara.liveOverlay.position";
 
-export type LiveOverlaySizeMode = "compact" | "compact-confirm" | "expanded";
+export type LiveOverlaySizeMode = "compact" | "compact-reply" | "compact-confirm" | "expanded";
 
 const OVERLAY_SIZES: Record<LiveOverlaySizeMode, { width: number; height: number }> = {
   compact: { width: 456, height: 72 },
+  "compact-reply": { width: 840, height: 164 },
   "compact-confirm": { width: 456, height: 148 },
   expanded: { width: 468, height: 556 },
 };

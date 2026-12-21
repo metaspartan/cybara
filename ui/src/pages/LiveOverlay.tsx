@@ -77,6 +77,9 @@ export function LiveOverlay({
   const [pushedLiveFrame, setPushedLiveFrame] = useState<LiveStreamFramePayload | null>(null);
   const [sttProvider, setSttProvider] = useState<string | undefined>(undefined);
   const [realtimeConfig, setRealtimeConfig] = useState<RealtimeOverlayConfig | null>(null);
+  const [realtimeUserText, setRealtimeUserText] = useState("");
+  const [realtimeReplyText, setRealtimeReplyText] = useState("");
+  const [dismissedResponseKey, setDismissedResponseKey] = useState<string | null>(null);
 
   const lastEscAtRef = useRef<number>(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -152,13 +155,6 @@ export function LiveOverlay({
   }, []);
 
   const pendingConfirmation = stateData?.pendingConfirmation ?? null;
-
-  useEffect(() => {
-    if (!floatingWindow) return;
-    const sizeMode = expanded ? "expanded" : pendingConfirmation ? "compact-confirm" : "compact";
-    void setLiveOverlaySizeMode(sizeMode);
-  }, [expanded, floatingWindow, pendingConfirmation]);
-
   const latestTurn: OverlayTurnRecord | null = stateData?.turns[0] ?? null;
   const activeScreenshotPath =
     latestTurn?.screenshotPath ?? stateData?.latestScreenshotPath ?? null;
@@ -288,11 +284,22 @@ export function LiveOverlay({
     [modeOverride]
   );
 
+  const handleRealtimeUserTranscript = useCallback((text: string) => {
+    setRealtimeUserText(text);
+    setDismissedResponseKey(null);
+  }, []);
+
+  const handleRealtimeAssistantDelta = useCallback((delta: string, reset?: boolean) => {
+    setDismissedResponseKey(null);
+    setRealtimeReplyText((prev) => (reset ? delta : `${prev}${delta}`));
+  }, []);
+
   const realtimeSession = useRealtimeOverlaySession({
     realtimeConfig,
     onExecuteDesktopInstruction: executeRealtimeDesktopInstruction,
     onUserSpeechStart: handleBargeInStop,
-    onTranscriptDelta: setPrompt,
+    onUserTranscript: handleRealtimeUserTranscript,
+    onAssistantTranscriptDelta: handleRealtimeAssistantDelta,
     onError: setErrorText,
   });
 
@@ -311,11 +318,14 @@ export function LiveOverlay({
 
   const handleToggleVoiceOrRealtime = useCallback(() => {
     setErrorText(null);
+    setDismissedResponseKey(null);
     if (realtimeSession.connected) {
       realtimeSession.disconnect();
       return;
     }
     if (realtimeSession.supported && !voice.listening) {
+      setRealtimeUserText("");
+      setRealtimeReplyText("");
       void realtimeSession.connect();
       return;
     }
@@ -326,10 +336,15 @@ export function LiveOverlay({
     async (rawText: string) => {
       const text = rawText.trim();
       if (!text) return;
+      setDismissedResponseKey(null);
       if (realtimeSession.connected && realtimeSession.sendText(text)) {
+        setRealtimeUserText(text);
+        setRealtimeReplyText("");
         setPrompt("");
         return;
       }
+      setRealtimeUserText(text);
+      setRealtimeReplyText("");
       setSubmitting(true);
       submittingRef.current = true;
       setErrorText(null);
@@ -501,6 +516,39 @@ export function LiveOverlay({
 
   const phaseDetail = stateData?.phaseDetail || "";
 
+  const activeResponseKey = `${latestTurn?.id ?? "none"}:${realtimeReplyText.slice(0, 48)}:${realtimeUserText.slice(0, 32)}`;
+  const compactSpokenTranscript =
+    voice.interimTranscript ||
+    realtimeUserText ||
+    (submitting && latestTurn?.utterance ? latestTurn.utterance : latestTurn?.utterance || "");
+  const compactResponseText = errorText
+    ? errorText
+    : submitting
+      ? phaseDetail || "Seeing your screen & acting…"
+      : realtimeReplyText || latestTurn?.reply || "";
+  const compactResponseActions = latestTurn?.actions ?? [];
+  const showCompactResponse =
+    !expanded &&
+    !pendingConfirmation &&
+    dismissedResponseKey !== activeResponseKey &&
+    Boolean(
+      compactSpokenTranscript.trim() ||
+        compactResponseText.trim() ||
+        compactResponseActions.length > 0
+    );
+
+  useEffect(() => {
+    if (!floatingWindow) return;
+    const sizeMode = expanded
+      ? "expanded"
+      : pendingConfirmation
+        ? "compact-confirm"
+        : showCompactResponse
+          ? "compact-reply"
+          : "compact";
+    void setLiveOverlaySizeMode(sizeMode);
+  }, [expanded, floatingWindow, pendingConfirmation, showCompactResponse]);
+
   const compactTickerText = useMemo(() => {
     if (errorText) return errorText;
     if (pendingConfirmation) return `Confirm: ${pendingConfirmation.reason}`;
@@ -606,10 +654,13 @@ export function LiveOverlay({
         realtimeSession.connected ? "bg-violet-400 animate-pulse" : statusMeta.dotClass
       }
       tickerText={
-        realtimeSession.connected && !submitting && !errorText
+        realtimeSession.connected && !submitting && !errorText && !compactResponseText
           ? `${realtimeSession.providerLabel || "Realtime"} connected — speak anytime`
           : compactTickerText
       }
+      spokenTranscript={showCompactResponse ? compactSpokenTranscript : undefined}
+      responseText={showCompactResponse ? compactResponseText : undefined}
+      responseActions={showCompactResponse ? compactResponseActions : undefined}
       elapsedLabel={
         latestTurn && !voice.listening && !submitting ? `${latestTurn.totalElapsedMs}ms` : undefined
       }
@@ -625,6 +676,7 @@ export function LiveOverlay({
       onToggleVoice={handleToggleVoiceOrRealtime}
       onStop={() => void handleStop()}
       onExpand={() => setExpanded(true)}
+      onDismissResponse={() => setDismissedResponseKey(activeResponseKey)}
       onToggleHandsFree={() => void handleToggleHandsFree()}
       onToggleAutoApprove={() => void handleToggleAutoApprove()}
       onToggleSpeak={() => void handleToggleSpeak()}

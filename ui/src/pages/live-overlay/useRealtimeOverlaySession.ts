@@ -272,6 +272,8 @@ export function useRealtimeOverlaySession(options: {
   realtimeConfig: RealtimeOverlayConfig | null;
   onExecuteDesktopInstruction: (instruction: string) => Promise<string>;
   onUserSpeechStart?: () => void;
+  onUserTranscript?: (text: string) => void;
+  onAssistantTranscriptDelta?: (delta: string, reset?: boolean) => void;
   onTranscriptDelta?: (text: string) => void;
   onError: (message: string) => void;
 }): RealtimeOverlaySessionControls {
@@ -279,6 +281,8 @@ export function useRealtimeOverlaySession(options: {
     realtimeConfig,
     onExecuteDesktopInstruction,
     onUserSpeechStart,
+    onUserTranscript,
+    onAssistantTranscriptDelta,
     onTranscriptDelta,
     onError,
   } = options;
@@ -292,6 +296,8 @@ export function useRealtimeOverlaySession(options: {
 
   const executeRef = useRef(onExecuteDesktopInstruction);
   const speechStartRef = useRef(onUserSpeechStart);
+  const userTranscriptRef = useRef(onUserTranscript);
+  const assistantDeltaRef = useRef(onAssistantTranscriptDelta);
   const transcriptRef = useRef(onTranscriptDelta);
   const errorRef = useRef(onError);
   const configRef = useRef(realtimeConfig);
@@ -303,6 +309,14 @@ export function useRealtimeOverlaySession(options: {
   useEffect(() => {
     speechStartRef.current = onUserSpeechStart;
   }, [onUserSpeechStart]);
+
+  useEffect(() => {
+    userTranscriptRef.current = onUserTranscript;
+  }, [onUserTranscript]);
+
+  useEffect(() => {
+    assistantDeltaRef.current = onAssistantTranscriptDelta;
+  }, [onAssistantTranscriptDelta]);
 
   useEffect(() => {
     transcriptRef.current = onTranscriptDelta;
@@ -361,12 +375,25 @@ export function useRealtimeOverlaySession(options: {
         setSpeaking(false);
         return;
       }
+      if (event.type === "response.created") {
+        assistantDeltaRef.current?.("", true);
+        return;
+      }
       if (
-        (event.type === "conversation.item.input_audio_transcription.completed" ||
-          event.type === "response.audio_transcript.delta") &&
-        typeof (event.transcript || event.delta) === "string"
+        event.type === "conversation.item.input_audio_transcription.completed" &&
+        typeof event.transcript === "string"
       ) {
-        transcriptRef.current?.(event.transcript || event.delta || "");
+        userTranscriptRef.current?.(event.transcript);
+        transcriptRef.current?.(event.transcript);
+        return;
+      }
+      if (
+        (event.type === "response.audio_transcript.delta" ||
+          event.type === "response.output_audio_transcript.delta") &&
+        typeof event.delta === "string"
+      ) {
+        assistantDeltaRef.current?.(event.delta, false);
+        transcriptRef.current?.(event.delta);
         return;
       }
       if (event.type === "response.function_call_arguments.done" && event.call_id) {
