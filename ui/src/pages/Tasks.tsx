@@ -49,6 +49,7 @@ import { useQuery } from "@tanstack/react-query";
 import { tasksApi } from "@/lib/api";
 import { buildSessionChatPath } from "./chat/chatRoute";
 import { taskMatchesScope } from "./taskScope";
+import { getTaskAction } from "@/lib/task-utils";
 
 interface TaskRun {
   id: string;
@@ -118,7 +119,7 @@ export function Tasks() {
     const normalizedSearch = searchQuery.toLowerCase();
     return (
       task.name.toLowerCase().includes(normalizedSearch) ||
-      (task.action || "").toLowerCase().includes(normalizedSearch)
+      getTaskAction(task).toLowerCase().includes(normalizedSearch)
     );
   });
   const scopeTaskCount = scopedTasks?.length ?? 0;
@@ -339,6 +340,9 @@ export function Tasks() {
                         </div>
                         {task.description && (
                           <p className="text-sm text-gray-400 mt-1">{task.description}</p>
+                        )}
+                        {getTaskAction(task) && (
+                          <p className="mt-2 whitespace-pre-wrap break-words text-sm text-gray-300">{getTaskAction(task)}</p>
                         )}
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-sm">
                           <div className="flex min-w-0 items-center gap-1.5 text-gray-400">
@@ -645,7 +649,7 @@ function TaskModal({
           label="Action / Prompt"
           placeholder="What should the agent do?"
           rows={3}
-          defaultValue={task?.action || ""}
+          defaultValue={task ? getTaskAction(task) : ""}
           required
         />
 
