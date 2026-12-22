@@ -44,6 +44,7 @@ export {
   createEligibilityContext,
   checkSkillEligibility,
   filterEligibleSkills,
+  filterSkillsByPolicy,
   getSkillsStatusReport,
 } from "./gating";
 

@@ -90,6 +90,33 @@ describe("API security module", () => {
     }
   });
 
+  test("MCP HTTP CIDR allowlist validates and persists IPv4 and IPv6 ranges", async () => {
+    expect(security.normalizeMcpHttpAllowlistCidr("192.168.1.0/24")).toBe("192.168.1.0/24");
+    expect(security.normalizeMcpHttpAllowlistCidr("fd00::/8")).toBe("fd00::/8");
+    expect(() => security.normalizeMcpHttpAllowlistCidr("192.168.1.0/33")).toThrow(
+      "prefix is out of range"
+    );
+    expect(() => security.normalizeMcpHttpAllowlistCidr("example.com/24")).toThrow(
+      "valid IPv4 or IPv6"
+    );
+    expect(() => security.normalizeMcpHttpAllowlistCidr("192.168.1.0/")).toThrow(
+      "valid IPv4 or IPv6"
+    );
+    security.addMcpHttpAllowlistCidr("192.168.1.0/24");
+    expect(security.getMcpHttpAllowlistCidrs()).toEqual(["192.168.1.0/24"]);
+    expect((await security.validateMcpHttpAllowlistUrl("http://192.168.1.15:8080/mcp")).valid).toBe(
+      true
+    );
+    expect((await security.validateMcpHttpAllowlistUrl("http://192.168.2.15:8080/mcp")).valid).toBe(
+      false
+    );
+    expect((await security.validateMcpHttpAllowlistUrl("https://192.168.1.15/mcp")).valid).toBe(
+      false
+    );
+    security.removeMcpHttpAllowlistCidr("192.168.1.0/24");
+    expect(security.getMcpHttpAllowlistCidrs()).toEqual([]);
+  });
+
   test("normalizeGatewayBasePath accepts clean prefixes and rejects junk", () => {
     expect(security.normalizeGatewayBasePath("/cybara")).toBe("/cybara");
     expect(security.normalizeGatewayBasePath("cybara")).toBe("/cybara");

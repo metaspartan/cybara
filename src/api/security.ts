@@ -11,6 +11,7 @@ import {
   normalizeMobileGatewayUrl,
 } from "../core/mobile-devices";
 import {
+  isIpInCidr,
   isPrivateOrBlockedIp,
   PUBLIC_HTTP_BLOCKED_CIDRS,
   validatePublicHttpUrl,
@@ -33,6 +34,7 @@ interface PersistedSecuritySettings {
     hash: string;
   };
   remoteAccess?: PersistedGatewayRemoteAccessSettings;
+  mcpHttpAllowlistCidrs?: string[];
 }
 
 export type GatewayRemoteAccessMode = "private_overlay" | "public_tunnel";
@@ -82,6 +84,7 @@ function readPersistedSecuritySettings(): PersistedSecuritySettings {
               : undefined,
           gatewayPassword: readPersistedGatewayPassword(record.gatewayPassword),
           remoteAccess: readPersistedRemoteAccessSettings(record.remoteAccess),
+          mcpHttpAllowlistCidrs: readPersistedMcpHttpAllowlistCidrs(record.mcpHttpAllowlistCidrs),
         };
         return cachedSecuritySettings;
       }
@@ -162,6 +165,105 @@ function readPersistedRemoteAccessSettings(
     provider,
     baseUrl,
   };
+}
+
+export function normalizeMcpHttpAllowlistCidr(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error("MCP HTTP CIDR allowlist entry is required");
+  }
+  const [rawAddress, rawPrefix, extra] = value.trim().split("/");
+  const address = (rawAddress || "").replace(/^\[|\]$/g, "").toLowerCase();
+  const family = isIP(address);
+  if (!family || extra !== undefined || (rawPrefix !== undefined && !/^\d+$/.test(rawPrefix)))
+    throw new Error("MCP HTTP allowlist entries must be valid IPv4 or IPv6 CIDRs");
+  const maxPrefix = family === 4 ? 32 : 128;
+  const prefix = rawPrefix === undefined ? maxPrefix : Number(rawPrefix);
+  if (!Number.isInteger(prefix) || prefix < 0 || prefix > maxPrefix) {
+    throw new Error("MCP HTTP CIDR prefix is out of range");
+  }
+  return address + "/" + prefix;
+}
+
+function readPersistedMcpHttpAllowlistCidrs(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.flatMap((entry) => {
+        try {
+          return [normalizeMcpHttpAllowlistCidr(entry)];
+        } catch {
+          return [];
+        }
+      })
+    ),
+  ].sort();
+}
+
+export function getMcpHttpAllowlistCidrs(): string[] {
+  return [...(readPersistedSecuritySettings().mcpHttpAllowlistCidrs ?? [])];
+}
+
+export function addMcpHttpAllowlistCidr(value: unknown): string[] {
+  const cidr = normalizeMcpHttpAllowlistCidr(value);
+  const current = readPersistedSecuritySettings();
+  const mcpHttpAllowlistCidrs = [
+    ...new Set([...(current.mcpHttpAllowlistCidrs ?? []), cidr]),
+  ].sort();
+  writePersistedSecuritySettings({ ...current, mcpHttpAllowlistCidrs });
+  return mcpHttpAllowlistCidrs;
+}
+
+export function removeMcpHttpAllowlistCidr(value: unknown): string[] {
+  const cidr = normalizeMcpHttpAllowlistCidr(value);
+  const current = readPersistedSecuritySettings();
+  const mcpHttpAllowlistCidrs = (current.mcpHttpAllowlistCidrs ?? []).filter(
+    (entry) => entry !== cidr
+  );
+  writePersistedSecuritySettings({ ...current, mcpHttpAllowlistCidrs });
+  return mcpHttpAllowlistCidrs;
+}
+
+export async function validateMcpHttpAllowlistUrl(
+  value: string
+): Promise<{ valid: boolean; error?: string }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return { valid: false, error: "Invalid MCP URL" };
+  }
+  if (parsed.protocol !== "http:" || parsed.username || parsed.password || parsed.hash) {
+    return {
+      valid: false,
+      error: "Insecure MCP URLs must use HTTP without embedded credentials or fragments",
+    };
+  }
+  const cidrs = getMcpHttpAllowlistCidrs();
+  if (cidrs.length === 0)
+    return { valid: false, error: "No insecure MCP destination CIDRs are allowlisted" };
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
+  try {
+    const addresses = isIP(hostname)
+      ? [{ address: hostname }]
+      : await Bun.dns.lookup(hostname, { family: 0, backend: "system" });
+    if (
+      addresses.length === 0 ||
+      addresses.some((entry) => !cidrs.some((cidr) => isIpInCidr(entry.address, cidr)))
+    ) {
+      return {
+        valid: false,
+        error: "Every resolved MCP destination address must be inside the insecure CIDR allowlist",
+      };
+    }
+    return { valid: true };
+  } catch (error) {
+    return {
+      valid: false,
+      error:
+        "Unable to resolve MCP destination: " +
+        (error instanceof Error ? error.message : String(error)),
+    };
+  }
 }
 
 function getOrCreateApiKey(): string {
@@ -718,6 +820,7 @@ export interface GatewayAuthSettings {
   basePath: string;
   basePathForced: boolean;
   remoteAccess: GatewayRemoteAccessSettings;
+  mcpHttpAllowlistCidrs: string[];
   rateLimits: typeof config.rateLimits;
 }
 
@@ -737,6 +840,7 @@ export function getGatewayAuthSettings(): GatewayAuthSettings {
     basePath: getGatewayBasePath(),
     basePathForced: Boolean(normalizeGatewayBasePath(process.env.CYBARA_BASE_PATH)),
     remoteAccess: getGatewayRemoteAccessSettings(),
+    mcpHttpAllowlistCidrs: getMcpHttpAllowlistCidrs(),
     rateLimits: config.rateLimits,
   };
 }

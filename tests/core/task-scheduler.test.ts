@@ -15,6 +15,7 @@ interface Attempt {
 interface TaskSnapshot {
   id: string;
   name: string;
+  action?: string;
   session_id?: string;
   type?: string;
   schedule?: string | null;
@@ -35,6 +36,8 @@ interface WorkerReport {
   errMissingSession: Attempt;
   fuzz: Attempt[];
   everyFive: TaskSnapshot;
+  splitFields: TaskSnapshot;
+  splitFieldsUpdated: TaskSnapshot;
   daily: TaskSnapshot;
   weekday: TaskSnapshot;
   monthly: TaskSnapshot;
@@ -120,11 +123,22 @@ report.fuzz = fuzz;
 const everyFive = taskScheduler.create({
   name: "every-five",
   description: "runs often",
-  action: "do the thing",
+  action: "Short summary",
   schedule: "*/5 * * * *",
-  config: { foo: "bar" },
+  config: { foo: "bar", action: "do the thing" },
 });
 report.everyFive = everyFive;
+
+report.splitFields = taskScheduler.create({
+  name: "split-fields",
+  action: "Short summary",
+  config: { action: "Full task prompt" },
+  enabled: false,
+});
+report.splitFieldsUpdated = taskScheduler.update(report.splitFields.id, {
+  action: "Updated summary",
+  config: { action: "Updated full task prompt" },
+}) ?? null;
 
 report.daily = taskScheduler.create({ name: "daily", schedule: "0 3 * * *", enabled: false });
 report.weekday = taskScheduler.create({ name: "weekday", schedule: "0 9 * * 1-5", enabled: false });
@@ -270,12 +284,21 @@ describe("created task shape", () => {
     expect(t.schedule).toBe("*/5 * * * *");
     expect(t.status).toBe("pending");
     expect(t.enabled).toBe(true);
-    expect(t.config).toEqual({ foo: "bar", action: "do the thing", description: "runs often" });
+    expect(t.config).toEqual({
+      foo: "bar",
+      action: "do the thing",
+      description: "runs often",
+      action_summary: "Short summary",
+    });
     expect(typeof t.next_run).toBe("string");
   });
 
   test("action defaults to name and description to empty string", () => {
-    expect(report.noSchedule.config).toEqual({ action: "no-sched", description: "" });
+    expect(report.noSchedule.config).toEqual({
+      action: "no-sched",
+      description: "",
+      action_summary: "no-sched",
+    });
   });
 
   test("enabled:false creates a paused task", () => {
@@ -324,15 +347,24 @@ describe("calculateNextRun via created tasks", () => {
 });
 
 describe("get and list", () => {
+  test("action summary and config action prompt remain independent on create and update", () => {
+    expect(report.splitFields.action).toBe("Short summary");
+    expect(report.splitFields.config).toMatchObject({ action: "Full task prompt" });
+    expect(report.splitFieldsUpdated.action).toBe("Updated summary");
+    expect(report.splitFieldsUpdated.config).toMatchObject({ action: "Updated full task prompt" });
+  });
+
   test("get returns the persisted task with parsed config", () => {
     const fetched = report.fetched;
     expect(fetched).not.toBeNull();
     expect(fetched?.id).toBe(report.everyFive.id);
     expect(fetched?.name).toBe("every-five");
+    expect(fetched?.action).toBe("Short summary");
     expect(fetched?.config).toEqual({
       foo: "bar",
       action: "do the thing",
       description: "runs often",
+      action_summary: "Short summary",
     });
   });
 
@@ -360,7 +392,12 @@ describe("start/stop transitions", () => {
     expect(t?.next_run ?? null).toBeNull();
     expect(t?.name).toBe("every-five");
     expect(t?.schedule).toBe("*/5 * * * *");
-    expect(t?.config).toEqual({ foo: "bar", action: "do the thing", description: "runs often" });
+    expect(t?.config).toEqual({
+      foo: "bar",
+      action: "do the thing",
+      description: "runs often",
+      action_summary: "Short summary",
+    });
   });
 
   test("start re-pends the task and recomputes next_run, preserving identity fields", () => {
@@ -369,7 +406,12 @@ describe("start/stop transitions", () => {
     expect(t?.status).toBe("pending");
     expect(t?.name).toBe("every-five");
     expect(t?.schedule).toBe("*/5 * * * *");
-    expect(t?.config).toEqual({ foo: "bar", action: "do the thing", description: "runs often" });
+    expect(t?.config).toEqual({
+      foo: "bar",
+      action: "do the thing",
+      description: "runs often",
+      action_summary: "Short summary",
+    });
     const next = new Date(t?.next_run as string).getTime();
     expect(next).toBeGreaterThan(report.startAt);
     expect(next - report.startAt).toBeLessThanOrEqual(5 * 60 * 1000 + 60 * 1000);
