@@ -40,3 +40,8 @@ reason = "Unmaintained notice, not a vulnerability: zvariant_derive was folded i
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2026-12-31
 reason = "Unmaintained notice, not a vulnerability: chrono 0.4.45 is a transitive dependency of the desktop (Tauri) build and all published chrono releases are affected, so there is no patched upgrade path. Remove once chrono resumes maintenance or Tauri drops it."
+
+[[IgnoredVulns]]
+id = "GHSA-rwwr-mcmf-whxp"
+ignoreUntil = 2027-01-21
+reason = "The locked mobile plist 3.1.1 has no binary parser or parseBinary API, which is the affected code. The simple-plist consumer uses bplist-parser for binary input. plist 5.0.1 breaks simple-plist under Bun; recheck when its dependency is updated."
