@@ -16,6 +16,7 @@ import {
 } from "@/pages/chat/chatModel";
 import { nextVoiceActivityState } from "@/pages/voice/voiceActivity";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { classifySpeechRecognitionError, isFatalMicrophoneError } from "./voiceErrorPolicy";
 
 export interface UseLiveOverlayVoiceOptions {
   handsFree: boolean;
@@ -461,8 +462,8 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
         return;
       } catch (error) {
         if (captureTokenRef.current !== captureToken) return;
-        if (!SpeechCtor) {
-          onError(error instanceof Error ? error.message : "Microphone access failed");
+        onError(error instanceof Error ? error.message : "Microphone access failed");
+        if (!SpeechCtor || isFatalMicrophoneError(error)) {
           handsFreeRef.current = false;
           onHandsFreeDisabled();
           return;
@@ -495,12 +496,25 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
           onTranscript(combined.trim());
         }
       };
-      recognition.onerror = () => {
+      recognition.onerror = (event) => {
         if (captureTokenRef.current !== captureToken) return;
+        const decision = classifySpeechRecognitionError(event?.error);
         recognitionRef.current = null;
         setListening(false);
         setInterimTranscript("");
-        if (handsFreeRef.current) scheduleHandsFreeResume(600);
+        if (decision.message) {
+          onError(decision.message);
+        }
+        if (decision.fatal) {
+          recognition.onend = null;
+          clearResumeTimer();
+          handsFreeRef.current = false;
+          onHandsFreeDisabled();
+          return;
+        }
+        if (decision.shouldResume && handsFreeRef.current) {
+          scheduleHandsFreeResume(600);
+        }
       };
       recognition.onend = () => {
         if (captureTokenRef.current !== captureToken) return;
@@ -512,7 +526,18 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
       };
       recognitionRef.current = recognition;
       setListening(true);
-      recognition.start();
+      try {
+        recognition.start();
+      } catch (error) {
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        recognitionRef.current = null;
+        setListening(false);
+        onError(error instanceof Error ? error.message : "Speech recognition failed to start");
+        handsFreeRef.current = false;
+        onHandsFreeDisabled();
+      }
       return;
     }
 
@@ -536,6 +561,7 @@ export function useLiveOverlayVoice(options: UseLiveOverlayVoiceOptions): LiveOv
     onUnavailable();
   }, [
     SpeechCtor,
+    clearResumeTimer,
     dictationRuntime.engine,
     dictationRuntime.serverProvider,
     onError,

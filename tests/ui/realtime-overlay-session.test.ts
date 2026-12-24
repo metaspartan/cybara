@@ -3,6 +3,10 @@ import {
   dispatchRealtimeServerEvent,
   type RealtimeServerEventContext,
 } from "../../ui/src/pages/live-overlay/realtimeServerEvents";
+import {
+  openWebSocketTransport,
+  type WebSocketLike,
+} from "../../ui/src/pages/live-overlay/realtimeTransport";
 
 interface RecordedCalls {
   sent: Array<Record<string, unknown>>;
@@ -151,5 +155,123 @@ describe("dispatchRealtimeServerEvent", () => {
       },
       { type: "response.create" },
     ]);
+  });
+});
+
+class FakeWebSocket implements WebSocketLike {
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  sent: string[] = [];
+  closeCalls = 0;
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.closeCalls += 1;
+    this.readyState = 3;
+  }
+
+  emitOpen(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+
+  emitClose(): void {
+    this.readyState = 3;
+    this.onclose?.();
+  }
+}
+
+describe("openWebSocketTransport", () => {
+  test("rejects and closes audio pipeline if socket closes during audio setup", async () => {
+    const socket = new FakeWebSocket();
+    let disconnectedCount = 0;
+    let pipelineClosed = false;
+
+    const connectPromise = openWebSocketTransport({
+      endpoint: "ws://127.0.0.1:8080/v1/realtime",
+      sessionUpdate: { type: "session.update" },
+      onMessage: () => undefined,
+      onDisconnected: () => {
+        disconnectedCount += 1;
+      },
+      createSocket: () => socket,
+      createAudioPipeline: async () => {
+        socket.emitClose();
+        return {
+          enqueueAudioDelta: () => undefined,
+          flushPlayback: () => undefined,
+          close: () => {
+            pipelineClosed = true;
+          },
+        };
+      },
+    });
+
+    socket.emitOpen();
+
+    await expect(connectPromise).rejects.toThrow(/closed during audio setup/i);
+    expect(disconnectedCount).toBe(1);
+    expect(pipelineClosed).toBe(true);
+    expect(socket.closeCalls).toBeGreaterThanOrEqual(1);
+  });
+
+  test("closes socket and rejects when audio pipeline startup throws", async () => {
+    const socket = new FakeWebSocket();
+
+    const connectPromise = openWebSocketTransport({
+      endpoint: "ws://127.0.0.1:8080/v1/realtime",
+      sessionUpdate: { type: "session.update" },
+      onMessage: () => undefined,
+      onDisconnected: () => undefined,
+      createSocket: () => socket,
+      createAudioPipeline: async () => {
+        throw new Error("Microphone permission denied");
+      },
+    });
+
+    socket.emitOpen();
+
+    await expect(connectPromise).rejects.toThrow("Microphone permission denied");
+    expect(socket.closeCalls).toBe(1);
+  });
+
+  test("returns a live transport handle when socket remains open", async () => {
+    const socket = new FakeWebSocket();
+    const played: string[] = [];
+    let flushed = 0;
+
+    const connectPromise = openWebSocketTransport({
+      endpoint: "ws://127.0.0.1:8080/v1/realtime",
+      sessionUpdate: { type: "session.update" },
+      onMessage: () => undefined,
+      onDisconnected: () => undefined,
+      createSocket: () => socket,
+      createAudioPipeline: async () => ({
+        enqueueAudioDelta: (delta) => {
+          played.push(delta);
+        },
+        flushPlayback: () => {
+          flushed += 1;
+        },
+        close: () => undefined,
+      }),
+    });
+
+    socket.emitOpen();
+
+    const handle = await connectPromise;
+    expect(handle.send({ type: "response.create" })).toBe(true);
+    handle.playAudioDelta?.("AQID");
+    handle.flushAudio?.();
+    expect(played).toEqual(["AQID"]);
+    expect(flushed).toBe(1);
+    handle.close();
+    expect(handle.send({ type: "response.create" })).toBe(false);
   });
 });

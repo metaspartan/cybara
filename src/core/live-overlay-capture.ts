@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { screenshotDimensions } from "./computer-use-screenshot";
+import { loadSharp } from "./llm/image-compression";
 
 export interface FastLiveFrameCapture {
   base64: string;
@@ -229,7 +230,59 @@ class WindowsFastCaptureWorker {
 
 const windowsWorker = new WindowsFastCaptureWorker();
 
-async function captureDarwinFastJpeg(): Promise<FastLiveFrameCapture | null> {
+export async function normalizeFastJpegCapture(
+  buffer: Buffer,
+  maxWidth = 1280
+): Promise<FastLiveFrameCapture | null> {
+  if (buffer.length === 0) return null;
+  const clampedMaxWidth = Math.max(320, Math.min(3840, Math.round(maxWidth)));
+  const rawBase64 = buffer.toString("base64");
+  const dims = screenshotDimensions(rawBase64, "image/jpeg");
+  if (!dims) return null;
+
+  if (dims.width > clampedMaxWidth) {
+    const sharpFactory = await loadSharp();
+    if (sharpFactory) {
+      try {
+        const resizedBuffer = await sharpFactory(buffer)
+          .resize({ width: clampedMaxWidth, fit: "inside", withoutEnlargement: true })
+          .jpeg({ quality: 80, mozjpeg: false })
+          .toBuffer();
+        if (resizedBuffer.length > 0) {
+          const resizedBase64 = resizedBuffer.toString("base64");
+          const resizedDims = screenshotDimensions(resizedBase64, "image/jpeg");
+          const fallbackHeight = Math.max(
+            1,
+            Math.round(dims.height * (clampedMaxWidth / dims.width))
+          );
+          return {
+            base64: resizedBase64,
+            buffer: resizedBuffer,
+            mimeType: "image/jpeg",
+            screenWidth: dims.width,
+            screenHeight: dims.height,
+            encodedWidth: resizedDims?.width ?? clampedMaxWidth,
+            encodedHeight: resizedDims?.height ?? fallbackHeight,
+          };
+        }
+      } catch {
+        void 0;
+      }
+    }
+  }
+
+  return {
+    base64: rawBase64,
+    buffer,
+    mimeType: "image/jpeg",
+    screenWidth: dims.width,
+    screenHeight: dims.height,
+    encodedWidth: dims.width,
+    encodedHeight: dims.height,
+  };
+}
+
+async function captureDarwinFastJpeg(maxWidth: number): Promise<FastLiveFrameCapture | null> {
   const dir = join(tmpdir(), "cybara-live-stream");
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const filePath = join(dir, "latest.jpg");
@@ -240,22 +293,10 @@ async function captureDarwinFastJpeg(): Promise<FastLiveFrameCapture | null> {
   const code = await proc.exited;
   if (code !== 0 || !existsSync(filePath)) return null;
   const buffer = readFileSync(filePath);
-  if (buffer.length === 0) return null;
-  const base64 = buffer.toString("base64");
-  const dims = screenshotDimensions(base64, "image/jpeg");
-  if (!dims) return null;
-  return {
-    base64,
-    buffer,
-    mimeType: "image/jpeg",
-    screenWidth: dims.width,
-    screenHeight: dims.height,
-    encodedWidth: dims.width,
-    encodedHeight: dims.height,
-  };
+  return normalizeFastJpegCapture(buffer, maxWidth);
 }
 
-async function captureLinuxFastJpeg(): Promise<FastLiveFrameCapture | null> {
+async function captureLinuxFastJpeg(maxWidth: number): Promise<FastLiveFrameCapture | null> {
   if (!Bun.which("grim")) return null;
   const proc = Bun.spawn(["grim", "-t", "jpeg", "-q", "80", "-"], {
     stdout: "pipe",
@@ -264,19 +305,7 @@ async function captureLinuxFastJpeg(): Promise<FastLiveFrameCapture | null> {
   const arrayBuf = await new Response(proc.stdout).arrayBuffer();
   const code = await proc.exited;
   if (code !== 0 || arrayBuf.byteLength === 0) return null;
-  const buffer = Buffer.from(arrayBuf);
-  const base64 = buffer.toString("base64");
-  const dims = screenshotDimensions(base64, "image/jpeg");
-  if (!dims) return null;
-  return {
-    base64,
-    buffer,
-    mimeType: "image/jpeg",
-    screenWidth: dims.width,
-    screenHeight: dims.height,
-    encodedWidth: dims.width,
-    encodedHeight: dims.height,
-  };
+  return normalizeFastJpegCapture(Buffer.from(arrayBuf), maxWidth);
 }
 
 export async function captureFastLiveFrame(maxWidth = 1280): Promise<FastLiveFrameCapture | null> {
@@ -284,10 +313,10 @@ export async function captureFastLiveFrame(maxWidth = 1280): Promise<FastLiveFra
     return windowsWorker.capture(maxWidth);
   }
   if (process.platform === "darwin") {
-    return captureDarwinFastJpeg();
+    return captureDarwinFastJpeg(maxWidth);
   }
   if (process.platform === "linux") {
-    return captureLinuxFastJpeg();
+    return captureLinuxFastJpeg(maxWidth);
   }
   return null;
 }
