@@ -73,6 +73,71 @@ function ipv4InCidr(value: string, cidr: string): boolean {
   return (address & mask) === (network & mask);
 }
 
+function ipv6ToInteger(value: string): bigint | null {
+  const normalized = normalizeIp(value);
+  if (isIP(normalized) !== 6 || mappedIpv4(normalized)) return null;
+  let expanded = normalized;
+  if (expanded.includes("::")) {
+    const [leftText, rightText] = expanded.split("::", 2);
+    const left = leftText ? leftText.split(":") : [];
+    const right = rightText ? rightText.split(":") : [];
+    const missing = 8 - left.length - right.length;
+    if (missing < 1) return null;
+    expanded = [...left, ...Array.from({ length: missing }, () => "0"), ...right].join(":");
+  }
+  const groups = expanded.split(":");
+  if (groups.length !== 8 || groups.some((group) => !/^[0-9a-f]{1,4}$/i.test(group))) return null;
+  return groups.reduce((result, group) => (result << 16n) | BigInt("0x" + group), 0n);
+}
+
+export function isIpInCidr(value: string, cidr: string): boolean {
+  const rawAddress = normalizeIp(value);
+  const rawNetwork = normalizeIp(cidr.split("/")[0] || "");
+  const normalized = mappedIpv4(rawAddress) || rawAddress;
+  const network = mappedIpv4(rawNetwork) || rawNetwork;
+  const rawBits = cidr.split("/")[1];
+  const bits = Number(rawBits);
+  const addressFamily = isIP(normalized);
+  const networkFamily = isIP(network);
+  if (!addressFamily || addressFamily !== networkFamily || !Number.isInteger(bits)) return false;
+  if (addressFamily === 4) {
+    if (bits < 0 || bits > 32) return false;
+    return ipv4InCidr(normalized, network + "/" + bits);
+  }
+  if (bits < 0 || bits > 128) return false;
+  const addressValue = ipv6ToInteger(normalized);
+  const networkValue = ipv6ToInteger(network);
+  if (addressValue === null || networkValue === null) return false;
+  const shift = BigInt(128 - bits);
+  return addressValue >> shift === networkValue >> shift;
+}
+
+export function createCidrAllowlistConnector(
+  cidrs: () => string[],
+  connector: ReturnType<typeof buildConnector> = buildConnector()
+): ReturnType<typeof buildConnector> {
+  return (options, callback) => {
+    connector(options, (error, socket) => {
+      if (error || !socket) {
+        callback(error ?? new Error("Allowlisted HTTP connection failed"), null);
+        return;
+      }
+      const address = normalizeIp(socket.remoteAddress || "");
+      if (!address || !cidrs().some((cidr) => isIpInCidr(address, cidr))) {
+        socket.destroy();
+        callback(
+          new Error(
+            "HTTP destination is outside the configured CIDR allowlist: " + (address || "unknown")
+          ),
+          null
+        );
+        return;
+      }
+      callback(null, socket);
+    });
+  };
+}
+
 function mappedIpv4(value: string): string | null {
   const dotted = value.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i)?.[1];
   if (dotted) return dotted;

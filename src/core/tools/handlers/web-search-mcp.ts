@@ -1,4 +1,6 @@
 import { mcpManager } from "../../mcp";
+import { isMcpServerAllowed } from "../../mcp-tool-policy";
+import type { ToolContext } from "../types";
 import type { ExternalWebSearchResult } from "./web-research-providers";
 import {
   WEB_SEARCH_MCP_COUNT_ARG_ENV,
@@ -177,7 +179,8 @@ export function buildMcpSearchArguments(
 export async function searchWithMcp(
   query: string,
   count: number,
-  env: Record<string, string | undefined>
+  env: Record<string, string | undefined>,
+  context?: ToolContext
 ): Promise<ExternalWebSearchResult[]> {
   const server = env[WEB_SEARCH_MCP_SERVER_ENV]?.trim();
   const toolName = env[WEB_SEARCH_MCP_TOOL_ENV]?.trim();
@@ -191,6 +194,9 @@ export async function searchWithMcp(
     );
   if (!tool) {
     throw new Error(`MCP server "${server}" is not running or does not expose "${toolName}"`);
+  }
+  if (!isMcpServerAllowed(context, tool.serverId)) {
+    throw new Error("MCP search server is not enabled for this agent");
   }
   const result = await mcpManager.callTool(
     tool.serverId,

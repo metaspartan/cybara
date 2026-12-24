@@ -7,6 +7,7 @@ import {
   type WebSearchBackend,
 } from "./web-search-backends";
 import { searchWithMcp } from "./web-search-mcp";
+import type { ToolContext } from "../types";
 
 const BRAVE_BASE_URL = "https://api.search.brave.com";
 const DDG_HTML_ENDPOINT = "https://html.duckduckgo.com/html/";
@@ -316,7 +317,8 @@ function runBackend(
   query: string,
   count: number,
   env: Record<string, string | undefined>,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  context?: ToolContext
 ): Promise<SearchResponse> {
   const start = Date.now();
   switch (backend) {
@@ -353,7 +355,7 @@ function runBackend(
     case "brave":
       return searchWithBrave(query, count, env.BRAVE_API_KEY!, env.BRAVE_API_URL);
     case "mcp":
-      return searchWithMcp(query, count, env).then((results) => ({
+      return searchWithMcp(query, count, env, context).then((results) => ({
         query,
         provider: "mcp",
         count: results.length,
@@ -420,7 +422,10 @@ function filterByRequestedDomains(
   });
 }
 
-export async function handleWebSearch(args: Record<string, unknown>): Promise<SearchResponse> {
+export async function handleWebSearch(
+  args: Record<string, unknown>,
+  context?: ToolContext
+): Promise<SearchResponse> {
   const query = typeof args.query === "string" ? args.query.trim() : "";
   const count = Math.min(
     Math.max(1, (args.count as number) || DEFAULT_SEARCH_COUNT),
@@ -462,7 +467,7 @@ export async function handleWebSearch(args: Record<string, unknown>): Promise<Se
   const errors: string[] = [];
   for (const backend of backends) {
     try {
-      const result = await runBackend(backend, query, count, env, args);
+      const result = await runBackend(backend, query, count, env, args, context);
       result.results = filterByRequestedDomains(result.results, includeDomains, excludeDomains);
       result.results = filterWebSearchResultsByAllowlist(result.results);
       result.count = result.results.length;

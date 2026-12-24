@@ -651,6 +651,7 @@ export interface GatewayAuthSettings {
   basePath?: string;
   basePathForced?: boolean;
   remoteAccess?: GatewayRemoteAccessSettings;
+  mcpHttpAllowlistCidrs: string[];
   port?: number;
   configuredPort?: number;
   portForced?: boolean;
@@ -749,6 +750,8 @@ export const authApi = {
     gatewayPassword?: string;
     clearGatewayPassword?: true;
     remoteAccess?: Partial<GatewayRemoteAccessSettings>;
+    mcpHttpAllowlistCidrAdd?: string;
+    mcpHttpAllowlistCidrRemove?: string;
   }) =>
     fetchApi<GatewayAuthSettings>("/auth/settings", {
       method: "PUT",
@@ -767,6 +770,11 @@ export const authApi = {
 };
 
 export const settingsApi = {
+  validateToolProfiles: (tool_profiles: Record<string, unknown>) =>
+    fetchApi<{ success: boolean }>("/agents/tool-profiles/validate", {
+      method: "POST",
+      body: JSON.stringify({ tool_profiles }),
+    }),
   getConfig: () => fetchApi<Record<string, unknown>>("/config"),
   getSandboxStatus: () =>
     fetchApi<{

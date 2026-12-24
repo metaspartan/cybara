@@ -1,10 +1,20 @@
 import { parseAgentConfig } from "./agent-internals";
+import { config as platformConfig } from "./config";
 import { isLegacyBuiltinSnapshot, normalizeExplicitAgentTools } from "./agent-tool-normalization";
 import { resolveAgentToolSelection } from "./agent-tool-selection";
 import type { Agent, ToolDefinition } from "./database";
-import { getToolSchemasForLLM, isToolEnabledForAgent } from "./tools/registry";
+import { getToolSchemasForLLM, isToolEnabledForAgent, toolSchemas } from "./tools/registry";
 
-export const TOOL_PROFILE_IDS = ["full", "coding", "research", "safe"] as const;
+export const TOOL_PROFILE_IDS = [
+  "full",
+  "coding",
+  "research",
+  "safe",
+  "mcp_operator",
+  "planning",
+  "ops",
+  "conversation",
+] as const;
 export type ToolProfileId = (typeof TOOL_PROFILE_IDS)[number];
 
 export const TOOLSET_IDS = [
@@ -29,11 +39,18 @@ export const TOOLSET_IDS = [
 export type ToolsetId = (typeof TOOLSET_IDS)[number];
 
 export interface AgentToolPolicy {
-  profile: ToolProfileId;
+  profile: string;
   toolsets: ToolsetId[];
   allowedToolNames: string[];
   offeredTools: ToolDefinition[];
   allowDynamicTools: boolean;
+  allowMcpTools: boolean;
+  allowedMcpServerIds?: string[];
+  deniedMcpServerIds: string[];
+  allowSkills: boolean;
+  skillsEnabled: boolean;
+  allowedSkillNames?: string[];
+  deniedSkillNames: string[];
   valid: boolean;
   reason?: string;
 }
@@ -124,6 +141,10 @@ const profileToolsets: Record<ToolProfileId, ToolsetId[]> = {
     "platform",
   ],
   safe: ["web", "memory", "skills", "planning", "discovery"],
+  mcp_operator: ["discovery"],
+  planning: ["planning", "memory", "sessions", "discovery"],
+  ops: ["process", "platform", "automation", "files", "discovery"],
+  conversation: ["memory", "channels", "sessions", "skills"],
 };
 
 const researchFileTools = ["read", "file_search", "grep", "workspace_index_search"];
@@ -197,7 +218,103 @@ function stringList(value: unknown): string[] | undefined {
   );
 }
 
-function isProfileId(value: unknown): value is ToolProfileId {
+interface CustomToolProfile {
+  toolsets: ToolsetId[];
+  allow?: string[];
+  deny?: string[];
+  mcpEnabled: boolean;
+  mcpAllow?: string[];
+  mcpDeny?: string[];
+  skillsEnabled: boolean;
+  skillsAllow?: string[];
+  skillsDeny?: string[];
+}
+
+function customToolProfile(value: unknown): CustomToolProfile | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (
+    raw.toolsets !== undefined &&
+    (!Array.isArray(raw.toolsets) ||
+      raw.toolsets.some((item) => typeof item !== "string" || !isToolsetId(item)))
+  )
+    return null;
+  if (
+    raw.tools !== undefined &&
+    !Array.isArray(raw.tools) &&
+    (!raw.tools || typeof raw.tools !== "object")
+  )
+    return null;
+  if (raw.mcp !== undefined && (!raw.mcp || typeof raw.mcp !== "object" || Array.isArray(raw.mcp)))
+    return null;
+  if (
+    raw.skills !== undefined &&
+    (!raw.skills || typeof raw.skills !== "object" || Array.isArray(raw.skills))
+  )
+    return null;
+  const tools = Array.isArray(raw.tools)
+    ? { allow: raw.tools }
+    : raw.tools
+      ? (raw.tools as Record<string, unknown>)
+      : {};
+  const validToolList = (value: unknown): value is string[] =>
+    Array.isArray(value) &&
+    value.every((item) => typeof item === "string" && item.trim().length > 0);
+  if (
+    (tools.allow !== undefined && !validToolList(tools.allow)) ||
+    (tools.deny !== undefined && !validToolList(tools.deny))
+  )
+    return null;
+  const allow = tools.allow as string[] | undefined;
+  const deny = tools.deny as string[] | undefined;
+  if ([...(allow ?? []), ...(deny ?? [])].some((name) => !Object.hasOwn(toolSchemas, name)))
+    return null;
+  const mcp =
+    raw.mcp && typeof raw.mcp === "object" && !Array.isArray(raw.mcp)
+      ? (raw.mcp as Record<string, unknown>)
+      : {};
+  const skills =
+    raw.skills && typeof raw.skills === "object" && !Array.isArray(raw.skills)
+      ? (raw.skills as Record<string, unknown>)
+      : {};
+  const validSkillList = (value: unknown): value is string[] =>
+    Array.isArray(value) &&
+    value.every((item) => typeof item === "string" && item.trim().length > 0);
+  if (
+    (mcp.enabled !== undefined && typeof mcp.enabled !== "boolean") ||
+    (mcp.allow !== undefined && !validToolList(mcp.allow)) ||
+    (mcp.deny !== undefined && !validToolList(mcp.deny)) ||
+    (skills.enabled !== undefined && typeof skills.enabled !== "boolean") ||
+    (skills.allow !== undefined && !validSkillList(skills.allow)) ||
+    (skills.deny !== undefined && !validSkillList(skills.deny))
+  )
+    return null;
+  return {
+    toolsets: (raw.toolsets ?? []) as ToolsetId[],
+    allow,
+    deny,
+    mcpEnabled: mcp.enabled === true,
+    mcpAllow: mcp.allow as string[] | undefined,
+    mcpDeny: mcp.deny as string[] | undefined,
+    skillsEnabled: skills.enabled !== false,
+    skillsAllow: skills.allow as string[] | undefined,
+    skillsDeny: skills.deny as string[] | undefined,
+  };
+}
+
+export function validateToolProfiles(value: unknown): { valid: boolean; error?: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { valid: false, error: "Tool profiles must be an object" };
+  }
+  for (const [name, profile] of Object.entries(value)) {
+    if (!name.trim() || !customToolProfile(profile)) {
+      return { valid: false, error: "Invalid tool profile: " + name };
+    }
+  }
+  return { valid: true };
+}
+
+function isBuiltinProfile(value: unknown): value is ToolProfileId {
   return typeof value === "string" && TOOL_PROFILE_IDS.includes(value as ToolProfileId);
 }
 
@@ -236,6 +353,12 @@ function invalidPolicy(reason: string): AgentToolPolicy {
     allowedToolNames: [],
     offeredTools: [],
     allowDynamicTools: false,
+    allowMcpTools: false,
+    allowedMcpServerIds: [],
+    deniedMcpServerIds: [],
+    allowSkills: false,
+    skillsEnabled: false,
+    deniedSkillNames: [],
     valid: false,
     reason,
   };
@@ -243,18 +366,29 @@ function invalidPolicy(reason: string): AgentToolPolicy {
 
 export function resolveAgentToolPolicy(
   agent: Pick<Agent, "id" | "tools" | "config">,
-  inheritedAllowedToolNames?: string[]
+  inheritedAllowedToolNames?: string[],
+  inheritedAllowedMcpServerIds?: string[],
+  inheritedDeniedMcpServerIds: string[] = []
 ): AgentToolPolicy {
   const tools = currentTools();
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   const selection = resolveAgentToolSelection(agent.tools);
   const config = parseAgentConfig(agent.config, agent.id);
   const configuredProfile = config.tool_profile ?? config.toolProfile;
-  const profile: ToolProfileId = isProfileId(configuredProfile) ? configuredProfile : "full";
+  const customProfiles = platformConfig.get<Record<string, unknown>>("tool_profiles") ?? {};
+  const customProfile =
+    typeof configuredProfile === "string" && !isBuiltinProfile(configuredProfile)
+      ? customToolProfile(customProfiles[configuredProfile])
+      : null;
+  const profile = isBuiltinProfile(configuredProfile)
+    ? configuredProfile
+    : customProfile
+      ? String(configuredProfile)
+      : configuredProfile === undefined
+        ? "full"
+        : "";
 
-  if (configuredProfile !== undefined && !isProfileId(configuredProfile)) {
-    return invalidPolicy("invalid tool profile");
-  }
+  if (!profile) return invalidPolicy("invalid tool profile");
   if (selection.kind === "malformed") return invalidPolicy(`${selection.reason} tools config`);
 
   const configuredToolsetsValue = config.toolsets ?? config.tool_sets ?? config.toolSets;
@@ -279,8 +413,17 @@ export function resolveAgentToolPolicy(
     selection.kind === "explicit" &&
     selection.tools.length > 0 &&
     !isLegacyBuiltinSnapshot(selection.tools);
+  if (explicitSelection) {
+    const unknown = normalizeExplicitAgentTools(selection.tools)
+      .map((tool) => tool.name)
+      .find((name) => !Object.hasOwn(toolSchemas, name));
+    if (unknown) return invalidPolicy("unknown tool name: " + unknown);
+  }
+  const baseToolsets = customProfile
+    ? customProfile.toolsets
+    : profileToolsets[profile as ToolProfileId];
   const selectedToolsets = Array.from(
-    new Set([...profileToolsets[profile], ...(configuredToolsets ?? []).filter(isToolsetId)])
+    new Set([...baseToolsets, ...(configuredToolsets ?? []).filter(isToolsetId)])
   ).filter((toolset) => !(disabledToolsets ?? []).includes(toolset));
   let allowed = explicitSelection
     ? new Set(
@@ -288,7 +431,9 @@ export function resolveAgentToolPolicy(
           .filter((tool) => isToolEnabledForAgent(tool.name))
           .map((tool) => tool.name)
       )
-    : namesForToolsets(selectedToolsets, tools);
+    : customProfile && selectedToolsets.length === 0 && customProfile.allow !== undefined
+      ? new Set(customProfile.allow.filter((name) => byName.has(name)))
+      : namesForToolsets(selectedToolsets, tools);
 
   if (!explicitSelection && profile === "research") {
     for (const name of researchFileTools) allowed.add(name);
@@ -297,6 +442,15 @@ export function resolveAgentToolPolicy(
     allowed = new Set([...allowed].filter((name) => safeToolNames.has(name)));
     for (const name of researchFileTools) allowed.add(name);
   }
+  if (profile === "mcp_operator") {
+    allowed = new Set(
+      ["tool_search", "tool_describe", "tool_call"].filter((name) => byName.has(name))
+    );
+  }
+
+  if (customProfile?.allow)
+    allowed = new Set([...allowed].filter((name) => customProfile.allow!.includes(name)));
+  for (const name of customProfile?.deny ?? []) allowed.delete(name);
 
   const policyValue = config.tool_policy ?? config.toolPolicy;
   if (policyValue !== undefined && (typeof policyValue !== "object" || policyValue === null)) {
@@ -311,6 +465,10 @@ export function resolveAgentToolPolicy(
   }
   const allow = stringList(policy.allow);
   const deny = stringList(policy.deny);
+  const unknownPolicyTool = [...(allow ?? []), ...(deny ?? [])].find(
+    (name) => !Object.hasOwn(toolSchemas, name)
+  );
+  if (unknownPolicyTool) return invalidPolicy("unknown tool name: " + unknownPolicyTool);
   if (allow && allow.length === 0 && Array.isArray(policy.allow) && policy.allow.length > 0) {
     return invalidPolicy("invalid tool allow list");
   }
@@ -322,6 +480,81 @@ export function resolveAgentToolPolicy(
   if (inheritedAllowedToolNames) {
     const inherited = new Set(inheritedAllowedToolNames);
     allowed = new Set([...allowed].filter((name) => inherited.has(name)));
+  }
+
+  const skillPolicyValue = config.skill_policy ?? config.skillPolicy;
+  if (
+    skillPolicyValue !== undefined &&
+    (typeof skillPolicyValue !== "object" ||
+      skillPolicyValue === null ||
+      Array.isArray(skillPolicyValue))
+  )
+    return invalidPolicy("invalid skill policy");
+  const skillPolicy = (skillPolicyValue ?? {}) as Record<string, unknown>;
+  const validSkillList = (value: unknown): value is string[] =>
+    Array.isArray(value) &&
+    value.every((item) => typeof item === "string" && item.trim().length > 0);
+  if (
+    (skillPolicy.enabled !== undefined && typeof skillPolicy.enabled !== "boolean") ||
+    (skillPolicy.allow !== undefined && !validSkillList(skillPolicy.allow)) ||
+    (skillPolicy.deny !== undefined && !validSkillList(skillPolicy.deny))
+  )
+    return invalidPolicy("invalid skill policy");
+
+  const combineSkillAllow = (left?: string[], right?: string[]): string[] | undefined => {
+    if (left === undefined) return right?.map((name) => name.trim());
+    if (right === undefined) return left.map((name) => name.trim());
+    const rightNames = new Set(right.map((name) => name.trim().toLowerCase()));
+    return left.map((name) => name.trim()).filter((name) => rightNames.has(name.toLowerCase()));
+  };
+  const profileMcpAllow = customProfile?.mcpAllow?.map((id) => id.trim());
+  const allowedMcpServerIds =
+    profileMcpAllow === undefined
+      ? inheritedAllowedMcpServerIds
+      : inheritedAllowedMcpServerIds === undefined
+        ? profileMcpAllow
+        : profileMcpAllow.filter((id) => inheritedAllowedMcpServerIds.includes(id));
+  const deniedMcpServerIds = [
+    ...new Set([
+      ...(customProfile?.mcpDeny ?? []).map((id) => id.trim()),
+      ...inheritedDeniedMcpServerIds,
+    ]),
+  ];
+  const allowedSkillNames = combineSkillAllow(
+    customProfile?.skillsAllow,
+    skillPolicy.allow as string[] | undefined
+  );
+  const deniedSkillNames = [
+    ...new Set(
+      [
+        ...(customProfile?.skillsDeny ?? []),
+        ...((skillPolicy.deny as string[] | undefined) ?? []),
+      ].map((name) => name.trim())
+    ),
+  ];
+  const skillsEnabled = customProfile?.skillsEnabled !== false && skillPolicy.enabled !== false;
+  const normalizeSkillName = (name: string) =>
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_]+/g, "-");
+  const allowedSkillSet =
+    allowedSkillNames === undefined
+      ? undefined
+      : new Set(allowedSkillNames.map(normalizeSkillName));
+  const deniedSkillSet = new Set(deniedSkillNames.map(normalizeSkillName));
+  for (const tool of getToolSchemasForLLM()) {
+    if (tool.category !== "skill") continue;
+    const toolName = normalizeSkillName(tool.name);
+    if (
+      !skillsEnabled ||
+      deniedSkillSet.has(toolName) ||
+      (tool.name !== "skill_load" &&
+        allowedSkillSet !== undefined &&
+        !allowedSkillSet.has(toolName))
+    ) {
+      allowed.delete(tool.name);
+    }
   }
 
   const allowedToolNames = [...allowed].filter((name) => byName.has(name));
@@ -362,14 +595,40 @@ export function resolveAgentToolPolicy(
     return invalidPolicy("invalid dynamic tool setting");
   }
 
+  const customDynamicEnabled =
+    dynamicSetting === true || (dynamicSetting !== false && !explicitSelection);
   return {
     profile,
     toolsets: selectedToolsets,
     allowedToolNames,
     offeredTools,
     allowDynamicTools:
-      dynamicSetting === true ||
-      (dynamicSetting !== false && !explicitSelection && profile !== "safe"),
+      profile === "mcp_operator"
+        ? dynamicSetting !== false
+        : customProfile
+          ? customDynamicEnabled && (customProfile.mcpEnabled || customProfile.skillsEnabled)
+          : dynamicSetting === true ||
+            (dynamicSetting !== false && !explicitSelection && profile !== "safe"),
+    allowMcpTools:
+      profile === "mcp_operator"
+        ? dynamicSetting !== false
+        : customProfile
+          ? customDynamicEnabled && customProfile.mcpEnabled
+          : dynamicSetting === true ||
+            (dynamicSetting !== false && !explicitSelection && profile !== "safe"),
+    ...(allowedMcpServerIds !== undefined ? { allowedMcpServerIds } : {}),
+    deniedMcpServerIds,
+    allowSkills: !skillsEnabled
+      ? false
+      : profile === "mcp_operator"
+        ? false
+        : customProfile
+          ? customDynamicEnabled && customProfile.skillsEnabled
+          : dynamicSetting === true ||
+            (dynamicSetting !== false && !explicitSelection && profile !== "safe"),
+    skillsEnabled,
+    ...(allowedSkillNames !== undefined ? { allowedSkillNames } : {}),
+    deniedSkillNames,
     valid: true,
   };
 }

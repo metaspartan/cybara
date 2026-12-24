@@ -38,7 +38,15 @@ export interface ToolContext {
   requiredToolName?: string;
   allowedToolNames?: string[];
   allowDynamicTools?: boolean;
+  allowMcpTools?: boolean;
+  allowedMcpServerIds?: string[];
+  deniedMcpServerIds?: string[];
+  allowSkills?: boolean;
+  skillsEnabled?: boolean;
+  allowedSkillNames?: string[];
+  deniedSkillNames?: string[];
   abortSignal?: AbortSignal;
+  includeCoolingDownAccounts?: boolean;
   modelParamsOverride?: Record<string, unknown>;
   useModelRouter?: boolean;
   activeModel?: string;

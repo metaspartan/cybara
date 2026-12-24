@@ -1,7 +1,8 @@
 import {
-  createEligibilityContext,
   createLocalSkill,
   executeSkill,
+  filterSkillsByPolicy,
+  createEligibilityContext,
   filterEligibleSkills,
   loadAllSkills,
 } from "../../skills/index";
@@ -61,7 +62,12 @@ export async function handleSkillLoad(
     await loadAllSkills({ workspaceDir: context?.workspaceDir }),
     createEligibilityContext()
   );
-  const entry = eligible.find(
+  const scopedEligible = filterSkillsByPolicy(eligible, {
+    enabled: context?.skillsEnabled,
+    allow: context?.allowedSkillNames,
+    deny: context?.deniedSkillNames,
+  });
+  const entry = scopedEligible.find(
     (candidate) =>
       candidate.skill.name.toLowerCase() === requested.toLowerCase() ||
       normalizeSkillName(candidate.skill.name) === requestedAlias
