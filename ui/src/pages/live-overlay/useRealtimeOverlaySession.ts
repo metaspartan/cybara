@@ -1,6 +1,7 @@
 import { chatApi } from "@/lib/api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRealtimePcmAudioPipeline, type RealtimeAudioPipeline } from "./realtimeAudioPcm";
+import { dispatchRealtimeServerEvent } from "./realtimeServerEvents";
 
 export interface RealtimeOverlayConfig {
   provider: "managed" | "openai" | "gemini" | "local" | "moshi";
@@ -20,16 +21,6 @@ export interface RealtimeOverlaySessionControls {
   connect: () => Promise<boolean>;
   disconnect: () => void;
   sendText: (text: string) => boolean;
-}
-
-interface RealtimeServerEvent {
-  type?: string;
-  name?: string;
-  call_id?: string;
-  arguments?: string;
-  delta?: string;
-  transcript?: string;
-  error?: { message?: string };
 }
 
 interface RealtimeTransportHandle {
@@ -246,11 +237,16 @@ async function openWebSocketTransport(options: {
     };
   });
 
-  audioPipeline = await createRealtimePcmAudioPipeline({
-    onMicPcmChunk: (audio) => {
-      send({ type: "input_audio_buffer.append", audio });
-    },
-  });
+  try {
+    audioPipeline = await createRealtimePcmAudioPipeline({
+      onMicPcmChunk: (audio) => {
+        send({ type: "input_audio_buffer.append", audio });
+      },
+    });
+  } catch (error) {
+    close();
+    throw error;
+  }
   if (closed) {
     audioPipeline.close();
     audioPipeline = null;
@@ -345,95 +341,33 @@ export function useRealtimeOverlaySession(options: {
 
   const handleServerEvent = useCallback(
     (raw: string) => {
-      let event: RealtimeServerEvent;
-      try {
-        event = JSON.parse(raw) as RealtimeServerEvent;
-      } catch {
-        return;
-      }
-      if (event.type === "input_audio_buffer.speech_started") {
-        transportRef.current?.flushAudio?.();
-        if (configRef.current?.bargeIn) {
-          sendPayload({ type: "response.cancel" });
-        }
-        setSpeaking(false);
-        speechStartRef.current?.();
-        return;
-      }
-      if (event.type === "response.audio.delta" || event.type === "response.output_audio.delta") {
-        setSpeaking(true);
-        if (typeof event.delta === "string" && event.delta.length > 0) {
-          transportRef.current?.playAudioDelta?.(event.delta);
-        }
-        return;
-      }
-      if (
-        event.type === "response.audio.done" ||
-        event.type === "response.output_audio.done" ||
-        event.type === "response.done"
-      ) {
-        setSpeaking(false);
-        return;
-      }
-      if (event.type === "response.created") {
-        assistantDeltaRef.current?.("", true);
-        return;
-      }
-      if (
-        event.type === "conversation.item.input_audio_transcription.completed" &&
-        typeof event.transcript === "string"
-      ) {
-        userTranscriptRef.current?.(event.transcript);
-        transcriptRef.current?.(event.transcript);
-        return;
-      }
-      if (
-        (event.type === "response.audio_transcript.delta" ||
-          event.type === "response.output_audio_transcript.delta") &&
-        typeof event.delta === "string"
-      ) {
-        assistantDeltaRef.current?.(event.delta, false);
-        transcriptRef.current?.(event.delta);
-        return;
-      }
-      if (event.type === "response.function_call_arguments.done" && event.call_id) {
-        let instruction = "";
-        try {
-          const parsed = JSON.parse(event.arguments || "{}") as { instruction?: unknown };
-          if (typeof parsed.instruction === "string") instruction = parsed.instruction.trim();
-        } catch {
-          instruction = "";
-        }
-        const callId = event.call_id;
-        void executeRef
-          .current(instruction || "Inspect the screen")
-          .then((output) => {
-            sendPayload({
-              type: "conversation.item.create",
-              item: {
-                type: "function_call_output",
-                call_id: callId,
-                output,
-              },
-            });
-            sendPayload({ type: "response.create" });
-          })
-          .catch((error) => {
-            sendPayload({
-              type: "conversation.item.create",
-              item: {
-                type: "function_call_output",
-                call_id: callId,
-                output: error instanceof Error ? error.message : "Desktop command failed",
-              },
-            });
-            sendPayload({ type: "response.create" });
-          });
-        return;
-      }
-      if (event.type === "error" && event.error?.message) {
-        errorRef.current(event.error.message);
-      }
+      dispatchRealtimeServerEvent(raw, {
+        bargeIn: Boolean(configRef.current?.bargeIn),
+        sendPayload,
+        playAudioDelta: (delta) => {
+          transportRef.current?.playAudioDelta?.(delta);
+        },
+        flushAudio: () => {
+          transportRef.current?.flushAudio?.();
+        },
+        setSpeaking,
+        onUserSpeechStart: () => {
+          speechStartRef.current?.();
+        },
+        onUserTranscript: (text) => {
+          userTranscriptRef.current?.(text);
+        },
+        onAssistantTranscriptDelta: (delta, reset) => {
+          assistantDeltaRef.current?.(delta, reset);
+        },
+        onTranscriptDelta: (text) => {
+          transcriptRef.current?.(text);
+        },
+        onExecuteDesktopInstruction: (instruction) => executeRef.current(instruction),
+        onError: (message) => {
+          errorRef.current(message);
+        },
+      });
     },
     [sendPayload]
   );
