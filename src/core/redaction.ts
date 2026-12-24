@@ -19,6 +19,7 @@ const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
   /\b(xox[baprs]-[A-Za-z0-9-]{16,})\b/g,
   /\b(xapp-[A-Za-z0-9-]{16,})\b/g,
   /\b(AIza[0-9A-Za-z_-]{30,})\b/g,
+  /\b(AQ\.[0-9A-Za-z._-]{20,})\b/g,
   /\b((?:AKIA|ASIA)[0-9A-Z]{16})\b/g,
   /\b(npm_[A-Za-z0-9]{30,})\b/g,
   /\b(\d{8,10}:[A-Za-z0-9_-]{30,})\b/g,

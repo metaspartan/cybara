@@ -332,7 +332,7 @@ export const providerRoutes: Record<string, RouteHandler> = {
             success: false,
             provider: provider.provider,
             message:
-              "Stored Google API key appears invalid. Paste an AI Studio key that starts with 'AIza'.",
+              "Stored Google API key appears invalid. Paste an AI Studio key that starts with 'AIza' or 'AQ.'.",
           };
         }
       }
