@@ -77,6 +77,7 @@ import {
 import {
   AGENT_TYPE_PROMPTS,
   buildSystemPrompt,
+  isGeneratedAgentPrompt,
   getDefaultSystemPrompt,
   resolveModelAlias,
 } from "./system-prompt";
@@ -852,8 +853,10 @@ class AgentManager extends AgentProviderRuntime {
   }
 
   private async buildRunningSystemPrompt(agent: Agent): Promise<string> {
-    const homeDir = config.getDefaultWorkspaceDir();
+    const promptMode = parseAgentConfig(agent.config, agent.id).promptMode;
+    if (promptMode === "agent-strict-only") return agent.system_prompt ?? "";
 
+    const homeDir = config.getDefaultWorkspaceDir();
     const allSkills = await loadAllSkills({ workspaceDir: homeDir });
     const context = createEligibilityContext();
     const eligibleSkills = filterEligibleSkills(allSkills, context);
@@ -867,11 +870,18 @@ class AgentManager extends AgentProviderRuntime {
         config: agent.config as string | undefined,
       },
       config: {},
+      promptMode: promptMode === "agent-lean" ? "agent-lean" : undefined,
+      extraSystemPrompt:
+        promptMode === "agent-lean" &&
+        agent.system_prompt?.trim() &&
+        !isGeneratedAgentPrompt(agent.system_prompt)
+          ? agent.system_prompt.trim()
+          : undefined,
       modelDisplay: agent.model || "MiniMax-M2.5",
       tools: this.getAgentTools(agent).map((t) => t.name),
       executionMode: agent.type === "planner" ? "plan" : "execute",
       skills: scopedSkills,
-      contextFiles: getBootstrapContextFiles(homeDir),
+      contextFiles: promptMode === "agent-lean" ? [] : getBootstrapContextFiles(homeDir),
       sandboxInfo: getSandboxPromptInfo(homeDir),
     });
   }
