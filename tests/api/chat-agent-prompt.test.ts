@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { config } from "../../src/core/config";
+import { buildSystemPromptWithBootstrap } from "../../src/core/system-prompt";
 import {
   activeAgentSystemPrompt,
   refreshSessionAgentSystemPromptIfNeeded,
@@ -72,6 +73,26 @@ describe("chat agent prompt tool mode", () => {
 
     expect(session.messages.at(-1)?.content).toBe(profilePrompt);
     expect(session.messages.at(-1)?.content).not.toContain("Active agent instruction update");
+  });
+
+  test("buildSystemPromptWithBootstrap skips first-run ritual when agent config sets minimal mode", () => {
+    const workspace = mkdtempSync(join(tmpdir(), "cybara-bootstrap-minimal-"));
+    try {
+      writeFileSync(join(workspace, "BOOTSTRAP.md"), "First run setup instructions.");
+      const prompt = buildSystemPromptWithBootstrap({
+        workspaceDir: workspace,
+        agentData: {
+          name: "Minimal Agent",
+          config: JSON.stringify({ promptMode: "minimal" }),
+        },
+        config: {},
+        modelDisplay: "test-model",
+        tools: ["read"],
+      });
+      expect(prompt).not.toContain("## First Run Detected");
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
   });
   test("uses a lean system prompt when a chat turn disables tools", async () => {
     const workspace = mkdtempSync(join(tmpdir(), "cybara-chat-prompt-"));

@@ -104,13 +104,14 @@ class TaskScheduler {
     const id = crypto.randomUUID();
     const next_run = this.calculateNextRun(data.schedule);
 
+    const explicitPrompt =
+      typeof data.config?.action === "string" && data.config.action.trim()
+        ? data.config.action
+        : "";
     const config = {
       ...(data.config || {}),
       action_summary: data.action || data.name,
-      action:
-        typeof data.config?.action === "string" && data.config.action.trim()
-          ? data.config.action
-          : data.name,
+      action: explicitPrompt || data.action || data.name,
       description: data.description || "",
     };
 
@@ -161,11 +162,23 @@ class TaskScheduler {
       schedule: data.schedule === null ? "" : data.schedule,
     });
 
+    const previousConfig = parseTaskConfig(current.config, current.id);
     const config = {
-      ...parseTaskConfig(current.config, current.id),
+      ...previousConfig,
       ...(data.config || {}),
     };
-    if (data.action !== undefined) config.action_summary = data.action;
+    const hasExplicitPromptUpdate =
+      data.config !== undefined && Object.prototype.hasOwnProperty.call(data.config, "action");
+    if (data.action !== undefined) {
+      config.action_summary = data.action;
+      if (
+        !hasExplicitPromptUpdate &&
+        (previousConfig.action_summary === undefined ||
+          previousConfig.action === previousConfig.action_summary)
+      ) {
+        config.action = data.action;
+      }
+    }
     if (data.description !== undefined) config.description = data.description;
 
     const agentId =

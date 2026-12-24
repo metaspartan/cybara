@@ -292,8 +292,6 @@ export const cloudProviderCatalog = {
     authType: "api_key",
     models: [
       {
-        // Hopscotch accepts only low, high or max as reasoning_effort for
-        // GLM-5.3, so no built-in effort is sent for it.
         id: "z-ai/glm-5.3",
         name: "GLM-5.3",
         context: 1000000,

@@ -451,6 +451,13 @@ export async function handleWebSearch(
       "No web search providers are enabled. Enable one in Settings → Web research or WEB_SEARCH_DISABLED."
     );
   }
+  const mcpScope =
+    context?.allowedMcpServerIds !== undefined || context?.deniedMcpServerIds !== undefined
+      ? {
+          allow: context.allowedMcpServerIds ? [...context.allowedMcpServerIds].sort() : null,
+          deny: context.deniedMcpServerIds ? [...context.deniedMcpServerIds].sort() : [],
+        }
+      : null;
   const cacheKey = `${getCacheKey(query, count)}:${backends.join(",")}:${JSON.stringify({
     categories: stringList(args.categories),
     includeDomains,
@@ -458,6 +465,7 @@ export async function handleWebSearch(
     timeRange: optionalString(args.timeRange),
     location: optionalString(args.location),
     country: optionalString(args.country),
+    mcpScope,
   })}`;
   const cached = getFromCache(cacheKey);
   if (cached) {

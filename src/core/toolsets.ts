@@ -501,11 +501,18 @@ export function resolveAgentToolPolicy(
   )
     return invalidPolicy("invalid skill policy");
 
+  const normalizeSkillName = (name: string) =>
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_]+/g, "-");
   const combineSkillAllow = (left?: string[], right?: string[]): string[] | undefined => {
     if (left === undefined) return right?.map((name) => name.trim());
     if (right === undefined) return left.map((name) => name.trim());
-    const rightNames = new Set(right.map((name) => name.trim().toLowerCase()));
-    return left.map((name) => name.trim()).filter((name) => rightNames.has(name.toLowerCase()));
+    const rightNames = new Set(right.map((name) => normalizeSkillName(name)));
+    return left
+      .map((name) => name.trim())
+      .filter((name) => rightNames.has(normalizeSkillName(name)));
   };
   const profileMcpAllow = customProfile?.mcpAllow?.map((id) => id.trim());
   const allowedMcpServerIds =
@@ -533,11 +540,6 @@ export function resolveAgentToolPolicy(
     ),
   ];
   const skillsEnabled = customProfile?.skillsEnabled !== false && skillPolicy.enabled !== false;
-  const normalizeSkillName = (name: string) =>
-    name
-      .trim()
-      .toLowerCase()
-      .replace(/[\s_]+/g, "-");
   const allowedSkillSet =
     allowedSkillNames === undefined
       ? undefined

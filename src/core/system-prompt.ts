@@ -298,7 +298,8 @@ export function buildSystemPromptWithBootstrap(
   let extraSystemPrompt = params.extraSystemPrompt || "";
   if (
     firstRun &&
-    !params.promptMode?.includes("minimal") &&
+    promptMode !== "minimal" &&
+    promptMode !== "none" &&
     promptMode !== "agent-lean" &&
     promptMode !== "agent-strict-only"
   ) {

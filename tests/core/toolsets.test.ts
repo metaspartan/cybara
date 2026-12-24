@@ -299,10 +299,20 @@ describe("agent toolsets", () => {
     config.set("tool_profiles", {
       skill_base: {
         toolsets: ["skills"],
-        skills: { allow: ["alpha", "beta", "gamma"], deny: ["gamma"] },
+        skills: { allow: ["alpha", "beta", "gamma", "release-qa"], deny: ["gamma"] },
       },
     });
     try {
+      const normalized = resolveAgentToolPolicy(
+        agent({
+          config: {
+            tool_profile: "skill_base",
+            skill_policy: { allow: ["Release QA"] },
+          },
+        })
+      );
+      expect(normalized.allowedSkillNames).toEqual(["release-qa"]);
+      expect(normalized.allowedToolNames).toContain("skill_load");
       const policy = resolveAgentToolPolicy(
         agent({
           config: {
