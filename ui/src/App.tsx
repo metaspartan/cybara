@@ -28,8 +28,16 @@ import {
 import { isTauriDesktopRuntime } from "@/lib/desktopHost";
 import { preventFileDropNavigation } from "@/lib/fileDrop";
 import { readSetupComplete, resolveSetupGate, writeSetupComplete } from "@/lib/setupGate";
+import { liveOverlayApi } from "@/lib/api/live-overlay";
+import {
+  ensureLiveOverlayWindow,
+  isLiveOverlayCanvasWindow,
+  isLiveOverlayWindow,
+} from "@/lib/tauriLiveOverlay";
 import { isPetWindow } from "@/lib/tauriPet";
 import { cn } from "@/lib/utils";
+import { LiveOverlay } from "@/pages/LiveOverlay";
+import { LiveOverlayCanvas } from "@/pages/LiveOverlayCanvas";
 import { PetOverlay } from "@/pages/PetOverlay";
 import { isMultiChatSearch } from "@/pages/chat/multiChatLayout";
 import {
@@ -92,6 +100,11 @@ function ChatRoute() {
     return <MultiChatWorkspace key="multi-chat" />;
   }
   return <Chat key={location.search} />;
+}
+
+function LiveOverlayRoute() {
+  const navigate = useNavigate();
+  return <LiveOverlay onOpenSettings={() => navigate("/settings?section=safety")} />;
 }
 
 function SetupGuard({ children }: { children: React.ReactNode }) {
@@ -304,6 +317,7 @@ function AppRoutes() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/chat" element={<ChatRoute />} />
         <Route path="/voice" element={<Voice />} />
+        <Route path="/live-overlay" element={<LiveOverlayRoute />} />
         <Route path="/logs" element={<Navigate to="/settings?section=logs" replace />} />
         <Route path="/sessions" element={<Sessions />} />
         <Route path="/wallet" element={<Wallet />} />
@@ -352,9 +366,38 @@ function ThemeConfigSync() {
   return null;
 }
 
+function LiveOverlayAutoLaunch() {
+  useEffect(() => {
+    if (!isTauriDesktopRuntime()) return;
+    let active = true;
+    void liveOverlayApi
+      .getSettings()
+      .then((res) => {
+        if (!active || !res.success || !res.data?.settings.enabled) return;
+        void ensureLiveOverlayWindow({
+          compact: res.data.settings.compactByDefault,
+          minimizeMain: false,
+          withCanvas: res.data.settings.desktopCanvasEnabled,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return null;
+}
+
 function App() {
   if (isPetWindow()) {
     return <PetOverlay />;
+  }
+  if (isLiveOverlayCanvasWindow()) {
+    return <LiveOverlayCanvas />;
+  }
+  if (isLiveOverlayWindow()) {
+    return <LiveOverlay />;
   }
 
   return (
@@ -378,6 +421,7 @@ function App() {
                         <AppRoutes />
                       </MainContent>
                       <CybaraPet />
+                      <LiveOverlayAutoLaunch />
                     </SetupGuard>
                   }
                 />

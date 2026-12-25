@@ -12,6 +12,7 @@ import { HotkeySettings } from "./settings/HotkeySettings";
 import { FeatureSettings } from "./settings/FeatureSettings";
 import { ToolCapabilitySettings } from "./settings/ToolCapabilitySettings";
 import { DecisionModelSettings } from "./settings/DecisionModelSettings";
+import { LiveOverlaySettings } from "./settings/LiveOverlaySettings";
 import { ExternalTelemetrySettings } from "./settings/ExternalTelemetrySettings";
 import { BrowserSupervisionSettings } from "./settings/BrowserSupervisionSettings";
 import { BrowserDataImport } from "./chat/BrowserDataImport";
@@ -1360,6 +1361,7 @@ export function Settings() {
             </Card>
             <BrowserSupervisionSettings />
             <ComputerUseSettings />
+            <LiveOverlaySettings />
           </>
         )}
 

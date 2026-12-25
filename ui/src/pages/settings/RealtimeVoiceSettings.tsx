@@ -35,7 +35,19 @@ export function RealtimeVoiceSettings({
     const accepted =
       realtime.provider === "openai"
         ? new Set(["openai"])
-        : new Set(["google", "gemini", "google-ai", "google_ai"]);
+        : realtime.provider === "local"
+          ? new Set([
+              "rad",
+              "llamacpp",
+              "vllm",
+              "ollama",
+              "lmstudio",
+              "sglang",
+              "custom",
+              "openai-compatible",
+              "openai_compatible",
+            ])
+          : new Set(["google", "gemini", "google-ai", "google_ai"]);
     return [
       { value: "", label: "Auto select" },
       ...providers
@@ -93,6 +105,7 @@ export function RealtimeVoiceSettings({
           { value: "managed", label: "Cybara managed" },
           { value: "openai", label: "OpenAI Realtime" },
           { value: "gemini", label: "Gemini Live" },
+          { value: "local", label: "Local Realtime (RAD / vLLM / llama.cpp)" },
           { value: "moshi", label: "Moshi-compatible server" },
         ]}
         value={realtime.provider}
@@ -117,12 +130,22 @@ export function RealtimeVoiceSettings({
           onChange={(event) => patch({ serverUrl: event.target.value })}
         />
       ) : (
-        <Select
-          label="Provider account"
-          options={providerOptions}
-          value={realtime.providerId}
-          onChange={(providerId) => patch({ providerId })}
-        />
+        <div className="space-y-3">
+          <Select
+            label="Provider account"
+            options={providerOptions}
+            value={realtime.providerId}
+            onChange={(providerId) => patch({ providerId })}
+          />
+          {realtime.provider === "local" ? (
+            <Input
+              label="Custom Server URL (optional)"
+              placeholder="http://127.0.0.1:8088"
+              value={realtime.serverUrl}
+              onChange={(event) => patch({ serverUrl: event.target.value })}
+            />
+          ) : null}
+        </div>
       )}
 
       {realtime.provider !== "managed" && realtime.provider !== "moshi" ? (
@@ -130,14 +153,24 @@ export function RealtimeVoiceSettings({
           <Input
             label="Model"
             placeholder={
-              realtime.provider === "openai" ? "gpt-realtime-2" : "gemini-3.1-flash-live-preview"
+              realtime.provider === "openai"
+                ? "gpt-realtime-2"
+                : realtime.provider === "local"
+                  ? "qwen4-35b-a3b-luce"
+                  : "gemini-3.1-flash-live-preview"
             }
             value={realtime.model}
             onChange={(event) => patch({ model: event.target.value })}
           />
           <Input
             label="Voice"
-            placeholder={realtime.provider === "openai" ? "marin" : "Aoede"}
+            placeholder={
+              realtime.provider === "openai"
+                ? "marin"
+                : realtime.provider === "local"
+                  ? "alloy"
+                  : "Aoede"
+            }
             value={realtime.voice}
             onChange={(event) => patch({ voice: event.target.value })}
           />

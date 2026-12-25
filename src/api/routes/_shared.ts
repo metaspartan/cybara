@@ -754,7 +754,7 @@ export function buildGoogleAuthHeaders(
 }
 
 export function isLikelyGoogleApiKey(value: string): boolean {
-  return /^AIza[0-9A-Za-z_-]+$/.test(value.trim());
+  return /^(?:AIza[0-9A-Za-z_-]+|AQ\.[0-9A-Za-z._-]+)$/.test(value.trim());
 }
 
 export function formatChannelTestError(channelType: string, error: unknown): string {

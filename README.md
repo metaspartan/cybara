@@ -221,6 +221,42 @@ Tool categories currently shipped:
 
 See full reference: [docs/tools.md](docs/tools.md)
 
+### Tool Profiles and Toolsets
+
+Custom tool profiles let operators define reusable capability boundaries and assign them to
+individual agents with `config.tool_profile`. Profiles can select one or more toolsets, further
+restrict built-in tools, enable MCP discovery for selected MCP server IDs, and independently
+control skill access. Available toolsets are `files`, `process`, `web`, `memory`, `sessions`,
+`artifacts`, `wallet`, `channels`, `connectors`, `media`, `skills`, `language`, `planning`,
+`discovery`, `automation`, `platform`, and `orchestration`.
+
+For custom profiles, MCP access is disabled unless `mcp.enabled` is true. When enabled, an omitted
+`mcp.allow` permits all configured MCP servers; an empty list permits none; `mcp.deny` always
+excludes the listed server IDs. Skills are enabled by default unless disabled or restricted with
+`skills.allow`/`skills.deny`. Agent-level `config.skill_policy` can further restrict profile access;
+deny rules take precedence and allowlists intersect.
+
+Example profile and agent assignment:
+
+```yaml
+tool_profiles:
+  research_limited:
+    toolsets: [web, files, memory, skills]
+    mcp:
+      enabled: false
+    skills:
+      enabled: true
+      allow: [summarization, pdf]
+
+agents:
+  - key: researcher
+    config:
+      tool_profile: research_limited
+```
+
+Manage profiles in the agent/tool profile configuration UI. See [Agent tool policies](docs/agent-tool-policies.md)
+for the complete policy model and a reusable YAML example.
+
 ### Execution Sandboxing
 
 - Configurable command sandbox for `exec`/`git` tool calls
@@ -304,6 +340,14 @@ MCP server management and registry integration:
 - **Tool Exposure**: MCP server tools are automatically exposed to agents with full JSON-RPC communication
 
 UI: manage MCP services in Settings → MCP Servers and bundled extensions in Settings → Plugins.
+
+Remote MCP connections use HTTPS by default. To permit a specific HTTP destination, add its IPv4
+or IPv6 CIDR under **Settings → MCP Servers → Insecure MCP HTTP destination CIDRs**. This is a
+persisted gateway security setting (`mcpHttpAllowlistCidrs`), not an environment variable. Every DNS
+result and the actual connected peer IP must match an allowed CIDR; redirects are disabled for these
+HTTP requests. Prefer a single-host range such as `192.168.1.20/32` or `2001:db8::20/128` over broad
+network ranges. No HTTP destinations are allowed when the list is empty.
+
 CLI: `cybara mcp list`, `cybara mcp search <query>`, `cybara mcp install <package>`, `cybara mcp popular`, `cybara mcp serve`
 
 ### Plugins
@@ -448,6 +492,7 @@ implemented contract.
 | [Skills](docs/skills.md) | Skill authoring and lifecycle |
 | [Testing](docs/testing.md) | Test strategy and run commands |
 | [Tools](docs/tools.md) | Tool contracts and usage |
+| [Agent tool policies](docs/agent-tool-policies.md) | Toolsets, per-agent profiles, MCP and skill allow/deny policies, and HTTP CIDR controls |
 
 ---
 

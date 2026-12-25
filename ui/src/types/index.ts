@@ -18,6 +18,7 @@ export interface Agent {
   max_tokens?: number;
   tools?: string[];
   config?: Record<string, unknown> | string;
+  promptMode?: "full" | "minimal" | "none" | "agent-lean" | "agent-strict-only";
   createdAt?: string;
   created_at?: string;
   updatedAt?: string;
@@ -310,6 +311,7 @@ export interface Task {
   sessionId?: string | null;
   session_id?: string | null;
   action?: string;
+  config?: Record<string, unknown>;
   status?: "pending" | "running" | "completed" | "failed" | "active" | "paused";
   enabled?: boolean;
   schedule?: string;

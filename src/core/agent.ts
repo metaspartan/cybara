@@ -68,16 +68,35 @@ import {
 } from "./router";
 import { getSandboxPromptInfo } from "./sandbox";
 import { registerShellHooks } from "./shell-hooks";
-import { createEligibilityContext, filterEligibleSkills, loadAllSkills } from "./skills";
+import {
+  createEligibilityContext,
+  filterEligibleSkills,
+  filterSkillsByPolicy,
+  loadAllSkills,
+} from "./skills";
 import {
   AGENT_TYPE_PROMPTS,
   buildSystemPrompt,
+  isGeneratedAgentPrompt,
   getDefaultSystemPrompt,
   resolveModelAlias,
 } from "./system-prompt";
 import { getToolSchemasForLLM } from "./tools/registry";
 import type { ToolContext, ToolOrchestrationState } from "./tools/types";
-import { resolveAgentToolPolicy } from "./toolsets";
+import { resolveAgentToolPolicy, type AgentToolPolicy } from "./toolsets";
+
+function filterSkillsByAgentPolicy<T extends { skill: { name: string } }>(
+  skills: T[],
+  policy: AgentToolPolicy
+): T[] {
+  return filterSkillsByPolicy(skills, {
+    enabled:
+      policy.skillsEnabled &&
+      (policy.allowedToolNames.includes("skill_load") || policy.allowSkills),
+    allow: policy.allowedSkillNames,
+    deny: policy.deniedSkillNames,
+  });
+}
 
 export { resolveAgentToolSelection } from "./agent-tool-selection";
 
@@ -728,15 +747,21 @@ class AgentManager extends AgentProviderRuntime {
     const allSkills = await loadAllSkills({ workspaceDir: homeDir });
     const context = createEligibilityContext();
     const eligibleSkills = filterEligibleSkills(allSkills, context);
+    const skillPolicy = resolveAgentToolPolicy({
+      id: "new-agent",
+      tools: definition.tools ?? getBuiltinTools(),
+      config: definition.config,
+    });
+    const scopedSkills = filterSkillsByAgentPolicy(eligibleSkills, skillPolicy);
 
     const systemPrompt = buildSystemPrompt({
       workspaceDir: homeDir,
       agentData: undefined,
       config: {},
       modelDisplay: definition.model || typeConfig?.defaultModel || "MiniMax-M2.5",
-      tools: (definition.tools ?? getBuiltinTools()).map((t) => t.name),
+      tools: skillPolicy.offeredTools.map((tool) => tool.name),
       executionMode: definition.type === "planner" ? "plan" : "execute",
-      skills: eligibleSkills,
+      skills: scopedSkills,
       contextFiles: getBootstrapContextFiles(homeDir),
       sandboxInfo: getSandboxPromptInfo(homeDir),
     });
@@ -828,11 +853,15 @@ class AgentManager extends AgentProviderRuntime {
   }
 
   private async buildRunningSystemPrompt(agent: Agent): Promise<string> {
-    const homeDir = config.getDefaultWorkspaceDir();
+    const promptMode = parseAgentConfig(agent.config, agent.id).promptMode;
+    if (promptMode === "agent-strict-only") return agent.system_prompt ?? "";
 
+    const homeDir = config.getDefaultWorkspaceDir();
     const allSkills = await loadAllSkills({ workspaceDir: homeDir });
     const context = createEligibilityContext();
     const eligibleSkills = filterEligibleSkills(allSkills, context);
+    const skillPolicy = resolveAgentToolPolicy(agent);
+    const scopedSkills = filterSkillsByAgentPolicy(eligibleSkills, skillPolicy);
 
     return buildSystemPrompt({
       workspaceDir: homeDir,
@@ -841,11 +870,18 @@ class AgentManager extends AgentProviderRuntime {
         config: agent.config as string | undefined,
       },
       config: {},
+      promptMode: promptMode === "agent-lean" ? "agent-lean" : undefined,
+      extraSystemPrompt:
+        promptMode === "agent-lean" &&
+        agent.system_prompt?.trim() &&
+        !isGeneratedAgentPrompt(agent.system_prompt)
+          ? agent.system_prompt.trim()
+          : undefined,
       modelDisplay: agent.model || "MiniMax-M2.5",
       tools: this.getAgentTools(agent).map((t) => t.name),
       executionMode: agent.type === "planner" ? "plan" : "execute",
-      skills: eligibleSkills,
-      contextFiles: getBootstrapContextFiles(homeDir),
+      skills: scopedSkills,
+      contextFiles: promptMode === "agent-lean" ? [] : getBootstrapContextFiles(homeDir),
       sandboxInfo: getSandboxPromptInfo(homeDir),
     });
   }
@@ -1448,6 +1484,13 @@ class AgentManager extends AgentProviderRuntime {
           : undefined,
       allowedToolNames: toolPolicy.allowedToolNames,
       allowDynamicTools: toolPolicy.allowDynamicTools,
+      allowMcpTools: toolPolicy.allowMcpTools,
+      allowedMcpServerIds: toolPolicy.allowedMcpServerIds,
+      deniedMcpServerIds: toolPolicy.deniedMcpServerIds,
+      allowSkills: toolPolicy.allowSkills,
+      skillsEnabled: toolPolicy.skillsEnabled,
+      allowedSkillNames: toolPolicy.allowedSkillNames,
+      deniedSkillNames: toolPolicy.deniedSkillNames,
       abortSignal: options?.abortSignal,
       modelParamsOverride: options?.modelParamsOverride,
       useModelRouter: options?.useModelRouter === true,

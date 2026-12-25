@@ -82,7 +82,7 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] shadow-[0_8px_28px_-16px_rgba(0,0,0,0.45)]">
+    <section className="flex h-full flex-col overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] shadow-[0_8px_28px_-16px_rgba(0,0,0,0.45)]">
       <div className="border-b border-[var(--surface-border)] bg-[var(--glass-surface)] px-4 py-3 sm:px-5">
         <h2 className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">{title}</h2>
         <p className="mt-0.5 text-xs text-[var(--text-muted)]">{description}</p>
@@ -164,7 +164,7 @@ function QuickStartPanel() {
                 <h3 className="text-sm font-medium text-[var(--text-primary)]">{action.title}</h3>
                 <p className="mt-0.5 text-xs text-[var(--text-muted)]">{action.description}</p>
               </div>
-              <ArrowRight className="h-4 w-4 shrink-0 text-[var(--icon-muted)] transition-all group-hover:translate-x-0.5 group-hover:text-[rgb(var(--accent-primary))]" />
+              <ArrowRight className="h-4 w-4 shrink-0 text-[var(--icon-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[rgb(var(--accent-primary))]" />
             </Link>
           );
         })}
@@ -279,7 +279,7 @@ export function Dashboard() {
 
   return (
     <PageLayout title="Dashboard" subtitle="Overview of your agent platform">
-      <div className="space-y-5">
+      <div className="mx-auto w-full max-w-[1440px] space-y-5">
         <section
           className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
           aria-label="Platform summary"

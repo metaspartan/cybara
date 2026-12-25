@@ -651,6 +651,7 @@ export interface GatewayAuthSettings {
   basePath?: string;
   basePathForced?: boolean;
   remoteAccess?: GatewayRemoteAccessSettings;
+  mcpHttpAllowlistCidrs: string[];
   port?: number;
   configuredPort?: number;
   portForced?: boolean;
@@ -749,6 +750,8 @@ export const authApi = {
     gatewayPassword?: string;
     clearGatewayPassword?: true;
     remoteAccess?: Partial<GatewayRemoteAccessSettings>;
+    mcpHttpAllowlistCidrAdd?: string;
+    mcpHttpAllowlistCidrRemove?: string;
   }) =>
     fetchApi<GatewayAuthSettings>("/auth/settings", {
       method: "PUT",
@@ -767,6 +770,11 @@ export const authApi = {
 };
 
 export const settingsApi = {
+  validateToolProfiles: (tool_profiles: Record<string, unknown>) =>
+    fetchApi<{ success: boolean }>("/agents/tool-profiles/validate", {
+      method: "POST",
+      body: JSON.stringify({ tool_profiles }),
+    }),
   getConfig: () => fetchApi<Record<string, unknown>>("/config"),
   getSandboxStatus: () =>
     fetchApi<{
@@ -1262,7 +1270,7 @@ export const chatApi = {
         error: string | null;
       };
       realtime?: {
-        provider: "managed" | "openai" | "gemini" | "moshi";
+        provider: "managed" | "openai" | "gemini" | "local" | "moshi";
         ready: boolean;
         transport: "managed" | "webrtc" | "websocket";
         model: string;
@@ -1281,7 +1289,7 @@ export const chatApi = {
     fetchApi<{
       success: boolean;
       session: {
-        provider: "openai" | "gemini" | "moshi";
+        provider: "openai" | "gemini" | "local" | "moshi";
         transport: "webrtc" | "websocket";
         model: string;
         voice: string;
@@ -1295,7 +1303,7 @@ export const chatApi = {
       success: boolean;
       result: {
         success: true;
-        provider: "managed" | "openai" | "gemini" | "moshi";
+        provider: "managed" | "openai" | "gemini" | "local" | "moshi";
         detail: string;
       };
     }>("/speech/realtime/test", { method: "POST" }),

@@ -13,14 +13,14 @@ export function validateProviderCredentialShape(
     const trimmed = credentials.apiKey.trim();
     if (/^https?:\/\//i.test(trimmed)) {
       throw new Error(
-        "Validation error: Google API key looks like a URL. Paste an AI Studio key (starts with 'AIza')."
+        "Validation error: Google API key looks like a URL. Paste an AI Studio key (starts with 'AIza' or 'AQ.')."
       );
     }
     const looksLikeOAuthJson = trimmed.startsWith("{") && trimmed.endsWith("}");
     const looksLikeApiKey = isLikelyGoogleApiKey(trimmed);
     if (!looksLikeOAuthJson && !looksLikeApiKey) {
       throw new Error(
-        "Validation error: Google API key format is invalid. Expected AI Studio key starting with 'AIza'."
+        "Validation error: Google API key format is invalid. Expected AI Studio key starting with 'AIza' or 'AQ.'."
       );
     }
   }

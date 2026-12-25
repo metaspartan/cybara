@@ -42,6 +42,8 @@ import {
 } from "./api/terminal";
 import { agentManager } from "./core/agent";
 import { subscribeBrowserPreviewStream } from "./core/browser/preview-stream";
+import { createLiveOverlayEventsStream } from "./core/live-overlay";
+import { getRealtimeConnectSrcOrigins } from "./core/realtime-voice";
 import {
   authorizeBrowserExtensionUpgrade,
   BROWSER_EXTENSION_PROTOCOL,
@@ -292,13 +294,29 @@ let PORT = parsePortFlag(process.argv) || Number(process.env.PORT) || platformCo
 process.env.CYBARA_RUNTIME_PORT = String(PORT);
 
 function htmlHeaders(): Record<string, string> {
+  const connectSources = Array.from(
+    new Set([
+      "'self'",
+      `http://127.0.0.1:${PORT}`,
+      `http://localhost:${PORT}`,
+      `ws://127.0.0.1:${PORT}`,
+      `ws://localhost:${PORT}`,
+      "http://127.0.0.1:*",
+      "http://localhost:*",
+      "ws://127.0.0.1:*",
+      "ws://localhost:*",
+      "https:",
+      "wss:",
+      ...getRealtimeConnectSrcOrigins(),
+    ])
+  ).join(" ");
   const contentSecurityPolicy = [
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
-    `connect-src 'self' http://127.0.0.1:${PORT} http://localhost:${PORT} ws://127.0.0.1:${PORT} ws://localhost:${PORT}`,
+    `connect-src ${connectSources}`,
     "media-src 'self' data: blob:",
     "object-src 'none'",
     "base-uri 'self'",
@@ -700,6 +718,32 @@ function createGatewayServer(
         }
 
         return new Response(createStatusStream(), {
+          headers: {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache, no-transform",
+            Connection: "keep-alive",
+            "X-Accel-Buffering": "no",
+            ...commonSecurityHeaders,
+            ...security.headers,
+          },
+        });
+      }
+
+      if (pathname === "/api/live-overlay/events" && req.method === "GET") {
+        const sseHeaders = withOptionalQueryToken(requestHeaders, url);
+        const security = securityCheck(req.method, pathname, sseHeaders, clientIp);
+        if (!security.passed) {
+          return new Response(JSON.stringify({ error: security.error }), {
+            status: security.statusCode || 403,
+            headers: {
+              "Content-Type": "application/json",
+              ...commonSecurityHeaders,
+              ...security.headers,
+            },
+          });
+        }
+
+        return new Response(createLiveOverlayEventsStream(req.signal), {
           headers: {
             "Content-Type": "text/event-stream",
             "Cache-Control": "no-cache, no-transform",

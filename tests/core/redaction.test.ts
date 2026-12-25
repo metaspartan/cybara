@@ -20,6 +20,7 @@ const LEAKY_SAMPLES: Array<[string, string]> = [
     "https://discord.com/api/webhooks/1234567890/AbCdEfGh_iJkLmNoPqRsTuVwXyZ-0123456789",
   ],
   ["google", "AIzaSyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY"],
+  ["google ai studio aq", "AQ.Ab8RN6xyz_1234567890-AbCdEfGhIjKlMnOp"],
   ["aws access key", "AKIAIOSFODNN7EXAMPLE"],
   ["aws temporary key", "ASIAIOSFODNN7EXAMPLE"],
   ["npm", "npm_abcdefghijklmnopqrstuvwxyz0123456789"],

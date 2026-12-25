@@ -1459,7 +1459,8 @@ describe("Tasks API", () => {
     const createRes = await fixture.api("POST", "/api/tasks", {
       name: `routes-task-${Date.now()}`,
       description: "integration task lifecycle",
-      action: "Say hello from tasks integration test",
+      action: "Task lifecycle summary",
+      config: { action: "Say hello from tasks integration test" },
       agent_id: agentId,
       schedule: "0 * * * *",
       enabled: false,
@@ -1473,6 +1474,8 @@ describe("Tasks API", () => {
       const getRes = await fixture.api("GET", `/api/tasks/${taskId}`);
       expect(getRes.status).toBe(200);
       expect(getRes.data.id).toBe(taskId);
+      expect(getRes.data.action).toBe("Task lifecycle summary");
+      expect(getRes.data.config.action).toBe("Say hello from tasks integration test");
 
       const startRes = await fixture.api("POST", `/api/tasks/${taskId}/start`);
       expect(startRes.status).toBe(200);

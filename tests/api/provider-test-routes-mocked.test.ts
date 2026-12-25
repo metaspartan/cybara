@@ -192,6 +192,34 @@ describe("Provider test route contracts (mocked providers)", () => {
     expect(headers.get("Authorization")).toBeNull();
   });
 
+  test("POST /api/providers/:id/test accepts Google AI Studio AQ. API keys", async () => {
+    const fetchCalls: Array<{ url: string; headers: HeadersInit }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      fetchCalls.push({ url: String(input), headers: init?.headers || {} });
+      return new Response(JSON.stringify({ name: "models/gemini-3-pro-preview" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    providerState.byId.set("google-provider-aq", {
+      id: "google-provider-aq",
+      provider: "google",
+      name: "Google AI Studio",
+      base_url: "https://generativelanguage.googleapis.com/v1beta",
+      api_key: "AQ.Ab8RN6-valid_key.12345",
+      access_token: null,
+      refresh_token: null,
+    });
+
+    const res = await api("POST", "/api/providers/google-provider-aq/test");
+    expect(res.status).toBe(200);
+    expect((res.body as { success?: boolean }).success).toBe(true);
+    expect(fetchCalls).toHaveLength(1);
+    const headers = new Headers(fetchCalls[0]?.headers);
+    expect(headers.get("x-goog-api-key")).toBe("AQ.Ab8RN6-valid_key.12345");
+  });
+
   test("POST /api/providers/:id/test uses bearer auth for OAuth-backed Google providers", async () => {
     const fetchCalls: Array<{ headers: HeadersInit }> = [];
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {

@@ -1,5 +1,6 @@
 import { trackApiCall } from "../../core/metrics";
 import { recordExternalSpan } from "../../core/external-telemetry";
+import { readRuntimeNodeEnv } from "../../core/runtime/runtime-mode";
 
 export interface RequestLog {
   timestamp: string;
@@ -13,7 +14,6 @@ export interface RequestLog {
 export const requestLogs: RequestLog[] = [];
 
 const MAX_LOGS = 1000;
-const isProduction = process.env.NODE_ENV === "production";
 const SECRET_CONFIG_KEY =
   /(secret|token|password|passwd|api[_-]?key|private[_-]?key|mnemonic|credential|seed)/i;
 const PUBLIC_SECRET_SHAPED_CONFIG_KEYS = new Set(["token_optimization"]);
@@ -104,6 +104,7 @@ export function parseBoundedQueryNumber(
 
 export function buildCorsHeaders(origin?: string): Record<string, string> {
   const headers: Record<string, string> = { ...corsBaseHeaders };
+  const isProduction = readRuntimeNodeEnv() === "production";
   if (!isProduction && origin && isAllowedDevelopmentOrigin(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Vary"] = "Origin";

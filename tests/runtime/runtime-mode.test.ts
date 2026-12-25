@@ -59,4 +59,21 @@ describe("runtime mode", () => {
     expect(isGatewayNetworkExposed({ env: {}, argv: ["cybara", "start", "--expose"] })).toBe(true);
     expect(isGatewayNetworkExposed({ env: {}, argv: ["cybara", "start"] })).toBe(false);
   });
+
+  test("preserves runtime NODE_ENV lookup when bundled with Bun 1.5 production defaults", async () => {
+    const built = await Bun.build({
+      entrypoints: [
+        new URL("../../src/core/runtime/runtime-mode.ts", import.meta.url).pathname.replace(
+          /^\/([A-Za-z]:)/,
+          "$1"
+        ),
+      ],
+      target: "bun",
+    });
+    expect(built.success).toBe(true);
+    const code = await built.outputs[0]?.text();
+    expect(code).toBeDefined();
+    expect(code).toContain("process.env[");
+    expect(code).not.toContain('?? "production"');
+  });
 });

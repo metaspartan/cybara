@@ -1,14 +1,15 @@
 import { ChildProcess, spawn } from "child_process";
 import { EventEmitter } from "events";
-import { validateUrl } from "../api/security";
 import { type MCPServer, tables } from "./database";
 import {
   decodeMcpOAuthEnvironment,
+  fetchMcpHttpUrl,
   isHttpMcpUrl,
   normalizeRemoteMcpUrl,
   parseMcpHttpResponse,
   refreshMcpOAuthCredential,
   replaceMcpOAuthEnvironment,
+  validateRemoteMcpUrl,
 } from "./mcp-http";
 import { buildHostSubprocessEnvironment } from "./subprocess-env";
 
@@ -23,6 +24,12 @@ interface MCPTool {
   description: string;
   inputSchema: Record<string, unknown>;
 }
+
+const MCP_INITIALIZE_PARAMS = {
+  protocolVersion: "2025-06-18",
+  capabilities: {},
+  clientInfo: { name: "cybara", version: "1.0" },
+};
 
 interface MCPServerInstance {
   server: MCPServer;
@@ -333,6 +340,7 @@ class MCPServerManager extends EventEmitter {
 
     instance.status = "stopped";
     this.rejectPendingRequests(instance, new Error("MCP server stopped"));
+    instance.httpSessionId = undefined;
     instance.process = null;
     instance.tools = [];
     this.toolCache.delete(id);
@@ -352,12 +360,13 @@ class MCPServerManager extends EventEmitter {
     method: string,
     params: Record<string, unknown>,
     notification = false,
-    retryAuthorization = true
+    retryAuthorization = true,
+    reinitialized = false
   ): Promise<unknown> {
     const url = instance.server.url as string;
-    const validation = await validateUrl(url);
+    const validation = await validateRemoteMcpUrl(url);
     if (!validation.valid) {
-      throw new Error(`Remote MCP URL blocked: ${validation.error || "unsafe URL"}`);
+      throw new Error("Remote MCP URL blocked: " + (validation.error || "unsafe URL"));
     }
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -385,12 +394,16 @@ class MCPServerManager extends EventEmitter {
     const request = notification
       ? { jsonrpc: "2.0", method, params }
       : { jsonrpc: "2.0", id: nextMcpRequestId(), method, params };
-    const response = await fetch(url, {
+    const requestOptions: RequestInit = {
       method: "POST",
       headers,
       body: JSON.stringify(request),
       signal: AbortSignal.timeout(30_000),
-    });
+    };
+    const response =
+      new URL(url).protocol === "http:"
+        ? await fetchMcpHttpUrl(url, requestOptions)
+        : await fetch(url, requestOptions);
     const sessionHeader = response.headers.get("mcp-session-id");
     if (sessionHeader) instance.httpSessionId = sessionHeader;
     if (response.status === 401 && retryAuthorization && oauth?.refreshToken) {
@@ -400,6 +413,16 @@ class MCPServerManager extends EventEmitter {
       return this.httpRpc(instance, method, params, notification, false);
     }
     if (!response.ok) {
+      // The server no longer knows our session (e.g. it restarted): re-initialize, then retry this request once.
+      if (
+        instance.httpSessionId &&
+        (response.status === 400 || response.status === 404) &&
+        method !== "initialize" &&
+        !reinitialized
+      ) {
+        await this.reinitializeHttpSession(instance);
+        return this.httpRpc(instance, method, params, notification, retryAuthorization, true);
+      }
       throw new Error(`MCP HTTP ${method} -> ${response.status} ${response.statusText}`);
     }
     if (notification || response.status === 202 || response.status === 204) return undefined;
@@ -411,15 +434,18 @@ class MCPServerManager extends EventEmitter {
     return parsed.result;
   }
 
+  private async reinitializeHttpSession(instance: MCPServerInstance): Promise<void> {
+    instance.httpSessionId = undefined;
+    await this.httpRpc(instance, "initialize", MCP_INITIALIZE_PARAMS, false, false, true);
+    await this.httpRpc(instance, "notifications/initialized", {}, true, false, true);
+  }
+
   private async startHttp(id: string): Promise<{ success: boolean; error?: string }> {
     const instance = this.instances.get(id);
     if (!instance) return { success: false, error: "Server not found" };
     try {
-      await this.httpRpc(instance, "initialize", {
-        protocolVersion: "2025-06-18",
-        capabilities: {},
-        clientInfo: { name: "cybara", version: "1.0" },
-      });
+      instance.httpSessionId = undefined;
+      await this.httpRpc(instance, "initialize", MCP_INITIALIZE_PARAMS);
       await this.httpRpc(instance, "notifications/initialized", {}, true);
       const listed = (await this.httpRpc(instance, "tools/list", {})) as {
         tools?: Array<{ name?: string; description?: string; inputSchema?: unknown }>;

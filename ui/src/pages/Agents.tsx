@@ -30,6 +30,12 @@ import {
   supportedReasoningOptions,
 } from "@/lib/reasoning";
 import { buildAgentChatPath } from "./chat/chatRoute";
+import { AgentToolProfilesModal } from "./AgentToolProfilesModal";
+import {
+  readSkillPolicy,
+  skillListText,
+  updateSkillPolicy,
+} from "../../../shared/agent-skill-policy";
 import type { Agent, AgentSummary, ProviderAccountPool } from "@/types";
 
 const POOL_TARGET_PREFIX = "pool:";
@@ -104,6 +110,20 @@ function buildConfig(formData: FormData, existing?: unknown): Record<string, unk
     delete config.model_params;
   }
   config.tool_profile = (formData.get("tool_profile") as string) || "full";
+  config.skill_policy = updateSkillPolicy(
+    readSkillPolicy(config),
+    formData.get("skills_enabled") !== "disabled",
+    String(formData.get("skill_allow_mode") || "all"),
+    String(formData.get("allowed_skills") || ""),
+    String(formData.get("denied_skills") || "")
+  );
+  delete config.skillPolicy;
+  const promptMode = String(formData.get("prompt_mode") || "full");
+  if (["full", "minimal", "none", "agent-lean", "agent-strict-only"].includes(promptMode)) {
+    config.promptMode = promptMode;
+  } else {
+    delete config.promptMode;
+  }
   const imageInput = (formData.get("image_input") as string) || "auto";
   if (imageInput === "enabled" || imageInput === "disabled") {
     config.image_input = imageInput;
@@ -130,6 +150,9 @@ function formatContextTokens(tokens: number | null | undefined): string {
 export function Agents() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [toolProfilesOpen, setToolProfilesOpen] = useState(false);
+  const [profilesVersion, setProfilesVersion] = useState(0);
+  const [toolProfileOptions, setToolProfileOptions] = useState(toolProfiles);
   const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
   const [deletingAgent, setDeletingAgent] = useState<AgentSummary | null>(null);
 
@@ -150,14 +173,29 @@ export function Agents() {
   useEffect(() => {
     let mounted = true;
     void settingsApi.getConfig().then((res) => {
-      if (mounted && res.success && typeof res.data?.default_model === "string") {
-        setDefaultModel(res.data.default_model as string);
+      if (mounted && res.success && res.data) {
+        if (typeof res.data.default_model === "string") setDefaultModel(res.data.default_model);
+        const customProfiles =
+          res.data.tool_profiles &&
+          typeof res.data.tool_profiles === "object" &&
+          !Array.isArray(res.data.tool_profiles)
+            ? Object.keys(res.data.tool_profiles as Record<string, unknown>).map((value) => ({
+                value,
+                label: value,
+              }))
+            : [];
+        setToolProfileOptions([
+          ...toolProfiles,
+          ...customProfiles.filter(
+            (profile) => !toolProfiles.some((builtin) => builtin.value === profile.value)
+          ),
+        ]);
       }
     });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [profilesVersion]);
 
   const availableModels = Array.from(
     new Set((providers ?? []).flatMap((p) => (Array.isArray(p.models) ? p.models : [])))
@@ -270,6 +308,9 @@ export function Agents() {
               />
             </div>
           )}
+          <Button variant="ghost" onClick={() => setToolProfilesOpen(true)}>
+            Tool profiles
+          </Button>
           <Button onClick={() => setIsCreateModalOpen(true)}>Create Agent</Button>
         </div>
       </div>
@@ -321,6 +362,12 @@ export function Agents() {
         </div>
       )}
 
+      <AgentToolProfilesModal
+        isOpen={toolProfilesOpen}
+        onClose={() => setToolProfilesOpen(false)}
+        onSaved={() => setProfilesVersion((version) => version + 1)}
+      />
+
       <AgentModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
@@ -328,6 +375,7 @@ export function Agents() {
         title="Create Agent"
         providers={providers || []}
         pools={providerPools || []}
+        toolProfileOptions={toolProfileOptions}
         isLoading={createAgent.isPending}
       />
 
@@ -339,6 +387,7 @@ export function Agents() {
         title="Edit Agent"
         providers={providers || []}
         pools={providerPools || []}
+        toolProfileOptions={toolProfileOptions}
         isLoading={updateAgent.isPending}
         initialData={editingAgent}
       />
@@ -465,6 +514,94 @@ function AgentCard({
   );
 }
 
+function AgentSkillPolicyFields({ initialData }: { initialData?: Agent }) {
+  const skillPolicy = readSkillPolicy(parseAgentConfig(initialData?.config));
+  const [allowMode, setAllowMode] = useState(Array.isArray(skillPolicy.allow) ? "list" : "all");
+
+  return (
+    <div className="space-y-1.5">
+      <Select
+        label="Skills"
+        name="skills_enabled"
+        defaultValue={skillPolicy.enabled === false ? "disabled" : "enabled"}
+        options={[
+          { value: "enabled", label: "Enabled" },
+          { value: "disabled", label: "Disabled" },
+        ]}
+      />
+      <Select
+        label="Skill allowlist"
+        name="skill_allow_mode"
+        value={allowMode}
+        onChange={setAllowMode}
+        options={[
+          { value: "all", label: "All eligible skills" },
+          { value: "list", label: "Only listed skills" },
+        ]}
+      />
+      <Input
+        label="Allowed skills"
+        name="allowed_skills"
+        defaultValue={skillListText(skillPolicy.allow)}
+        disabled={allowMode === "all"}
+        helperText="Comma-separated skill names. An empty list allows no skills."
+      />
+      <Input
+        label="Denied skills"
+        name="denied_skills"
+        defaultValue={skillListText(skillPolicy.deny)}
+        helperText="Comma-separated skill names. Deny takes precedence."
+      />
+    </div>
+  );
+}
+
+function AgentToolPolicyFields({
+  isOpen,
+  initialData,
+  toolProfileOptions,
+}: {
+  isOpen: boolean;
+  initialData?: Agent;
+  toolProfileOptions: Array<{ value: string; label: string }>;
+}) {
+  const currentProfile = initialData ? agentToolProfile(initialData) : "full";
+  const profileOptions = toolProfileOptions.some((option) => option.value === currentProfile)
+    ? toolProfileOptions
+    : [...toolProfileOptions, { value: currentProfile, label: currentProfile }];
+
+  return (
+    <>
+      <Select
+        label="Tool Profile"
+        name="tool_profile"
+        defaultValue={currentProfile}
+        options={profileOptions}
+      />
+      <AgentSkillPolicyFields
+        key={(initialData?.id ?? "new") + ":" + (isOpen ? "open" : "closed")}
+        initialData={initialData}
+      />
+      <div className="space-y-1.5">
+        <Select
+          label="Tool Execution"
+          name="tool_execution_mode"
+          defaultValue={readAgentExecutionMode(parseAgentConfig(initialData?.config))}
+          options={[
+            { value: "direct", label: "Direct tools (default)" },
+            { value: "fused", label: "Fused code (trusted local work)" },
+          ]}
+        />
+        <p className="text-xs text-gray-500">
+          Fused mode groups enabled file and process tools inside one code call to reduce model
+          round trips. It is trusted host execution, not a security sandbox. Existing tool
+          permissions and approvals still apply; the agent must allow execute_code.
+        </p>
+      </div>
+    </>
+  );
+}
+
 function AgentModal({
   isOpen,
   onClose,
@@ -472,6 +609,7 @@ function AgentModal({
   title,
   providers,
   pools,
+  toolProfileOptions,
   isLoading,
   initialData,
 }: {
@@ -481,6 +619,7 @@ function AgentModal({
   title: string;
   providers: Array<{ id: string; name: string; provider?: string }>;
   pools: ProviderAccountPool[];
+  toolProfileOptions: Array<{ value: string; label: string }>;
   isLoading: boolean;
   initialData?: Agent;
 }) {
@@ -649,29 +788,11 @@ function AgentModal({
             options={reasoningEffortOptions}
           />
 
-          <Select
-            label="Tool Profile"
-            name="tool_profile"
-            defaultValue={initialData ? agentToolProfile(initialData) : "full"}
-            options={toolProfiles}
+          <AgentToolPolicyFields
+            isOpen={isOpen}
+            initialData={initialData}
+            toolProfileOptions={toolProfileOptions}
           />
-
-          <div className="space-y-1.5">
-            <Select
-              label="Tool Execution"
-              name="tool_execution_mode"
-              defaultValue={readAgentExecutionMode(parseAgentConfig(initialData?.config))}
-              options={[
-                { value: "direct", label: "Direct tools (default)" },
-                { value: "fused", label: "Fused code (trusted local work)" },
-              ]}
-            />
-            <p className="text-xs text-gray-500">
-              Fused mode groups enabled file and process tools inside one code call to reduce model
-              round trips. It is trusted host execution, not a security sandbox. Existing tool
-              permissions and approvals still apply; the agent must allow execute_code.
-            </p>
-          </div>
           <div className="space-y-1.5">
             <Select
               label="Image Input"
@@ -704,6 +825,23 @@ function AgentModal({
                     | undefined) ?? "")
                 : ""
             }
+          />
+
+          <Select
+            label="System Prompt Mode"
+            name="prompt_mode"
+            defaultValue={
+              typeof parseAgentConfig(initialData?.config).promptMode === "string"
+                ? String(parseAgentConfig(initialData?.config).promptMode)
+                : "full"
+            }
+            options={[
+              { value: "full", label: "Full platform prompt" },
+              { value: "minimal", label: "Minimal platform prompt" },
+              { value: "none", label: "No platform prompt (fallback)" },
+              { value: "agent-lean", label: "Agent lean" },
+              { value: "agent-strict-only", label: "Agent strict only" },
+            ]}
           />
 
           <Textarea

@@ -18,8 +18,7 @@ function readJson<T>(path: string): T {
 }
 
 describe("TypeScript toolchain", () => {
-  test("uses native TypeScript 7 for every compiled application", () => {
-    const expectedCompiler = "npm:typescript@7.0.2";
+  test("uses Bun 1.5 native bun check for every compiled application", () => {
     const expectedApi = "6.0.3";
     const packages = [
       "package.json",
@@ -30,9 +29,9 @@ describe("TypeScript toolchain", () => {
 
     for (const path of packages) {
       const manifest = readJson<PackageManifest>(path);
-      expect(manifest.devDependencies?.["@typescript/native"]).toBe(expectedCompiler);
+      expect(manifest.devDependencies?.["@typescript/native"]).toBeUndefined();
       expect(manifest.devDependencies?.typescript).toBe(expectedApi);
-      expect(manifest.scripts?.typecheck).toContain("@typescript/native/bin/tsc");
+      expect(manifest.scripts?.typecheck).toContain("bun check --no-script");
     }
   });
 
