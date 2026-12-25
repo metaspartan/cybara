@@ -317,6 +317,40 @@ export const cloudProviderCatalog = {
       },
     ],
   },
+  martllm: {
+    name: "MartLLM",
+    baseUrl: "https://api.martllm.com/v1",
+    api: "openai-completions",
+    authType: "api_key",
+    models: [
+      {
+        // reasoning is off, so Cybara's built-in medium effort is not sent and
+        // the model keeps its own default.
+        id: "deepseek/deepseek-v4-flash",
+        name: "DeepSeek V4 Flash",
+        context: 1000000,
+        maxTokens: 128000,
+        reasoning: false,
+        input: ["text"],
+      },
+      {
+        id: "google/gemini-3.1-flash-lite",
+        name: "Gemini 3.1 Flash Lite",
+        context: 1048576,
+        maxTokens: 65536,
+        reasoning: true,
+        input: ["text", "image"],
+      },
+      {
+        id: "z-ai/glm-5.3",
+        name: "GLM 5.3",
+        context: 1000000,
+        maxTokens: 131072,
+        reasoning: false,
+        input: ["text"],
+      },
+    ],
+  },
   ds4: {
     name: "ds4",
     baseUrl: "http://127.0.0.1:18000/v1",

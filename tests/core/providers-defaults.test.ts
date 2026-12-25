@@ -14,6 +14,7 @@ describe("Provider model defaults and API-family parity", () => {
     expect(getDefaultModel("atlascloud")).toBe("qwen/qwen3.5-397b-a17b");
     expect(getDefaultModel("cheaperinference")).toBe("gpt-5.4-mini");
     expect(getDefaultModel("hopscotch")).toBe("z-ai/glm-5.3");
+    expect(getDefaultModel("martllm")).toBe("deepseek/deepseek-v4-flash");
     expect(getDefaultModel("openai")).toBe("gpt-5.6-sol");
     expect(getDefaultModel("meta")).toBe("muse-spark-1.1");
     expect(getDefaultModel("ds4")).toBe("deepseek-v4-flash");
@@ -93,6 +94,7 @@ describe("Provider model defaults and API-family parity", () => {
     expect(providers.atlascloud.api).toBe("openai-completions");
     expect(providers.cheaperinference.api).toBe("openai-completions");
     expect(providers.hopscotch.api).toBe("openai-completions");
+    expect(providers.martllm.api).toBe("openai-completions");
     expect(providers.ollama.api).toBe("ollama");
     expect(providers["openai-codex"].api).toBe("openai-codex-responses");
     expect(providers.vllm.api).toBe("openai-completions");

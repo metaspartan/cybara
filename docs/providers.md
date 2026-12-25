@@ -98,6 +98,7 @@ sent.
 | `atlascloud` | Atlas Cloud | API key |
 | `cheaperinference` | Cheaper Inference | API key |
 | `hopscotch` | Hopscotch | API key |
+| `martllm` | MartLLM | API key |
 | `openai` | OpenAI | API key |
 | `meta` | Meta AI | API key |
 | `elevenlabs` | ElevenLabs | API key |
