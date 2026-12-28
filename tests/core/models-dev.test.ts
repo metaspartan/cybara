@@ -54,6 +54,7 @@ describe("models.dev extraction", () => {
       "longcat",
       "opencode_zen",
       "opencode-go",
+      "trustedrouter",
     ]) {
       expect(PROVIDER_TO_MODELS_DEV[id]).toBeTruthy();
     }

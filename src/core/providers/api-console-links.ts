@@ -2,6 +2,7 @@ const providerApiConsoleUrls: Readonly<Record<string, string>> = {
   atlascloud: "https://www.atlascloud.ai/console",
   cheaperinference: "https://cheaperinference.com",
   hopscotch: "https://platform.hopscotchlabs.ai/keys",
+  trustedrouter: "https://trustedrouter.com/console/api-keys?utm_source=cybara",
   openai: "https://platform.openai.com/api-keys",
   elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
   meta: "https://llama.developer.meta.com/",

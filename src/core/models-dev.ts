@@ -42,6 +42,7 @@ export const PROVIDER_TO_MODELS_DEV: Record<string, string> = {
   deepinfra: "deepinfra",
   novita: "novita",
   openrouter: "openrouter",
+  trustedrouter: "trustedrouter",
   perplexity: "perplexity",
   cohere: "cohere",
   moonshot: "moonshotai",

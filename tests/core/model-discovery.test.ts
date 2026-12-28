@@ -46,6 +46,55 @@ describe("provider model discovery", () => {
     expect(discovered?.input_types).toBe('["text","image","video"]');
   });
 
+  test("combines the TrustedRouter model list with models.dev metadata", async () => {
+    const provider = providerManager.create({
+      provider: "trustedrouter",
+      name: "TrustedRouter Discovery Test",
+      api_key: "trustedrouter-test-key",
+    });
+    createdProviderIds.push(provider.id);
+    let requestedUrl = "";
+    let requestedTitle: string | null = null;
+
+    const result = await discoverProviderModels(provider.id, {
+      request: async (input, init) => {
+        requestedUrl = String(input);
+        requestedTitle = new Headers(init?.headers).get("X-Title");
+        return Response.json({
+          data: [
+            {
+              id: "x-ai/grok-4.5",
+              name: "Grok 4.5",
+              context_length: 500000,
+              architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] },
+              top_provider: { context_length: 500000, max_completion_tokens: 500000 },
+              supported_parameters: ["tools", "reasoning", "reasoning_effort"],
+            },
+          ],
+        });
+      },
+      discoverCatalog: async () => [
+        {
+          id: "x-ai/grok-4.5",
+          contextWindow: 500000,
+          maxTokens: 500000,
+          reasoning: true,
+          input: ["text", "image"],
+        },
+      ],
+    });
+
+    expect(requestedUrl).toBe("https://api.trustedrouter.com/v1/models");
+    expect(requestedTitle).toBe("Cybara");
+    expect(result.source).toBe("endpoint");
+    const discovered = providerManager.getModels(provider.id)[0];
+    expect(discovered?.model_id).toBe("x-ai/grok-4.5");
+    expect(discovered?.context_window).toBe(500000);
+    expect(discovered?.max_tokens).toBe(500000);
+    expect(Boolean(discovered?.reasoning)).toBe(true);
+    expect(discovered?.input_types).toBe('["text","image"]');
+  });
+
   test("reads the context window a vLLM endpoint reports as max_model_len", async () => {
     const provider = providerManager.create({
       provider: "custom",
