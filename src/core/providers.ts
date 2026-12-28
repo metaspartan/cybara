@@ -682,6 +682,7 @@ export function getDefaultModel(providerType: string): string {
   const defaults: Record<string, string> = {
     atlascloud: "qwen/qwen3.5-397b-a17b",
     cheaperinference: "gpt-5.4-mini",
+    martllm: "deepseek/deepseek-v4-flash",
     hopscotch: "z-ai/glm-5.3",
     trustedrouter: "deepseek/deepseek-v4-flash",
     openai: "gpt-5.6-sol",

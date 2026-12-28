@@ -13,6 +13,7 @@ describe("Provider model defaults and API-family parity", () => {
   test("uses updated defaults for newly added providers", () => {
     expect(getDefaultModel("atlascloud")).toBe("qwen/qwen3.5-397b-a17b");
     expect(getDefaultModel("cheaperinference")).toBe("gpt-5.4-mini");
+    expect(getDefaultModel("martllm")).toBe("deepseek/deepseek-v4-flash");
     expect(getDefaultModel("hopscotch")).toBe("z-ai/glm-5.3");
     expect(getDefaultModel("trustedrouter")).toBe("deepseek/deepseek-v4-flash");
     expect(getDefaultModel("openai")).toBe("gpt-5.6-sol");
@@ -93,6 +94,7 @@ describe("Provider model defaults and API-family parity", () => {
   test("declares expected API-family names for compatibility methods", () => {
     expect(providers.atlascloud.api).toBe("openai-completions");
     expect(providers.cheaperinference.api).toBe("openai-completions");
+    expect(providers.martllm.api).toBe("openai-completions");
     expect(providers.hopscotch.api).toBe("openai-completions");
     expect(providers.trustedrouter.api).toBe("openai-completions");
     expect(providers.trustedrouter.headers).toEqual({ "X-Title": "Cybara" });

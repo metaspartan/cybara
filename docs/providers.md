@@ -97,6 +97,7 @@ sent.
 |-------------|------|------|
 | `atlascloud` | Atlas Cloud | API key |
 | `cheaperinference` | Cheaper Inference | API key |
+| `martllm` | MartLLM | API key |
 | `hopscotch` | Hopscotch | API key |
 | `trustedrouter` | TrustedRouter | API key |
 | `openai` | OpenAI | API key |
