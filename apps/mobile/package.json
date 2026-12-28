@@ -55,7 +55,7 @@
     "js-yaml": "4.3.2",
     "@xmldom/xmldom": "0.8.15",
     "zod": "4.6.7",
-    "node-forge": "1.4.5",
+    "node-forge": "1.5.0",
     "glob": "14.0.9",
     "minimatch": "11.0.13"
   }
