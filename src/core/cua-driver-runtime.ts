@@ -15,7 +15,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, posix, win32 } from "node:path";
 import { extractZipArchive } from "./archive";
 
-export const CUA_DRIVER_VERSION = "0.87.0";
+export const CUA_DRIVER_VERSION = "0.91.0";
 
 export type CuaDriverTarget =
   | "darwin-arm64"
@@ -33,27 +33,27 @@ export interface CuaDriverRelease {
 const CUA_DRIVER_RELEASES: Record<CuaDriverTarget, CuaDriverRelease> = {
   "darwin-arm64": {
     asset: `cua-driver-rs-${CUA_DRIVER_VERSION}-darwin-universal-binary.tar.gz`,
-    sha256: "e76bb4bda0a75246a23b89bf8145975d622545f9a0c79b6e00ef2eba7d34a24d",
+    sha256: "5b80578f96ce310896a5a5a728f6ee9f1fe7ceabeb9eb0550f02f8f5201711f5",
   },
   "darwin-x64": {
     asset: `cua-driver-rs-${CUA_DRIVER_VERSION}-darwin-universal-binary.tar.gz`,
-    sha256: "e76bb4bda0a75246a23b89bf8145975d622545f9a0c79b6e00ef2eba7d34a24d",
+    sha256: "5b80578f96ce310896a5a5a728f6ee9f1fe7ceabeb9eb0550f02f8f5201711f5",
   },
   "linux-arm64": {
     asset: `cua-driver-rs-${CUA_DRIVER_VERSION}-linux-arm64-binary.tar.gz`,
-    sha256: "3891e5b76ecb86f8247401942aecf3a82b31945206a0191abf8e8754fc104003",
+    sha256: "9cb4c86338ce25e5ca46deeb845d5146cfa6b26d4c01026ab18276afe256c7d7",
   },
   "linux-x64": {
     asset: `cua-driver-rs-${CUA_DRIVER_VERSION}-linux-x86_64-binary.tar.gz`,
-    sha256: "80206d5a4573f9f8ed033dcadb5b2ceb35fc0b74bfd3074756f609b5c8bed131",
+    sha256: "c561b163cbb2503104718aa448587667e8f06ef2ca9d5de297a115e4a813eb9b",
   },
   "windows-arm64": {
     asset: `cua-driver-rs-${CUA_DRIVER_VERSION}-windows-arm64-binary.zip`,
-    sha256: "eb7b1fbc833bce6b3f945f1b87991db46761fc86867047ee725ef019e38ffcad",
+    sha256: "a97c5a8ea7a7a2c3319925654232d1a2cbedf6c4439ccbe6a68a9a4cf72508d1",
   },
   "windows-x64": {
     asset: `cua-driver-rs-${CUA_DRIVER_VERSION}-windows-x86_64-binary.zip`,
-    sha256: "5a0ceb799f8d7660f9479e47ade86c0c8b255886147d075bcec2581b87d63f78",
+    sha256: "663faed3a91760a0a41f86246b5ad22cca34e4561986466e2a8edaed8e280f9f",
   },
 };
 
