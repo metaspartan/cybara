@@ -685,6 +685,7 @@ export function getDefaultModel(providerType: string): string {
     martllm: "deepseek/deepseek-v4-flash",
     hopscotch: "z-ai/glm-5.3",
     trustedrouter: "deepseek/deepseek-v4-flash",
+    "aiapi-network": "deepseek-v4.1-flash",
     openai: "gpt-5.6-sol",
     meta: "muse-spark-1.1",
     elevenlabs: "eleven_multilingual_v2",
