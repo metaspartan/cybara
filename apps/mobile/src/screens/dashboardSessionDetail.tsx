@@ -1545,6 +1545,7 @@ export function SessionDetailPanel({
             paddingHorizontal: mobileChatHorizontalPadding(chatAppearance.horizontalPadding),
           },
         ]}
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={chatScroll.onContentSizeChange}
         onLayout={chatScroll.onContentSizeChange}
@@ -1757,6 +1758,7 @@ export function SessionDetailPanel({
               </View>
               <ScrollView
                 horizontal
+                keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
                 keyboardShouldPersistTaps="handled"
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.composerAttachments}

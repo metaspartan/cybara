@@ -174,8 +174,8 @@ export const MOBILE_HOME_CHROME = {
 } as const;
 
 export const MOBILE_NAV_CHROME = {
-  height: 66,
-  outerRadius: 26,
+  height: 74,
+  outerRadius: 28,
   floatingMargin: 12,
   pinnedToViewport: true,
 } as const;

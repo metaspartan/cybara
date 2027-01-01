@@ -1054,7 +1054,12 @@ export function DashboardScreen({
         contentStyle={styles.tabBarPanel}
         style={[styles.tabBar, { bottom: insets.bottom + MOBILE_NAV_CHROME.floatingMargin }]}
       >
-        <View style={styles.tabBarFill}>
+        <ScrollView
+          horizontal
+          bounces={false}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabBarFill}
+        >
           {MOBILE_TABS.map(({ key, label }) => {
             const Icon = tabIcons[key];
             const selected = activeTab === key;
@@ -1075,8 +1080,8 @@ export function DashboardScreen({
                   selected && [
                     styles.tabItemActive,
                     {
-                      backgroundColor: `${accentColor}20`,
-                      borderColor: `${accentColor}55`,
+                      backgroundColor: `${accentColor}24`,
+                      borderColor: `${accentColor}66`,
                     },
                   ],
                   pressed && !selected && styles.tabItemPressed,
@@ -1084,8 +1089,8 @@ export function DashboardScreen({
               >
                 <Icon
                   color={selected ? accentColor : colors.textMuted}
-                  size={21}
-                  strokeWidth={2.2}
+                  size={23}
+                  strokeWidth={selected ? 2.4 : 2.1}
                 />
                 <Text
                   numberOfLines={1}
@@ -1096,7 +1101,7 @@ export function DashboardScreen({
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       </LiquidGlass>
     </View>
   );

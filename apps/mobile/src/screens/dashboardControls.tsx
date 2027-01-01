@@ -16,8 +16,9 @@ import SegmentedControl, {
 } from "@react-native-segmented-control/segmented-control";
 
 const NativeSegmentedControl = SegmentedControl as unknown as ComponentType<SegmentedControlProps>;
-import { Check, ChevronDown } from "lucide-react-native";
+import { Check, ChevronDown, LayoutGrid, X } from "lucide-react-native";
 import { haptics } from "../lib/haptics";
+import { filterMobileSettingsGroups, mobileSettingsGroupForTab } from "../lib/sessionFilters";
 import { colors } from "../theme/liquidGlass";
 import { styles } from "./dashboardStyles";
 import type { IconGlyph } from "./dashboardPrimitives";
@@ -280,8 +281,32 @@ export function SettingsTabRail({
   tone?: string;
   onSelect: (value: string) => void;
 }) {
+  const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [directoryQuery, setDirectoryQuery] = useState("");
+  const activeGroup = mobileSettingsGroupForTab(selected);
+  const activeLabel = options.find((option) => option.value === selected)?.label ?? selected;
+  const visibleGroups = filterMobileSettingsGroups(directoryQuery);
+
   return (
     <View style={styles.settingsCategoryRailWrap}>
+      <View style={styles.settingsGroupBar}>
+        <Text style={styles.settingsGroupBadge}>
+          {activeGroup.title} · {activeLabel}
+        </Text>
+        <Pressable
+          accessibilityLabel="Browse all settings sections"
+          accessibilityRole="button"
+          onPress={() => {
+            haptics.select();
+            setDirectoryQuery("");
+            setDirectoryOpen(true);
+          }}
+          style={styles.settingsDirectoryButton}
+        >
+          <LayoutGrid color={tone} size={13} strokeWidth={2.3} />
+          <Text style={styles.settingsDirectoryButtonText}>All sections ({options.length})</Text>
+        </Pressable>
+      </View>
       <ScrollView
         horizontal
         keyboardShouldPersistTaps="handled"
@@ -295,6 +320,7 @@ export function SettingsTabRail({
               accessibilityRole="tab"
               accessibilityLabel={option.label}
               accessibilityState={{ selected: isSelected }}
+              android_ripple={{ color: `${tone}22`, borderless: false }}
               key={option.value}
               onPress={() => {
                 haptics.select();
@@ -321,6 +347,76 @@ export function SettingsTabRail({
           );
         })}
       </ScrollView>
+      <Modal
+        transparent
+        visible={directoryOpen}
+        animationType="slide"
+        onRequestClose={() => setDirectoryOpen(false)}
+      >
+        <Pressable style={styles.menuBackdrop} onPress={() => setDirectoryOpen(false)}>
+          <Pressable
+            style={styles.settingsDirectorySheet}
+            onPress={(event) => event.stopPropagation()}
+          >
+            <View style={styles.settingsDirectoryHeader}>
+              <Text style={styles.settingsDirectoryTitle}>Settings sections</Text>
+              <Pressable
+                accessibilityLabel="Close settings sections"
+                accessibilityRole="button"
+                onPress={() => setDirectoryOpen(false)}
+                style={styles.chatSettingsCloseButton}
+              >
+                <X color={colors.text} size={16} strokeWidth={2.4} />
+              </Pressable>
+            </View>
+            <TextInput
+              value={directoryQuery}
+              onChangeText={setDirectoryQuery}
+              placeholder="Jump to a setting section..."
+              placeholderTextColor={colors.textDim}
+              style={styles.settingsDirectorySearch}
+            />
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              {visibleGroups.map((group) => (
+                <View key={group.id} style={styles.settingsDirectoryGroup}>
+                  <Text style={styles.settingsDirectoryGroupTitle}>{group.title}</Text>
+                  <View style={styles.settingsDirectoryCard}>
+                    {group.tabs.map((tab, index) => {
+                      const isSelected = tab.value === selected;
+                      return (
+                        <Pressable
+                          key={tab.value}
+                          accessibilityRole="button"
+                          android_ripple={{ color: `${tone}22`, borderless: false }}
+                          onPress={() => {
+                            haptics.select();
+                            onSelect(tab.value);
+                            setDirectoryOpen(false);
+                          }}
+                          style={[
+                            styles.settingsDirectoryRow,
+                            index > 0 && styles.settingsDirectoryRowDivider,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.settingsDirectoryRowText,
+                              isSelected && { color: tone, fontWeight: "800" },
+                            ]}
+                          >
+                            {tab.label}
+                          </Text>
+                          {isSelected ? <Check color={tone} size={18} strokeWidth={2.5} /> : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }

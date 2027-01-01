@@ -2,9 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { SessionSummary } from "../../apps/mobile/src/lib/api";
+import { MOBILE_NAV_CHROME, MOBILE_SETTINGS_TABS } from "../../apps/mobile/src/lib/dashboard";
 import {
   filterMobileSessions,
+  filterMobileSettingsGroups,
+  MOBILE_SETTINGS_GROUPS,
   mobileModuleAccentTone,
+  mobileSettingsGroupForTab,
   summarizeMobileSessionFilters,
   type MobileAccentPalette,
 } from "../../apps/mobile/src/lib/sessionFilters";
@@ -105,11 +109,29 @@ describe("mobile UX & QoL enhancements", () => {
 
   test("DashboardScreen includes Home quick-new chat, live CPU/RAM mini bars, memoized tiles, and Chats filter chips", () => {
     const dashboardSrc = read("screens/DashboardScreen.tsx");
+    const controlsSrc = read("screens/dashboardControls.tsx");
     expect(dashboardSrc).toContain("styles.quickNewPill");
     expect(dashboardSrc).toContain("styles.monitorBarsRow");
     expect(dashboardSrc).toContain("styles.sessionFilterRow");
     expect(dashboardSrc).toContain("const ModuleTile = memo(");
     expect(dashboardSrc).toContain("const ActivityRow = memo(");
     expect(dashboardSrc).toContain("android_ripple=");
+    expect(dashboardSrc).toContain("size={23}");
+    expect(MOBILE_NAV_CHROME.height).toBe(74);
+    expect(controlsSrc).toContain("styles.settingsDirectorySheet");
+    expect(controlsSrc).toContain("All sections (");
+  });
+
+  test("groups every mobile settings tab cleanly without gaps or duplicates", () => {
+    const groupedValues = MOBILE_SETTINGS_GROUPS.flatMap((group) =>
+      group.tabs.map((tab) => tab.value)
+    );
+    const allValues = MOBILE_SETTINGS_TABS.map((tab) => tab.value);
+    expect(new Set(groupedValues).size).toBe(allValues.length);
+    expect([...groupedValues].sort()).toEqual([...allValues].sort());
+    expect(mobileSettingsGroupForTab("safety").title).toBe("Security");
+    expect(mobileSettingsGroupForTab("voice").title).toBe("Capabilities");
+    expect(filterMobileSettingsGroups("safety").map((g) => g.title)).toEqual(["Security"]);
+    expect(filterMobileSettingsGroups("models").map((g) => g.title)).toEqual(["Agents & Models"]);
   });
 });
