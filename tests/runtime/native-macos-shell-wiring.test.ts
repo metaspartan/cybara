@@ -1110,4 +1110,35 @@ describe("native macOS shell wiring", () => {
     expect(mobileScreen).toContain("Detected URLs");
     expect(modelTests).toContain("testMobileConnectInfoDecodesGatewayReachability");
   });
+
+  test("native macOS aligns clarify questions, jump-to-latest, grouped settings, live overlay, and dreaming with Tauri/Web", () => {
+    const chatSource = readNativeChatSource();
+    const settingsSource = readNativeSettingsSource();
+    const gatewayModels = readGatewayModelsSource();
+    const managementClient = readFileSync(
+      join(MACOS_APP_DIR, "GatewayManagementClient.swift"),
+      "utf8"
+    );
+    const modelTests = readGatewayModelTestsSource();
+
+    expect(gatewayModels).toContain("for toolCall in toolCalls.reversed()");
+    expect(gatewayModels).toContain("if let argsDict = toolCall.args");
+    expect(chatSource).toContain("func isLatestClarifiableMessage(");
+    expect(chatSource).toContain(".onSubmit { submitAnswer() }");
+    expect(chatSource).toContain('Label("Latest", systemImage: "arrow.down")');
+
+    expect(settingsSource).toContain("static let sidebarGroups");
+    expect(settingsSource).toContain('Text("Live Desktop Overlay")');
+    expect(settingsSource).toContain("Dual-speed fast / slow collaboration");
+    expect(settingsSource).toContain('Text("Dreaming (Memory Consolidation)")');
+    expect(settingsSource).toContain('Label("Dream Now", systemImage: "sparkles")');
+
+    expect(managementClient).toContain('request("api/live-overlay/settings")');
+    expect(managementClient).toContain('request("api/live-overlay/settings", method: "PUT"');
+    expect(managementClient).toContain('request("api/memory/dream/status")');
+    expect(managementClient).toContain('request("api/memory/dream/settings", method: "PUT"');
+    expect(managementClient).toContain('request("api/memory/dream/run", method: "POST"');
+
+    expect(modelTests).toContain("testClarifyQuestionFallsBackToArgsAndPrefersLatestCall");
+  });
 });

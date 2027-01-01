@@ -140,6 +140,7 @@ extension NativeSettingsScreen {
                 }
 
                 computerUseCard
+                liveOverlayCard
             }
             .nativeSettingsContentLayout()
         }
@@ -190,6 +191,93 @@ extension NativeSettingsScreen {
                     Button("Save Custom Path") { saveComputerUseDriverPath() }
                         .buttonStyle(.borderedProminent)
                         .disabled(computerUseBusy)
+                }
+            }
+        }
+    }
+
+    var liveOverlayCard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: "bolt.horizontal.circle")
+                        .foregroundStyle(.orange)
+                    Text("Live Desktop Overlay")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                    Spacer()
+                    if liveOverlayBusy {
+                        ProgressView().controlSize(.small)
+                    } else if let liveOverlayMessage {
+                        Text(liveOverlayMessage)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.green)
+                    }
+                }
+                toggleRow(
+                    "Enable live desktop overlay",
+                    detail: "Voice and visual desktop sessions from the floating overlay.",
+                    isOn: $liveOverlayEnabled
+                ) {
+                    Task { await saveLiveOverlaySettings() }
+                }
+                toggleRow(
+                    "Dual-speed fast / slow collaboration",
+                    detail: "Execute routine UI actions on a single-pass fast policy and escalate complex or stalled steps to the slow planner with plan handover.",
+                    isOn: $liveOverlayFastSlowEnabled
+                ) {
+                    Task { await saveLiveOverlaySettings() }
+                }
+                toggleRow(
+                    "Start collapsed at top-center",
+                    detail: "Launch in compact mode until needed.",
+                    isOn: $liveOverlayCompactByDefault
+                ) {
+                    Task { await saveLiveOverlaySettings() }
+                }
+                toggleRow(
+                    "Auto-approve overlay actions",
+                    detail: "Skip confirmation prompts during hands-free desktop runs.",
+                    isOn: $liveOverlayAutoApproveAll
+                ) {
+                    Task { await saveLiveOverlaySettings() }
+                }
+                if !providers.isEmpty {
+                    Picker("Planner provider", selection: $liveOverlayPlannerProviderId) {
+                        Text("Default provider").tag("")
+                        ForEach(providers) { provider in
+                            Text(provider.displayName).tag(provider.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                TextField("Planner VLM / LLM model", text: $liveOverlayPlannerModel)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { Task { await saveLiveOverlaySettings() } }
+                if liveOverlayFastSlowEnabled {
+                    if !providers.isEmpty {
+                        Picker("Dedicated fast policy provider", selection: $liveOverlayFastPolicyProviderId) {
+                            Text("Reuse planner provider (zero-thinking mode)").tag("")
+                            ForEach(providers) { provider in
+                                Text(provider.displayName).tag(provider.id)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    TextField(
+                        "Fast action model (optional)",
+                        text: $liveOverlayFastPolicyModel,
+                        prompt: Text("Leave blank to reuse planner model")
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { Task { await saveLiveOverlaySettings() } }
+                }
+                HStack {
+                    Spacer()
+                    Button("Save Overlay Settings") {
+                        Task { await saveLiveOverlaySettings() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(liveOverlayBusy)
                 }
             }
         }

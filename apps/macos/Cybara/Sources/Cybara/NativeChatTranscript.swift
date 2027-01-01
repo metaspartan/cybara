@@ -78,6 +78,37 @@ extension ChatScreen {
                     guard followsChatBottom, showWorkingTimeline else { return }
                     proxy.scrollTo("thinking", anchor: .bottom)
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if !followsChatBottom && !visibleMessages.isEmpty {
+                        Button {
+                            followsChatBottom = true
+                            let target: AnyHashable? =
+                                showWorkingTimeline ? "thinking" : visibleMessages.last?.id
+                            guard let target else { return }
+                            if chatAppearance.reduceMotion || systemReduceMotion {
+                                proxy.scrollTo(target, anchor: .bottom)
+                            } else {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    proxy.scrollTo(target, anchor: .bottom)
+                                }
+                            }
+                        } label: {
+                            Label("Latest", systemImage: "arrow.down")
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(.regularMaterial, in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .stroke(accentTint.opacity(0.45), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 18)
+                        .padding(.bottom, 12)
+                        .help("Jump to latest message")
+                    }
+                }
                 }
             }
 

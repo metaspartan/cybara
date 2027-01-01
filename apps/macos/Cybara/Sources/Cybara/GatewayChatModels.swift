@@ -1500,31 +1500,44 @@ struct GatewayClarifyQuestion: Hashable, Sendable {
 }
 
 extension GatewayClarifyQuestion {
-    static func from(_ message: GatewaySessionMessage) -> GatewayClarifyQuestion? {
-        guard
-            let call = message.tool_calls?.first(where: { toolCall in
-                guard toolCall.name == "clarify", toolCall.status != "failed" else { return false }
-                if case .object = toolCall.result ?? .null { return true }
-                return false
-            })
-        else { return nil }
-        guard case .object(let result) = call.result else { return nil }
-        guard case .string(let question) = result["question"] ?? .null, !question.isEmpty else {
-            return nil
+    private static func objectPayload(from value: JSONValue?) -> [String: JSONValue]? {
+        guard let value else { return nil }
+        if case .object(let dict) = value { return dict }
+        if case .string(let raw) = value {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("{"), let data = trimmed.data(using: .utf8),
+                  let decoded = try? JSONDecoder().decode([String: JSONValue].self, from: data)
+            else { return nil }
+            return decoded
         }
+        return nil
+    }
+
+    private static func extract(from record: [String: JSONValue]) -> GatewayClarifyQuestion? {
+        guard case .string(let rawQuestion) = record["question"] ?? .null else { return nil }
+        let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return nil }
         var header: String?
-        if case .string(let value) = result["header"] ?? .null { header = value }
+        if case .string(let value) = record["header"] ?? .null {
+            let trimmedHeader = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedHeader.isEmpty { header = trimmedHeader }
+        }
         var multiSelect = false
-        if case .bool(let value) = result["multiSelect"] ?? .null { multiSelect = value }
+        if case .bool(let value) = record["multiSelect"] ?? .null { multiSelect = value }
         var options: [GatewayClarifyQuestionOption] = []
-        if case .array(let rawOptions) = result["options"] ?? .null {
+        var seenLabels: Set<String> = []
+        if case .array(let rawOptions) = record["options"] ?? .null {
             for raw in rawOptions.prefix(4) {
-                guard case .object(let record) = raw else { continue }
-                guard case .string(let rawLabel) = record["label"] ?? .null else { continue }
+                guard case .object(let item) = raw else { continue }
+                guard case .string(let rawLabel) = item["label"] ?? .null else { continue }
                 let label = rawLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !label.isEmpty else { continue }
+                guard !label.isEmpty, !seenLabels.contains(label) else { continue }
+                seenLabels.insert(label)
                 var description: String?
-                if case .string(let value) = record["description"] ?? .null { description = value }
+                if case .string(let value) = item["description"] ?? .null {
+                    let trimmedDesc = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmedDesc.isEmpty { description = trimmedDesc }
+                }
                 options.append(GatewayClarifyQuestionOption(label: label, description: description))
             }
         }
@@ -1534,5 +1547,21 @@ extension GatewayClarifyQuestion {
             multiSelect: multiSelect,
             options: options
         )
+    }
+
+    static func from(_ message: GatewaySessionMessage) -> GatewayClarifyQuestion? {
+        guard let toolCalls = message.tool_calls else { return nil }
+        for toolCall in toolCalls.reversed() {
+            guard toolCall.name == "clarify", toolCall.status != "failed" else { continue }
+            if let resultDict = objectPayload(from: toolCall.result),
+               let parsed = extract(from: resultDict) {
+                return parsed
+            }
+            if let argsDict = toolCall.args,
+               let parsed = extract(from: argsDict) {
+                return parsed
+            }
+        }
+        return nil
     }
 }

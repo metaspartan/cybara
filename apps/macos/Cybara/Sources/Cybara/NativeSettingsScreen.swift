@@ -22,14 +22,6 @@ enum NativeSettingsTab: String, CaseIterable, Identifiable {
     case accessibility
     case gateway
     case model
-    case speech
-    case memory
-    case lab
-    case wallet
-    case updates
-    case migration
-    case features
-    case advanced
     case agents
     case providers
     case router
@@ -39,6 +31,14 @@ enum NativeSettingsTab: String, CaseIterable, Identifiable {
     case mcp
     case skills
     case tools
+    case memory
+    case lab
+    case speech
+    case wallet
+    case features
+    case updates
+    case migration
+    case advanced
     case logs
 
     var id: String { rawValue }
@@ -96,6 +96,25 @@ enum NativeSettingsTab: String, CaseIterable, Identifiable {
         case .logs: return "list.bullet.rectangle"
         }
     }
+
+    var sidebarGroupTitle: String? {
+        switch self {
+        case .general: return "Core"
+        case .agents: return "Agents & Models"
+        case .plugins: return "Capabilities"
+        case .features: return "Security"
+        case .updates: return "System"
+        default: return nil
+        }
+    }
+
+    static let sidebarGroups: [(title: String, tabs: [NativeSettingsTab])] = [
+        ("Core", [.general, .accessibility, .gateway, .model]),
+        ("Agents & Models", [.agents, .providers, .router, .channels, .mobile]),
+        ("Capabilities", [.plugins, .mcp, .skills, .tools, .memory, .lab, .speech, .wallet]),
+        ("Security", [.features]),
+        ("System", [.updates, .migration, .advanced, .logs]),
+    ]
 }
 
 struct NativeSettingsScreen: View {
@@ -132,6 +151,23 @@ struct NativeSettingsScreen: View {
     @State var computerUseStatus: GatewayComputerUseStatus?
     @State var computerUseDriverPath = ""
     @State var computerUseBusy = false
+    @State var liveOverlayEnabled = false
+    @State var liveOverlayFastSlowEnabled = true
+    @State var liveOverlayCompactByDefault = true
+    @State var liveOverlayAutoApproveAll = false
+    @State var liveOverlayPlannerProviderId = ""
+    @State var liveOverlayPlannerModel = ""
+    @State var liveOverlayFastPolicyProviderId = ""
+    @State var liveOverlayFastPolicyModel = ""
+    @State var liveOverlayBusy = false
+    @State var liveOverlayMessage: String?
+    @State var dreamEnabled = false
+    @State var dreamIntervalHours = "24"
+    @State var dreamProviderId = ""
+    @State var dreamModel = ""
+    @State var dreamLastRunLabel = "Never"
+    @State var dreamBusy = false
+    @State var dreamMessage: String?
     @State var dangerousPolicyEnabled = false
     @State var dangerousPolicyMode = "audit"
     @State var toolApprovalMode = "always_allow"
@@ -263,8 +299,16 @@ struct NativeSettingsScreen: View {
 
             HStack(spacing: 0) {
                 ScrollView {
-                    LazyVStack(spacing: 2) {
+                    LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(NativeSettingsTab.allCases) { tab in
+                            if let groupTitle = tab.sidebarGroupTitle {
+                                Text(groupTitle.uppercased())
+                                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.top, tab == .general ? 4 : 10)
+                                    .padding(.bottom, 3)
+                            }
                             Button {
                                 selectedTab = tab
                             } label: {
@@ -289,7 +333,7 @@ struct NativeSettingsScreen: View {
                     }
                     .padding(8)
                 }
-                .frame(width: 180)
+                .frame(width: 186)
 
                 Divider()
 
