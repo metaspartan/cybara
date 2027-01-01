@@ -16,6 +16,7 @@ describe("Provider model defaults and API-family parity", () => {
     expect(getDefaultModel("martllm")).toBe("deepseek/deepseek-v4-flash");
     expect(getDefaultModel("hopscotch")).toBe("z-ai/glm-5.3");
     expect(getDefaultModel("trustedrouter")).toBe("deepseek/deepseek-v4-flash");
+    expect(getDefaultModel("aiapi-network")).toBe("deepseek-v4.1-flash");
     expect(getDefaultModel("openai")).toBe("gpt-5.6-sol");
     expect(getDefaultModel("meta")).toBe("muse-spark-1.1");
     expect(getDefaultModel("ds4")).toBe("deepseek-v4-flash");
@@ -98,6 +99,13 @@ describe("Provider model defaults and API-family parity", () => {
     expect(providers.hopscotch.api).toBe("openai-completions");
     expect(providers.trustedrouter.api).toBe("openai-completions");
     expect(providers.trustedrouter.headers).toEqual({ "X-Title": "Cybara" });
+    expect(providers["aiapi-network"]).toMatchObject({
+      name: "AI API (aiapi.network)",
+      baseUrl: "https://api.aiapi.network/v1",
+      api: "openai-completions",
+      authType: "api_key",
+      headers: { "X-Title": "Cybara" },
+    });
     expect(providers.ollama.api).toBe("ollama");
     expect(providers["openai-codex"].api).toBe("openai-codex-responses");
     expect(providers.vllm.api).toBe("openai-completions");

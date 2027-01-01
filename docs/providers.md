@@ -100,6 +100,7 @@ sent.
 | `martllm` | MartLLM | API key |
 | `hopscotch` | Hopscotch | API key |
 | `trustedrouter` | TrustedRouter | API key |
+| `aiapi-network` | AI API (aiapi.network) | API key |
 | `openai` | OpenAI | API key |
 | `meta` | Meta AI | API key |
 | `elevenlabs` | ElevenLabs | API key |
