@@ -18,6 +18,7 @@ export interface JpegCompressionResult {
 
 export interface SharpPipeline {
   metadata(): Promise<{ width?: number; height?: number; format?: string }>;
+  extract(region: { left: number; top: number; width: number; height: number }): SharpPipeline;
   jpeg(options: { quality: number; mozjpeg?: boolean }): SharpPipeline;
   resize(
     widthOrOptions:

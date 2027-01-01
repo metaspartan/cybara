@@ -39,6 +39,7 @@ import {
   type OverlayCoordinateScale,
 } from "./live-overlay-planner";
 import {
+  encodeVlmRoiCrop,
   encodeVlmScreenshot,
   liveOverlayFrameStream,
   type CursorPoint,
@@ -965,29 +966,65 @@ async function runSinglePlannerRound(input: {
   const target = resolvePlannerTarget(input.settings, route.speed);
   const started = performance.now();
   let effectiveScreen = input.screen;
+  let roiBounds:
+    | {
+        roiOffsetX: number;
+        roiOffsetY: number;
+        roiScreenWidth: number;
+        roiScreenHeight: number;
+      }
+    | undefined;
   if (
     effectiveScreen &&
     route.speed === "fast" &&
-    effectiveScreen.vlmBase64 &&
-    (effectiveScreen.vlmWidth ?? effectiveScreen.width ?? 0) > route.vlmMaxWidth
+    (effectiveScreen.base64 || effectiveScreen.vlmBase64)
   ) {
-    const rawSource = effectiveScreen.base64 ?? effectiveScreen.vlmBase64;
+    const rawSource = effectiveScreen.base64 ?? effectiveScreen.vlmBase64 ?? "";
     const rawMime = effectiveScreen.vlmMimeType ?? "image/jpeg";
-    const fastFrame = await encodeVlmScreenshot(
-      Buffer.from(rawSource, "base64"),
-      effectiveScreen.width ?? effectiveScreen.vlmWidth ?? 0,
-      effectiveScreen.height ?? effectiveScreen.vlmHeight ?? 0,
-      rawMime,
-      route.vlmMaxWidth,
-      route.jpegQuality
-    );
-    effectiveScreen = {
-      ...effectiveScreen,
-      vlmWidth: fastFrame.width,
-      vlmHeight: fastFrame.height,
-      vlmBase64: fastFrame.base64,
-      vlmMimeType: fastFrame.mimeType,
-    };
+    const screenW = effectiveScreen.width ?? effectiveScreen.vlmWidth ?? 0;
+    const screenH = effectiveScreen.height ?? effectiveScreen.vlmHeight ?? 0;
+    const roiFrame =
+      input.round > 1 && effectiveScreen.changedRect && screenW > 0 && screenH > 0
+        ? await encodeVlmRoiCrop(
+            Buffer.from(rawSource, "base64"),
+            screenW,
+            screenH,
+            effectiveScreen.changedRect,
+            384,
+            route.jpegQuality
+          )
+        : null;
+    if (roiFrame) {
+      effectiveScreen = {
+        ...effectiveScreen,
+        vlmWidth: roiFrame.width,
+        vlmHeight: roiFrame.height,
+        vlmBase64: roiFrame.base64,
+        vlmMimeType: roiFrame.mimeType,
+      };
+      roiBounds = {
+        roiOffsetX: roiFrame.roiOffsetX,
+        roiOffsetY: roiFrame.roiOffsetY,
+        roiScreenWidth: roiFrame.roiScreenWidth,
+        roiScreenHeight: roiFrame.roiScreenHeight,
+      };
+    } else if ((effectiveScreen.vlmWidth ?? effectiveScreen.width ?? 0) > route.vlmMaxWidth) {
+      const fastFrame = await encodeVlmScreenshot(
+        Buffer.from(rawSource, "base64"),
+        screenW,
+        screenH,
+        rawMime,
+        route.vlmMaxWidth,
+        route.jpegQuality
+      );
+      effectiveScreen = {
+        ...effectiveScreen,
+        vlmWidth: fastFrame.width,
+        vlmHeight: fastFrame.height,
+        vlmBase64: fastFrame.base64,
+        vlmMimeType: fastFrame.mimeType,
+      };
+    }
   }
   const scale: OverlayCoordinateScale | undefined =
     effectiveScreen?.width && effectiveScreen?.height
@@ -996,6 +1033,7 @@ async function runSinglePlannerRound(input: {
           vlmHeight: effectiveScreen.vlmHeight ?? effectiveScreen.height,
           screenWidth: effectiveScreen.width,
           screenHeight: effectiveScreen.height,
+          ...(roiBounds ?? {}),
         }
       : undefined;
   const userParts = [

@@ -12,6 +12,10 @@ export interface OverlayCoordinateScale {
   vlmHeight: number;
   screenWidth: number;
   screenHeight: number;
+  roiOffsetX?: number;
+  roiOffsetY?: number;
+  roiScreenWidth?: number;
+  roiScreenHeight?: number;
 }
 
 interface ParsedPlannerResult {
@@ -67,6 +71,25 @@ function scaleCoordPair(
   scale?: OverlayCoordinateScale
 ): { x: number; y: number } {
   if (!scale) return { x: Math.round(x), y: Math.round(y) };
+  if (
+    scale.roiScreenWidth &&
+    scale.roiScreenHeight &&
+    scale.roiScreenWidth > 0 &&
+    scale.roiScreenHeight > 0
+  ) {
+    const local = rescaleOverlayPoint(
+      x,
+      y,
+      scale.vlmWidth,
+      scale.vlmHeight,
+      scale.roiScreenWidth,
+      scale.roiScreenHeight
+    );
+    return {
+      x: Math.max(0, Math.min(scale.screenWidth, Math.round((scale.roiOffsetX ?? 0) + local.x))),
+      y: Math.max(0, Math.min(scale.screenHeight, Math.round((scale.roiOffsetY ?? 0) + local.y))),
+    };
+  }
   return rescaleOverlayPoint(
     x,
     y,
