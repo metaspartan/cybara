@@ -45,6 +45,13 @@ export interface VlmEncodedFrame {
   height: number;
 }
 
+export interface VlmRoiEncodedFrame extends VlmEncodedFrame {
+  roiOffsetX: number;
+  roiOffsetY: number;
+  roiScreenWidth: number;
+  roiScreenHeight: number;
+}
+
 export interface LiveStreamStatusSnapshot {
   running: boolean;
   targetFps: number;
@@ -118,7 +125,8 @@ export async function encodeVlmScreenshot(
   origWidth: number,
   origHeight: number,
   fallbackMime = "image/png",
-  maxWidth = VLM_MAX_WIDTH
+  maxWidth = VLM_MAX_WIDTH,
+  jpegQuality = 78
 ): Promise<VlmEncodedFrame> {
   const scaled = computeScaledDimensions(origWidth, origHeight, maxWidth);
   const sharpFactory = await loadSharp();
@@ -126,7 +134,7 @@ export async function encodeVlmScreenshot(
     try {
       const jpegBuf = await sharpFactory(rawBuf)
         .resize({ width: maxWidth, fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality: 78, mozjpeg: false })
+        .jpeg({ quality: jpegQuality, mozjpeg: false })
         .toBuffer();
       if (jpegBuf.length > 0) {
         return {
@@ -146,6 +154,76 @@ export async function encodeVlmScreenshot(
     width: origWidth,
     height: origHeight,
   };
+}
+
+export async function encodeVlmRoiCrop(
+  rawBuf: Buffer,
+  origWidth: number,
+  origHeight: number,
+  changedRect: FrameChangedRect,
+  maxWidth = 384,
+  jpegQuality = 65,
+  paddingPx = 96
+): Promise<VlmRoiEncodedFrame | null> {
+  if (origWidth <= 0 || origHeight <= 0 || rawBuf.length === 0) return null;
+  if (changedRect.width < 24 || changedRect.height < 24) return null;
+  const sharpFactory = await loadSharp();
+  if (!sharpFactory) return null;
+  try {
+    const meta = await sharpFactory(rawBuf).metadata();
+    const imgW = meta.width ?? origWidth;
+    const imgH = meta.height ?? origHeight;
+    if (imgW <= 0 || imgH <= 0) return null;
+
+    const roiLeft = Math.max(0, Math.floor(changedRect.x - paddingPx));
+    const roiTop = Math.max(0, Math.floor(changedRect.y - paddingPx));
+    const roiRight = Math.min(origWidth, Math.ceil(changedRect.x + changedRect.width + paddingPx));
+    const roiBottom = Math.min(
+      origHeight,
+      Math.ceil(changedRect.y + changedRect.height + paddingPx)
+    );
+    const roiScreenWidth = roiRight - roiLeft;
+    const roiScreenHeight = roiBottom - roiTop;
+    if (roiScreenWidth <= 0 || roiScreenHeight <= 0) return null;
+    if (roiScreenWidth * roiScreenHeight > origWidth * origHeight * 0.45) return null;
+
+    const scaleX = imgW / origWidth;
+    const scaleY = imgH / origHeight;
+    const extractLeft = Math.max(0, Math.min(imgW - 1, Math.floor(roiLeft * scaleX)));
+    const extractTop = Math.max(0, Math.min(imgH - 1, Math.floor(roiTop * scaleY)));
+    const extractWidth = Math.max(
+      1,
+      Math.min(imgW - extractLeft, Math.ceil(roiScreenWidth * scaleX))
+    );
+    const extractHeight = Math.max(
+      1,
+      Math.min(imgH - extractTop, Math.ceil(roiScreenHeight * scaleY))
+    );
+    const scaled = computeScaledDimensions(extractWidth, extractHeight, maxWidth);
+    const jpegBuf = await sharpFactory(rawBuf)
+      .extract({
+        left: extractLeft,
+        top: extractTop,
+        width: extractWidth,
+        height: extractHeight,
+      })
+      .resize({ width: maxWidth, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: jpegQuality, mozjpeg: false })
+      .toBuffer();
+    if (jpegBuf.length === 0) return null;
+    return {
+      base64: jpegBuf.toString("base64"),
+      mimeType: "image/jpeg",
+      width: scaled.width || extractWidth,
+      height: scaled.height || extractHeight,
+      roiOffsetX: roiLeft,
+      roiOffsetY: roiTop,
+      roiScreenWidth,
+      roiScreenHeight,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export class FrameGate {

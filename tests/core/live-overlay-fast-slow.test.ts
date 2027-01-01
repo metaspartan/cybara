@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import sharp from "sharp";
 import {
   advanceActivePlan,
   buildFastActionPrompt,
+  buildFastAnchorSelectPrompt,
   decideRoundPolicySpeed,
+  extractFastAnchorsFromElements,
+  parseFastAnchorSelection,
   summarizeTurnSpeedProfile,
 } from "../../src/core/live-overlay-fast-slow";
 import {
@@ -10,6 +14,7 @@ import {
   IncrementalPlannerStreamParser,
   parsePlannerOutputWithScale,
 } from "../../src/core/live-overlay-planner";
+import { encodeVlmRoiCrop } from "../../src/core/live-overlay-stream";
 
 describe("dual-speed fast-slow live overlay routing", () => {
   test("routes direct desktop actions to the fast policy without reasoning overhead", () => {
@@ -22,7 +27,9 @@ describe("dual-speed fast-slow live overlay routing", () => {
     });
     expect(decision.speed).toBe("fast");
     expect(decision.suppressReasoning).toBe(true);
-    expect(decision.maxTokens).toBeLessThanOrEqual(256);
+    expect(decision.maxTokens).toBeLessThanOrEqual(128);
+    expect(decision.vlmMaxWidth).toBe(640);
+    expect(decision.jpegQuality).toBeLessThan(75);
     expect(decision.temperature).toBeLessThanOrEqual(0.1);
   });
 
@@ -145,5 +152,77 @@ describe("dual-speed fast-slow live overlay routing", () => {
     });
     expect(openaiBody.reasoning_effort).toBe("low");
     expect(openaiBody.chat_template_kwargs).toBeUndefined();
+  });
+
+  test("extracts UI element anchors and resolves single-token anchor selections", () => {
+    const anchors = extractFastAnchorsFromElements({
+      elements: [
+        { label: "Search", bounds: { x: 100, y: 40, width: 200, height: 36 } },
+        { title: "Submit", rect: { left: 400, top: 300, w: 80, h: 32 } },
+        { label: "Hidden", bounds: { x: 0, y: 0, width: 0, height: 0 } },
+      ],
+    });
+    expect(anchors).toEqual([
+      { id: 1, x: 200, y: 58, width: 200, height: 36, label: "Search" },
+      { id: 2, x: 440, y: 316, width: 80, height: 32, label: "Submit" },
+    ]);
+
+    const prompt = buildFastAnchorSelectPrompt("Click Submit", anchors);
+    expect(prompt.maxTokens).toBe(4);
+    expect(prompt.userText).toContain("2:Submit@(440,316)");
+
+    expect(parseFastAnchorSelection("2", anchors)?.label).toBe("Submit");
+    expect(parseFastAnchorSelection('{"id": 1}', anchors)?.label).toBe("Search");
+    expect(parseFastAnchorSelection("0", anchors)).toBeNull();
+    expect(parseFastAnchorSelection("99", anchors)).toBeNull();
+  });
+
+  test("crops localized changedRect ROI and rescales ROI coordinates back to full screen space", async () => {
+    const png = await sharp({
+      create: { width: 1920, height: 1080, channels: 3, background: { r: 16, g: 16, b: 20 } },
+    })
+      .png()
+      .toBuffer();
+
+    const roi = await encodeVlmRoiCrop(
+      png,
+      1920,
+      1080,
+      { x: 1200, y: 500, width: 120, height: 80 },
+      384,
+      65,
+      96
+    );
+    expect(roi).not.toBeNull();
+    expect(roi?.roiOffsetX).toBe(1104);
+    expect(roi?.roiOffsetY).toBe(404);
+    expect(roi?.roiScreenWidth).toBe(312);
+    expect(roi?.roiScreenHeight).toBe(272);
+    expect(roi?.width).toBeLessThanOrEqual(384);
+
+    const parsed = parsePlannerOutputWithScale(
+      '{"type":"action","action":"click","label":"Hit target","x":156,"y":136}',
+      4,
+      {
+        vlmWidth: roi?.width ?? 312,
+        vlmHeight: roi?.height ?? 272,
+        screenWidth: 1920,
+        screenHeight: 1080,
+        roiOffsetX: roi?.roiOffsetX,
+        roiOffsetY: roi?.roiOffsetY,
+        roiScreenWidth: roi?.roiScreenWidth,
+        roiScreenHeight: roi?.roiScreenHeight,
+      }
+    );
+    expect(parsed.actions[0]?.x).toBe(1260);
+    expect(parsed.actions[0]?.y).toBe(540);
+
+    const tooLarge = await encodeVlmRoiCrop(png, 1920, 1080, {
+      x: 0,
+      y: 0,
+      width: 1800,
+      height: 1000,
+    });
+    expect(tooLarge).toBeNull();
   });
 });
