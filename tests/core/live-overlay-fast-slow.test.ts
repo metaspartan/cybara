@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   advanceActivePlan,
   buildFastActionPrompt,
+  buildFastAnchorSelectPrompt,
   decideRoundPolicySpeed,
+  extractFastAnchorsFromElements,
+  parseFastAnchorSelection,
   summarizeTurnSpeedProfile,
 } from "../../src/core/live-overlay-fast-slow";
 import {
@@ -22,7 +25,9 @@ describe("dual-speed fast-slow live overlay routing", () => {
     });
     expect(decision.speed).toBe("fast");
     expect(decision.suppressReasoning).toBe(true);
-    expect(decision.maxTokens).toBeLessThanOrEqual(256);
+    expect(decision.maxTokens).toBeLessThanOrEqual(128);
+    expect(decision.vlmMaxWidth).toBe(640);
+    expect(decision.jpegQuality).toBeLessThan(75);
     expect(decision.temperature).toBeLessThanOrEqual(0.1);
   });
 
@@ -145,5 +150,28 @@ describe("dual-speed fast-slow live overlay routing", () => {
     });
     expect(openaiBody.reasoning_effort).toBe("low");
     expect(openaiBody.chat_template_kwargs).toBeUndefined();
+  });
+
+  test("extracts UI element anchors and resolves single-token anchor selections", () => {
+    const anchors = extractFastAnchorsFromElements({
+      elements: [
+        { label: "Search", bounds: { x: 100, y: 40, width: 200, height: 36 } },
+        { title: "Submit", rect: { left: 400, top: 300, w: 80, h: 32 } },
+        { label: "Hidden", bounds: { x: 0, y: 0, width: 0, height: 0 } },
+      ],
+    });
+    expect(anchors).toEqual([
+      { id: 1, x: 200, y: 58, width: 200, height: 36, label: "Search" },
+      { id: 2, x: 440, y: 316, width: 80, height: 32, label: "Submit" },
+    ]);
+
+    const prompt = buildFastAnchorSelectPrompt("Click Submit", anchors);
+    expect(prompt.maxTokens).toBe(4);
+    expect(prompt.userText).toContain("2:Submit@(440,316)");
+
+    expect(parseFastAnchorSelection("2", anchors)?.label).toBe("Submit");
+    expect(parseFastAnchorSelection('{"id": 1}', anchors)?.label).toBe("Search");
+    expect(parseFastAnchorSelection("0", anchors)).toBeNull();
+    expect(parseFastAnchorSelection("99", anchors)).toBeNull();
   });
 });

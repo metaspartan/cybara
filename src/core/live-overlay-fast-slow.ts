@@ -13,6 +13,17 @@ export interface FastSlowRoundDecision {
   maxTokens: number;
   temperature: number;
   suppressReasoning: boolean;
+  vlmMaxWidth: number;
+  jpegQuality: number;
+}
+
+export interface FastVisualAnchor {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label?: string;
 }
 
 const COMPLEX_TASK_PATTERN =
@@ -27,14 +38,18 @@ const SLOW_DECISION: FastSlowRoundDecision = {
   maxTokens: 768,
   temperature: 0.15,
   suppressReasoning: false,
+  vlmMaxWidth: 1280,
+  jpegQuality: 78,
 };
 
 const FAST_DECISION: FastSlowRoundDecision = {
   speed: "fast",
   reason: "direct_fast_action",
-  maxTokens: 256,
-  temperature: 0.05,
+  maxTokens: 128,
+  temperature: 0.0,
   suppressReasoning: true,
+  vlmMaxWidth: 640,
+  jpegQuality: 65,
 };
 
 export function decideRoundPolicySpeed(input: {
@@ -142,4 +157,97 @@ export function buildFastActionPrompt(
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+function readNumericField(record: Record<string, unknown>, keys: readonly string[]): number | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
+export function extractFastAnchorsFromElements(
+  elements: unknown,
+  maxAnchors = 16
+): FastVisualAnchor[] {
+  const rawList: unknown[] = Array.isArray(elements)
+    ? elements
+    : elements && typeof elements === "object"
+      ? Array.isArray((elements as Record<string, unknown>).elements)
+        ? ((elements as Record<string, unknown>).elements as unknown[])
+        : Array.isArray((elements as Record<string, unknown>).items)
+          ? ((elements as Record<string, unknown>).items as unknown[])
+          : []
+      : [];
+  const anchors: FastVisualAnchor[] = [];
+  for (const entry of rawList) {
+    if (anchors.length >= maxAnchors) break;
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    const bounds =
+      record.bounds && typeof record.bounds === "object"
+        ? (record.bounds as Record<string, unknown>)
+        : record.rect && typeof record.rect === "object"
+          ? (record.rect as Record<string, unknown>)
+          : record;
+    const x = readNumericField(bounds, ["x", "left"]);
+    const y = readNumericField(bounds, ["y", "top"]);
+    const width = readNumericField(bounds, ["width", "w"]);
+    const height = readNumericField(bounds, ["height", "h"]);
+    if (x === null || y === null || width === null || height === null) continue;
+    if (width <= 0 || height <= 0) continue;
+    const labelRaw = record.label ?? record.title ?? record.name ?? record.text;
+    const label =
+      typeof labelRaw === "string" && labelRaw.trim() ? labelRaw.trim().slice(0, 48) : undefined;
+    anchors.push({
+      id: anchors.length + 1,
+      x: Math.round(x + width / 2),
+      y: Math.round(y + height / 2),
+      width: Math.round(width),
+      height: Math.round(height),
+      label,
+    });
+  }
+  return anchors;
+}
+
+export function buildFastAnchorSelectPrompt(
+  utterance: string,
+  anchors: readonly FastVisualAnchor[]
+): {
+  systemPrompt: string;
+  userText: string;
+  maxTokens: number;
+} {
+  const summary = anchors
+    .map((anchor) =>
+      anchor.label
+        ? `${anchor.id}:${anchor.label}@(${anchor.x},${anchor.y})`
+        : `${anchor.id}:(${anchor.x},${anchor.y})`
+    )
+    .join(" ");
+  return {
+    systemPrompt:
+      "Reply with ONLY the single integer anchor ID to click for the user goal, or 0 if none match. Nothing else.",
+    userText: `Goal: ${utterance.trim()}\nAnchors: ${summary}\nID:`,
+    maxTokens: 4,
+  };
+}
+
+export function parseFastAnchorSelection(
+  raw: string,
+  anchors: readonly FastVisualAnchor[]
+): FastVisualAnchor | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const jsonMatch = trimmed.match(/"id"\s*:\s*(\d+)/);
+  const directMatch = trimmed.match(/^\[?\s*(\d+)\s*\]?$/);
+  const parsed = jsonMatch
+    ? Number.parseInt(jsonMatch[1] ?? "", 10)
+    : directMatch
+      ? Number.parseInt(directMatch[1] ?? "", 10)
+      : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return anchors.find((anchor) => anchor.id === parsed) ?? null;
 }

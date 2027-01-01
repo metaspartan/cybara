@@ -118,7 +118,8 @@ export async function encodeVlmScreenshot(
   origWidth: number,
   origHeight: number,
   fallbackMime = "image/png",
-  maxWidth = VLM_MAX_WIDTH
+  maxWidth = VLM_MAX_WIDTH,
+  jpegQuality = 78
 ): Promise<VlmEncodedFrame> {
   const scaled = computeScaledDimensions(origWidth, origHeight, maxWidth);
   const sharpFactory = await loadSharp();
@@ -126,7 +127,7 @@ export async function encodeVlmScreenshot(
     try {
       const jpegBuf = await sharpFactory(rawBuf)
         .resize({ width: maxWidth, fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality: 78, mozjpeg: false })
+        .jpeg({ quality: jpegQuality, mozjpeg: false })
         .toBuffer();
       if (jpegBuf.length > 0) {
         return {

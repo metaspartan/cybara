@@ -27,6 +27,7 @@ import {
   advanceActivePlan,
   buildFastActionPrompt,
   decideRoundPolicySpeed,
+  extractFastAnchorsFromElements,
   summarizeTurnSpeedProfile,
   type OverlayPolicySpeed,
   type OverlayTurnSpeedProfile,
@@ -667,9 +668,20 @@ async function captureOverlayScreen(
     const vlmEncoded = base64
       ? await encodeVlmScreenshot(Buffer.from(base64, "base64"), width ?? 0, height ?? 0, mimeType)
       : undefined;
-    const elementsSummary = result.elements
-      ? JSON.stringify(result.elements).slice(0, 3200)
-      : undefined;
+    const anchors = result.elements ? extractFastAnchorsFromElements(result.elements, 20) : [];
+    const elementsSummary =
+      anchors.length > 0
+        ? anchors
+            .map((anchor) =>
+              anchor.label
+                ? `${anchor.id}:${anchor.label}@(${anchor.x},${anchor.y})`
+                : `${anchor.id}:(${anchor.x},${anchor.y})`
+            )
+            .join(" ")
+            .slice(0, 2400)
+        : result.elements
+          ? JSON.stringify(result.elements).slice(0, 3200)
+          : undefined;
     return {
       filePath: result.filePath,
       width,
@@ -952,13 +964,38 @@ async function runSinglePlannerRound(input: {
   });
   const target = resolvePlannerTarget(input.settings, route.speed);
   const started = performance.now();
+  let effectiveScreen = input.screen;
+  if (
+    effectiveScreen &&
+    route.speed === "fast" &&
+    effectiveScreen.vlmBase64 &&
+    (effectiveScreen.vlmWidth ?? effectiveScreen.width ?? 0) > route.vlmMaxWidth
+  ) {
+    const rawSource = effectiveScreen.base64 ?? effectiveScreen.vlmBase64;
+    const rawMime = effectiveScreen.vlmMimeType ?? "image/jpeg";
+    const fastFrame = await encodeVlmScreenshot(
+      Buffer.from(rawSource, "base64"),
+      effectiveScreen.width ?? effectiveScreen.vlmWidth ?? 0,
+      effectiveScreen.height ?? effectiveScreen.vlmHeight ?? 0,
+      rawMime,
+      route.vlmMaxWidth,
+      route.jpegQuality
+    );
+    effectiveScreen = {
+      ...effectiveScreen,
+      vlmWidth: fastFrame.width,
+      vlmHeight: fastFrame.height,
+      vlmBase64: fastFrame.base64,
+      vlmMimeType: fastFrame.mimeType,
+    };
+  }
   const scale: OverlayCoordinateScale | undefined =
-    input.screen?.width && input.screen?.height
+    effectiveScreen?.width && effectiveScreen?.height
       ? {
-          vlmWidth: input.screen.vlmWidth ?? input.screen.width,
-          vlmHeight: input.screen.vlmHeight ?? input.screen.height,
-          screenWidth: input.screen.width,
-          screenHeight: input.screen.height,
+          vlmWidth: effectiveScreen.vlmWidth ?? effectiveScreen.width,
+          vlmHeight: effectiveScreen.vlmHeight ?? effectiveScreen.height,
+          screenWidth: effectiveScreen.width,
+          screenHeight: effectiveScreen.height,
         }
       : undefined;
   const userParts = [
@@ -966,11 +1003,11 @@ async function runSinglePlannerRound(input: {
     input.previousSteps.length > 0
       ? `Completed actions in prior rounds:\n${input.previousSteps.map((step, i) => `${i + 1}. ${step}`).join("\n")}\nInspect the updated screen and set done: true if the request is finished.`
       : "",
-    input.screen?.changedRect
-      ? `Screen region changed since last step: x=${input.screen.changedRect.x}, y=${input.screen.changedRect.y}, w=${input.screen.changedRect.width}, h=${input.screen.changedRect.height}`
+    effectiveScreen?.changedRect
+      ? `Screen region changed since last step: x=${effectiveScreen.changedRect.x}, y=${effectiveScreen.changedRect.y}, w=${effectiveScreen.changedRect.width}, h=${effectiveScreen.changedRect.height}`
       : "",
-    input.screen?.elementsSummary
-      ? `Visible UI elements summary: ${input.screen.elementsSummary}`
+    effectiveScreen?.elementsSummary
+      ? `Visible UI elements summary: ${effectiveScreen.elementsSummary}`
       : "",
   ]
     .filter(Boolean)
@@ -980,7 +1017,7 @@ async function runSinglePlannerRound(input: {
       ? buildFastActionPrompt(
           input.mode,
           input.settings.maxStepsPerTurn,
-          input.screen,
+          effectiveScreen,
           input.activePlan,
           input.round,
           input.maxRounds
@@ -988,7 +1025,7 @@ async function runSinglePlannerRound(input: {
       : buildOverlayPlannerPrompt(
           input.mode,
           input.settings.maxStepsPerTurn,
-          input.screen,
+          effectiveScreen,
           input.round,
           input.maxRounds
         );
@@ -1043,8 +1080,8 @@ async function runSinglePlannerRound(input: {
     model: target.model,
     systemPrompt,
     userText: userParts,
-    screenshotBase64: input.screen?.vlmBase64 ?? input.screen?.base64,
-    screenshotMimeType: input.screen?.vlmMimeType ?? "image/png",
+    screenshotBase64: effectiveScreen?.vlmBase64 ?? effectiveScreen?.base64,
+    screenshotMimeType: effectiveScreen?.vlmMimeType ?? "image/png",
     maxSteps: input.settings.maxStepsPerTurn,
     maxTokens: route.maxTokens,
     temperature: route.temperature,
