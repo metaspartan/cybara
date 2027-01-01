@@ -1100,39 +1100,110 @@ export interface MobileClarifyQuestion {
   options: MobileClarifyQuestionOption[];
 }
 
-export function mobileClarifyQuestion(
-  message: Pick<SessionMessageSummary, "toolCalls">
-): MobileClarifyQuestion | null {
-  const call = (message.toolCalls || []).find(
-    (toolCall) =>
-      toolCall.name === "clarify" &&
-      toolCall.status !== "failed" &&
-      toolCall.result &&
-      typeof toolCall.result === "object"
-  );
-  if (!call) return null;
-  const result = call.result as Record<string, unknown>;
-  const question = typeof result.question === "string" ? result.question.trim() : "";
+function parseClarifyRecord(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed.startsWith("{")) return null;
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function extractClarifyQuestion(record: Record<string, unknown>): MobileClarifyQuestion | null {
+  const question = typeof record.question === "string" ? record.question.trim() : "";
   if (!question) return null;
-  const rawOptions = Array.isArray(result.options) ? result.options : [];
+  const rawOptions = Array.isArray(record.options) ? record.options : [];
   const options: MobileClarifyQuestionOption[] = [];
+  const seenLabels = new Set<string>();
   for (const raw of rawOptions.slice(0, 4)) {
     if (!raw || typeof raw !== "object") continue;
-    const record = raw as Record<string, unknown>;
-    const label = typeof record.label === "string" ? record.label.trim() : "";
-    if (!label) continue;
+    const item = raw as Record<string, unknown>;
+    const label = typeof item.label === "string" ? item.label.trim() : "";
+    if (!label || seenLabels.has(label)) continue;
+    seenLabels.add(label);
     options.push({
       label,
       description:
-        typeof record.description === "string" && record.description.trim()
-          ? record.description.trim()
+        typeof item.description === "string" && item.description.trim()
+          ? item.description.trim()
           : undefined,
     });
   }
+  const header =
+    typeof record.header === "string" && record.header.trim() ? record.header.trim() : undefined;
   return {
     question,
-    header: typeof result.header === "string" ? result.header.trim() : undefined,
-    multiSelect: result.multiSelect === true,
+    header,
+    multiSelect: record.multiSelect === true,
     options,
   };
+}
+
+export function mobileClarifyQuestion(
+  message: Pick<SessionMessageSummary, "toolCalls">
+): MobileClarifyQuestion | null {
+  const calls = message.toolCalls || [];
+  for (let index = calls.length - 1; index >= 0; index -= 1) {
+    const toolCall = calls[index];
+    if (!toolCall || toolCall.name !== "clarify" || toolCall.status === "failed") continue;
+    const resultRecord = parseClarifyRecord(toolCall.result);
+    if (resultRecord) {
+      const extracted = extractClarifyQuestion(resultRecord);
+      if (extracted) return extracted;
+    }
+    const argsRecord = parseClarifyRecord(
+      (toolCall as { arguments?: unknown; args?: unknown }).arguments ??
+        (toolCall as { arguments?: unknown; args?: unknown }).args
+    );
+    if (argsRecord) {
+      const extracted = extractClarifyQuestion(argsRecord);
+      if (extracted) return extracted;
+    }
+  }
+  return null;
+}
+
+export function isLatestClarifiableMessage(
+  messages: ReadonlyArray<Pick<SessionMessageSummary, "id" | "role">>,
+  messageId: string,
+  busy: boolean
+): boolean {
+  if (busy || messages.length === 0) return false;
+  const latest = messages[messages.length - 1];
+  return latest?.role === "assistant" && latest.id === messageId;
+}
+
+export function formatClarifyAnswer(
+  question: MobileClarifyQuestion,
+  selectedLabels: ReadonlySet<string>,
+  customText: string
+): string {
+  const trimmedCustom = customText.trim();
+  if (trimmedCustom) return trimmedCustom;
+  if (selectedLabels.size === 0) return "";
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const option of question.options) {
+    if (selectedLabels.has(option.label) && !seen.has(option.label)) {
+      seen.add(option.label);
+      ordered.push(option.label);
+    }
+  }
+  for (const label of selectedLabels) {
+    if (!seen.has(label)) {
+      seen.add(label);
+      ordered.push(label);
+    }
+  }
+  return ordered.join(", ");
 }

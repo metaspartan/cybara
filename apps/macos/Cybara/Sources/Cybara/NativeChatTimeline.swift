@@ -163,7 +163,7 @@ extension ChatScreen {
                             mediaToken: GatewayClient.loadAPIKey()
                         )
                     }
-                    if !isUser, isLatestAssistantMessage(message),
+                    if !isUser, isLatestClarifiableMessage(message),
                        let clarifyQuestion = GatewayClarifyQuestion.from(message) {
                         NativeClarifyQuestionCard(
                             question: clarifyQuestion,
@@ -422,8 +422,9 @@ extension ChatScreen {
 }
 
 extension ChatScreen {
-    func isLatestAssistantMessage(_ message: GatewaySessionMessage) -> Bool {
-        messages.last(where: { $0.role == "assistant" })?.id == message.id
+    func isLatestClarifiableMessage(_ message: GatewaySessionMessage) -> Bool {
+        guard !sending, !showWorkingTimeline else { return false }
+        return visibleMessages.last?.id == message.id && message.role == "assistant"
     }
 }
 
@@ -436,39 +437,66 @@ private struct NativeClarifyQuestionCard: View {
     @State private var selected: Set<String> = []
 
     private var answer: String {
-        let picked = selected.sorted().joined(separator: ", ")
-        return custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? picked : custom
+        let trimmedCustom = custom.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedCustom.isEmpty { return trimmedCustom }
+        let ordered = question.options.map(\.label).filter { selected.contains($0) }
+        return ordered.joined(separator: ", ")
+    }
+
+    private func submitAnswer() {
+        let outgoing = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !outgoing.isEmpty else { return }
+        onAnswer(outgoing)
+        custom = ""
+        selected = []
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let header = question.header {
-                Text(header.uppercased())
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+            HStack {
+                Text((question.header ?? "Clarification").uppercased())
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
                     .foregroundStyle(accent)
+                Spacer()
+                if !question.options.isEmpty {
+                    Text(question.multiSelect ? "Select all that apply" : "Select one")
+                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                }
             }
             Text(question.question)
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .textSelection(.enabled)
             ForEach(question.options, id: \.label) { option in
+                let isSelected = selected.contains(option.label)
                 Button {
                     if question.multiSelect {
-                        if selected.contains(option.label) {
+                        if isSelected {
                             selected.remove(option.label)
                         } else {
                             selected.insert(option.label)
                         }
                     } else {
-                        selected = [option.label]
+                        selected = isSelected ? [] : [option.label]
                     }
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(option.label)
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
-                        if let description = option.description {
-                            Text(description)
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(
+                            systemName: question.multiSelect
+                                ? (isSelected ? "checkmark.square.fill" : "square")
+                                : (isSelected ? "checkmark.circle.fill" : "circle")
+                        )
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isSelected ? accent : .secondary)
+                        .padding(.top, 1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(option.label)
+                                .font(.system(size: 12, weight: .medium, design: .rounded))
+                            if let description = option.description {
+                                Text(description)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -476,12 +504,12 @@ private struct NativeClarifyQuestionCard: View {
                     .padding(.vertical, 7)
                     .background(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(selected.contains(option.label) ? accent.opacity(0.2) : Color.primary.opacity(0.04))
+                            .fill(isSelected ? accent.opacity(0.2) : Color.primary.opacity(0.04))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .stroke(
-                                selected.contains(option.label) ? accent.opacity(0.6) : Color.primary.opacity(0.08),
+                                isSelected ? accent.opacity(0.6) : Color.primary.opacity(0.08),
                                 lineWidth: 1
                             )
                     )
@@ -492,12 +520,9 @@ private struct NativeClarifyQuestionCard: View {
                 TextField("Or type your own answer…", text: $custom)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12))
+                    .onSubmit { submitAnswer() }
                 Button {
-                    let outgoing = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !outgoing.isEmpty else { return }
-                    onAnswer(outgoing)
-                    custom = ""
-                    selected = []
+                    submitAnswer()
                 } label: {
                     Label("Answer", systemImage: "paperplane.fill")
                         .font(.system(size: 12, weight: .semibold))

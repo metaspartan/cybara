@@ -128,7 +128,7 @@ jobs:
   darwin-x64-cli-smoke:
     name: Smoke CLI darwin-x64
     needs: darwin-x64-cli-build
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -139,9 +139,9 @@ jobs:
         with:
           name: ci-cybara-darwin-x64
 
-      - name: Ensure Rosetta is available
+      - name: Ensure x86_64 execution is available
         run: |
-          if ! arch -x86_64 /usr/bin/true; then
+          if [ "$(uname -m)" = "arm64" ] && ! arch -x86_64 /usr/bin/true; then
             sudo softwareupdate --install-rosetta --agree-to-license
           fi
 

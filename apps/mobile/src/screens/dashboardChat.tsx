@@ -45,6 +45,7 @@ import type { SessionDetailSummary, SessionMessageSummary, SessionPlanSnapshot }
 import {
   buildMobileWorkTimeline,
   extractMobileMarkdownImages,
+  formatClarifyAnswer,
   groupMobileActivities,
   hasUnicodeTextFallback,
   mobileCodeLineCount,
@@ -59,6 +60,7 @@ import {
   splitMessageContent,
 } from "../lib/chat-format";
 import { Clipboard } from "../lib/expoNativeModules";
+import { haptics } from "../lib/haptics";
 import { openAllowedExternalUrl } from "../lib/externalUrl";
 import { colors } from "../theme/liquidGlass";
 import { relativeTimestamp } from "./dashboardHelpers";
@@ -635,10 +637,12 @@ export function MobilePlanSummaryCard({ plan }: { plan: SessionPlanSnapshot }) {
 }
 
 export function ClarifyQuestionCard({
+  accentColor = colors.cyan,
   onAnswered,
   onSend,
   question,
 }: {
+  accentColor?: string;
   question: MobileClarifyQuestion;
   onSend?: (text: string) => Promise<void>;
   onAnswered?: () => void;
@@ -646,130 +650,147 @@ export function ClarifyQuestionCard({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [custom, setCustom] = useState("");
   const [sending, setSending] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const answer = custom.trim() || [...selected].join(", ");
+  const answer = formatClarifyAnswer(question, selected, custom);
   const canSend = Boolean(answer) && !sending && Boolean(onSend);
+
+  const toggleOption = (label: string) => {
+    if (sending) return;
+    haptics.select();
+    setSubmitError(null);
+    setSelected((current) => {
+      const next = new Set(question.multiSelect ? current : []);
+      if (next.has(label)) next.delete(label);
+      else next.add(label);
+      return next;
+    });
+  };
 
   const submit = () => {
     if (!canSend || !onSend) return;
     setSending(true);
+    setSubmitError(null);
     onSend(answer)
-      .then(() => onAnswered?.())
-      .catch(() => undefined)
+      .then(() => {
+        setCustom("");
+        setSelected(new Set());
+        onAnswered?.();
+      })
+      .catch((error) => {
+        haptics.warning();
+        setSubmitError(
+          error instanceof Error ? error.message : "Could not send answer. Please try again."
+        );
+      })
       .finally(() => setSending(false));
   };
 
   return (
     <View
       accessibilityLabel="Agent question"
-      style={{
-        marginTop: 8,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: colors.softCyanBorder,
-        backgroundColor: colors.softCyan,
-        padding: 12,
-      }}
+      style={[
+        styles.clarifyCard,
+        {
+          borderColor: `${accentColor}55`,
+          backgroundColor: `${accentColor}12`,
+        },
+      ]}
     >
-      {question.header ? (
-        <Text
-          style={{
-            marginBottom: 4,
-            fontSize: 10,
-            fontWeight: "700",
-            letterSpacing: 0.6,
-            textTransform: "uppercase",
-            color: colors.cyan,
-          }}
-        >
-          {question.header}
-        </Text>
-      ) : null}
-      <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
-        {question.question}
-      </Text>
+      <View style={styles.clarifyHeaderRow}>
+        {question.header ? (
+          <Text style={[styles.clarifyHeaderText, { color: accentColor }]}>{question.header}</Text>
+        ) : (
+          <Text style={[styles.clarifyHeaderText, { color: accentColor }]}>Clarification</Text>
+        )}
+        {question.options.length > 0 ? (
+          <Text style={styles.clarifyModeHint}>
+            {question.multiSelect ? "Select all that apply" : "Select one"}
+          </Text>
+        ) : null}
+      </View>
+      <Text style={styles.clarifyQuestionText}>{question.question}</Text>
       {question.options.length > 0 ? (
-        <View style={{ marginTop: 10, gap: 6 }}>
+        <View style={styles.clarifyOptionsList}>
           {question.options.map((option) => {
             const active = selected.has(option.label);
             return (
               <Pressable
                 key={option.label}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() =>
-                  setSelected((current) => {
-                    const next = new Set(question.multiSelect ? current : []);
-                    if (next.has(option.label)) next.delete(option.label);
-                    else next.add(option.label);
-                    return next;
-                  })
-                }
-                style={{
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: active ? colors.softCyanBorder : colors.border,
-                  backgroundColor: active ? colors.softCyan : colors.wash,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                }}
+                accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
+                accessibilityState={{ checked: active, selected: active, disabled: sending }}
+                android_ripple={{ color: `${accentColor}24`, borderless: false }}
+                disabled={sending}
+                onPress={() => toggleOption(option.label)}
+                style={[
+                  styles.clarifyOption,
+                  {
+                    borderColor: active ? `${accentColor}99` : colors.border,
+                    backgroundColor: active ? `${accentColor}20` : colors.wash,
+                  },
+                ]}
               >
-                <Text style={{ fontSize: 13, fontWeight: "600", color: colors.text }}>
-                  {option.label}
-                </Text>
-                {option.description ? (
-                  <Text style={{ marginTop: 2, fontSize: 11, color: colors.textMuted }}>
-                    {option.description}
-                  </Text>
-                ) : null}
+                <View
+                  style={[
+                    styles.clarifyIndicator,
+                    question.multiSelect
+                      ? styles.clarifyIndicatorCheckbox
+                      : styles.clarifyIndicatorRadio,
+                    {
+                      borderColor: active ? accentColor : colors.textDim,
+                      backgroundColor: active ? accentColor : "transparent",
+                    },
+                  ]}
+                >
+                  {active ? <Check color={colors.background} size={11} strokeWidth={3} /> : null}
+                </View>
+                <View style={styles.clarifyOptionText}>
+                  <Text style={styles.clarifyOptionLabel}>{option.label}</Text>
+                  {option.description ? (
+                    <Text style={styles.clarifyOptionDescription}>{option.description}</Text>
+                  ) : null}
+                </View>
               </Pressable>
             );
           })}
         </View>
       ) : null}
-      <View style={{ marginTop: 10, flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View style={styles.clarifyInputRow}>
         <TextInput
           value={custom}
-          onChangeText={setCustom}
+          onChangeText={(value) => {
+            setCustom(value);
+            if (submitError) setSubmitError(null);
+          }}
           onSubmitEditing={canSend ? submit : undefined}
           editable={!sending}
+          returnKeyType="send"
           placeholder="Or type your own answer…"
           placeholderTextColor={colors.textDim}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            borderRadius: 10,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.inset,
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            fontSize: 13,
-            color: colors.text,
-          }}
+          style={styles.clarifyTextInput}
         />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Send answer"
+          android_ripple={{ color: `${colors.background}33`, borderless: false }}
           disabled={!canSend}
           onPress={submit}
-          style={{
-            borderRadius: 10,
-            paddingHorizontal: 14,
-            paddingVertical: 8,
-            backgroundColor: colors.cyan,
-            opacity: canSend ? 1 : 0.4,
-          }}
+          style={[
+            styles.clarifySendButton,
+            {
+              backgroundColor: accentColor,
+              opacity: canSend ? 1 : 0.4,
+            },
+          ]}
         >
           {sending ? (
             <Loader2 size={14} color={colors.background} />
           ) : (
-            <Text style={{ fontSize: 13, fontWeight: "600", color: colors.background }}>
-              Answer
-            </Text>
+            <Text style={styles.clarifySendText}>Answer</Text>
           )}
         </Pressable>
       </View>
+      {submitError ? <Text style={styles.clarifyErrorText}>{submitError}</Text> : null}
     </View>
   );
 }
@@ -854,6 +875,7 @@ const ChatMessageRowComponent = function ChatMessageRow({
     }
     const content = markdown.content;
     const hasContent = content.trim().length > 0;
+    const clarifyQuestion = showClarify ? mobileClarifyQuestion(message) : null;
     return (
       <View style={styles.agentMessageRow}>
         {showAuthor ? <MessageAuthorLabel message={message} /> : null}
@@ -868,9 +890,10 @@ const ChatMessageRowComponent = function ChatMessageRow({
             content={hasContent ? content : "(empty message)"}
           />
         ) : null}
-        {showClarify && mobileClarifyQuestion(message) ? (
+        {clarifyQuestion ? (
           <ClarifyQuestionCard
-            question={mobileClarifyQuestion(message)!}
+            accentColor={accentColor}
+            question={clarifyQuestion}
             onSend={onSendClarifyAnswer}
             onAnswered={onClarifyAnswered}
           />

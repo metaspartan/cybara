@@ -51,12 +51,13 @@
     "semver": "7.8.6",
     "terser": "5.51.4",
     "uuid": "11.1.1",
-    "ws": "8.23.2",
-    "js-yaml": "4.3.2",
+    "ws": "8.23.4",
+    "js-yaml": "4.3.3",
     "@xmldom/xmldom": "0.8.15",
     "zod": "4.6.7",
-    "node-forge": "1.4.5",
-    "glob": "14.0.9",
-    "minimatch": "11.0.13"
+    "node-forge": "1.5.0",
+    "glob": "15.0.20",
+    "minimatch": "11.0.33",
+    "@isaacs/nonrecursive-glob-match": "1.1.15"
   }
 }

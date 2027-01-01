@@ -1,5 +1,12 @@
 import { Platform, StyleSheet } from "react-native";
-import { colors, radius, spacing, subscribeColors, typography } from "../theme/liquidGlass";
+import {
+  colors,
+  radius,
+  shadows,
+  spacing,
+  subscribeColors,
+  typography,
+} from "../theme/liquidGlass";
 import {
   MOBILE_CHAT_CHROME,
   MOBILE_CHAT_COMPOSER,
@@ -89,6 +96,40 @@ const makeStyles = () =>
     },
     iconButtonDisabled: {
       opacity: 0.55,
+    },
+    headerActivePill: {
+      alignItems: "center",
+      borderRadius: 999,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 6,
+      minHeight: 32,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
+    },
+    headerActiveDot: {
+      borderRadius: 4,
+      height: 8,
+      width: 8,
+    },
+    headerActiveText: {
+      fontSize: typography.tiny,
+      fontWeight: "800",
+    },
+    tilePressed: {
+      opacity: 0.78,
+    },
+    rowPressed: {
+      opacity: 0.74,
+    },
+    quickNewPill: {
+      alignItems: "center",
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 4,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
     },
     connectionRow: {
       alignItems: "center",
@@ -282,6 +323,49 @@ const makeStyles = () =>
       justifyContent: "center",
       width: 38,
     },
+    moduleTopRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      width: "100%",
+    },
+    moduleCountBadge: {
+      backgroundColor: colors.inset,
+      borderRadius: 999,
+      borderWidth: 1,
+      minWidth: 28,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      alignItems: "center",
+    },
+    moduleCountText: {
+      fontSize: typography.tiny,
+      fontWeight: "900",
+    },
+    monitorBarsRow: {
+      flexDirection: "row",
+      gap: spacing.md,
+      marginTop: 6,
+    },
+    monitorMiniStat: {
+      flex: 1,
+      gap: 3,
+    },
+    monitorMiniLabel: {
+      color: colors.textDim,
+      fontSize: 10,
+      fontWeight: "800",
+    },
+    monitorMiniTrack: {
+      backgroundColor: colors.insetStrong,
+      borderRadius: 999,
+      height: 5,
+      overflow: "hidden",
+    },
+    monitorMiniFill: {
+      borderRadius: 999,
+      height: "100%",
+    },
     moduleText: {
       flex: 1,
       justifyContent: "flex-end",
@@ -398,6 +482,26 @@ const makeStyles = () =>
       fontSize: typography.body,
       minHeight: 44,
       paddingVertical: spacing.sm,
+    },
+    sessionFilterRow: {
+      flexDirection: "row",
+      gap: spacing.xs,
+    },
+    sessionFilterChip: {
+      alignItems: "center",
+      backgroundColor: colors.inset,
+      borderColor: colors.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      minHeight: 34,
+      justifyContent: "center",
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    sessionFilterText: {
+      color: colors.textMuted,
+      fontSize: typography.tiny,
+      fontWeight: "800",
     },
     logPageFooter: {
       alignItems: "center",
@@ -1617,6 +1721,7 @@ const makeStyles = () =>
       textAlign: "center",
     },
     tabBar: {
+      ...shadows.glass,
       borderColor: colors.borderStrong,
       borderRadius: MOBILE_NAV_CHROME.outerRadius,
       borderWidth: 1,
@@ -1630,22 +1735,28 @@ const makeStyles = () =>
     tabBarPanel: {
       flex: 1,
       borderRadius: MOBILE_NAV_CHROME.outerRadius,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 5,
+      paddingHorizontal: 8,
+      paddingVertical: 7,
     },
     tabBarFill: {
       alignItems: "center",
-      flex: 1,
       flexDirection: "row",
-      gap: spacing.xs,
+      flexGrow: 1,
+      gap: 6,
+      justifyContent: "space-between",
     },
     tabItem: {
       alignItems: "center",
-      borderRadius: radius.sm,
-      flex: 1,
-      gap: 2,
-      height: 48,
+      borderRadius: 20,
+      flexGrow: 1,
+      gap: 3,
+      height: 58,
       justifyContent: "center",
+      minWidth: 66,
+      paddingHorizontal: 10,
+    },
+    tabItemPressed: {
+      opacity: 0.72,
     },
     tabItemActive: {
       backgroundColor: colors.softCyan,
@@ -1654,11 +1765,108 @@ const makeStyles = () =>
     },
     tabLabel: {
       color: colors.textMuted,
-      fontSize: typography.tiny,
+      fontSize: 11.5,
       fontWeight: "700",
     },
     tabLabelActive: {
       color: colors.cyan,
+    },
+    settingsGroupBar: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginBottom: spacing.xs,
+      paddingHorizontal: spacing.xs,
+    },
+    settingsGroupBadge: {
+      color: colors.textMuted,
+      fontSize: typography.tiny,
+      fontWeight: "800",
+      letterSpacing: 0.5,
+      textTransform: "uppercase",
+    },
+    settingsDirectoryButton: {
+      alignItems: "center",
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 5,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    settingsDirectoryButtonText: {
+      color: colors.text,
+      fontSize: typography.tiny,
+      fontWeight: "700",
+    },
+    settingsDirectorySheet: {
+      backgroundColor: colors.surface,
+      borderColor: colors.borderStrong,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+      borderWidth: 1,
+      maxHeight: "82%",
+      padding: spacing.lg,
+      paddingBottom: spacing.xl,
+      gap: spacing.md,
+    },
+    settingsDirectoryHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    settingsDirectoryTitle: {
+      color: colors.text,
+      fontSize: typography.heading,
+      fontWeight: "800",
+    },
+    settingsDirectorySearch: {
+      backgroundColor: colors.inset,
+      borderColor: colors.border,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      color: colors.text,
+      fontSize: typography.body,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 10,
+    },
+    settingsDirectoryGroup: {
+      gap: spacing.xs,
+      marginBottom: spacing.md,
+    },
+    settingsDirectoryGroupTitle: {
+      color: colors.textDim,
+      fontSize: typography.tiny,
+      fontWeight: "800",
+      letterSpacing: 0.5,
+      marginLeft: spacing.xs,
+      textTransform: "uppercase",
+    },
+    settingsDirectoryCard: {
+      backgroundColor: colors.surfaceLift,
+      borderColor: colors.border,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      overflow: "hidden",
+    },
+    settingsDirectoryRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 46,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 10,
+    },
+    settingsDirectoryRowDivider: {
+      borderTopColor: colors.border,
+      borderTopWidth: StyleSheet.hairlineWidth,
+    },
+    settingsDirectoryRowText: {
+      color: colors.text,
+      fontSize: typography.body,
+      fontWeight: "600",
     },
   });
 

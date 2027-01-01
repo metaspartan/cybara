@@ -1007,4 +1007,43 @@ extension GatewayRuntimeModelTests {
         let message = try JSONDecoder().decode(GatewaySessionMessage.self, from: Data(payload.utf8))
         XCTAssertNil(GatewayClarifyQuestion.from(message))
     }
+
+    func testClarifyQuestionFallsBackToArgsAndPrefersLatestCall() throws {
+        let payload = """
+        {
+            "id": "msg-3",
+            "role": "assistant",
+            "content": "Choose target",
+            "tool_calls": [
+                {
+                    "id": "call-1",
+                    "name": "clarify",
+                    "status": "completed",
+                    "result": {"question": "Old question?"}
+                },
+                {
+                    "id": "call-2",
+                    "name": "clarify",
+                    "status": "running",
+                    "arguments": {
+                        "question": "Which branch?",
+                        "header": "Git",
+                        "multiSelect": true,
+                        "options": [
+                            {"label": "dev"},
+                            {"label": "dev"},
+                            {"label": "main"}
+                        ]
+                    }
+                }
+            ]
+        }
+        """
+        let message = try JSONDecoder().decode(GatewaySessionMessage.self, from: Data(payload.utf8))
+        let question = try XCTUnwrap(GatewayClarifyQuestion.from(message))
+        XCTAssertEqual(question.question, "Which branch?")
+        XCTAssertEqual(question.header, "Git")
+        XCTAssertEqual(question.multiSelect, true)
+        XCTAssertEqual(question.options.map(\.label), ["dev", "main"])
+    }
 }

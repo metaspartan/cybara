@@ -121,6 +121,118 @@ extension NativeSettingsScreen {
         }
     }
 
+    @MainActor
+    func loadLiveOverlaySettings() async {
+        liveOverlayBusy = true
+        defer { liveOverlayBusy = false }
+        do {
+            let response = try await client.liveOverlaySettings()
+            if let settings = response["settings"] as? [String: Any] {
+                applyLiveOverlaySettings(settings)
+            }
+        } catch {
+            liveOverlayMessage = nil
+        }
+    }
+
+    func applyLiveOverlaySettings(_ settings: [String: Any]) {
+        liveOverlayEnabled = settings["enabled"] as? Bool ?? false
+        liveOverlayFastSlowEnabled = settings["fastSlowRoutingEnabled"] as? Bool ?? true
+        liveOverlayCompactByDefault = settings["compactByDefault"] as? Bool ?? true
+        liveOverlayAutoApproveAll = settings["autoApproveAll"] as? Bool ?? false
+        liveOverlayPlannerProviderId = settings["plannerProviderId"] as? String ?? ""
+        liveOverlayPlannerModel = settings["plannerModel"] as? String ?? ""
+        liveOverlayFastPolicyProviderId = settings["fastPolicyProviderId"] as? String ?? ""
+        liveOverlayFastPolicyModel = settings["fastPolicyModel"] as? String ?? ""
+    }
+
+    @MainActor
+    func saveLiveOverlaySettings() async {
+        liveOverlayBusy = true
+        liveOverlayMessage = nil
+        defer { liveOverlayBusy = false }
+        do {
+            let response = try await client.updateLiveOverlaySettings([
+                "enabled": liveOverlayEnabled,
+                "fastSlowRoutingEnabled": liveOverlayFastSlowEnabled,
+                "compactByDefault": liveOverlayCompactByDefault,
+                "autoApproveAll": liveOverlayAutoApproveAll,
+                "plannerProviderId": liveOverlayPlannerProviderId,
+                "plannerModel": liveOverlayPlannerModel.trimmingCharacters(in: .whitespacesAndNewlines),
+                "fastPolicyProviderId": liveOverlayFastPolicyProviderId,
+                "fastPolicyModel": liveOverlayFastPolicyModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            ])
+            if let settings = response["settings"] as? [String: Any] {
+                applyLiveOverlaySettings(settings)
+            }
+            liveOverlayMessage = "Saved"
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    func loadDreamSettings() async {
+        dreamBusy = true
+        defer { dreamBusy = false }
+        do {
+            let response = try await client.dreamStatus()
+            if let settings = response["settings"] as? [String: Any] {
+                dreamEnabled = settings["enabled"] as? Bool ?? false
+                if let hours = settings["interval_hours"] as? Int {
+                    dreamIntervalHours = String(hours)
+                }
+                dreamProviderId = settings["provider_id"] as? String ?? ""
+                dreamModel = settings["model"] as? String ?? ""
+            }
+            if let lastAt = response["last_dream_at"] as? String, !lastAt.isEmpty {
+                dreamLastRunLabel = lastAt
+            } else {
+                dreamLastRunLabel = "Never"
+            }
+        } catch {
+            dreamMessage = nil
+        }
+    }
+
+    @MainActor
+    func saveDreamSettings() async {
+        dreamBusy = true
+        dreamMessage = nil
+        defer { dreamBusy = false }
+        let hours = max(1, Int(dreamIntervalHours.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 24)
+        do {
+            _ = try await client.updateDreamSettings([
+                "enabled": dreamEnabled,
+                "interval_hours": hours,
+                "provider_id": dreamProviderId,
+                "model": dreamModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            ])
+            dreamIntervalHours = String(hours)
+            dreamMessage = "Saved"
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    func triggerDreamRun() async {
+        dreamBusy = true
+        dreamMessage = nil
+        defer { dreamBusy = false }
+        do {
+            let result = try await client.runDreamNow()
+            if result["success"] as? Bool == false {
+                self.error = result["error"] as? String ?? "Dream run failed."
+            } else {
+                dreamMessage = "Dream cycle completed"
+                await loadDreamSettings()
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     func saveSpeechSettings() {
         saveConfigPatch(
             [
@@ -631,6 +743,8 @@ extension NativeSettingsScreen {
         webFetchHosts = (webPolicy["fetch_allowlist"] as? [String] ?? []).joined(separator: ", ")
         webSearchHosts = (webPolicy["search_result_allowlist"] as? [String] ?? []).joined(separator: ", ")
         Task { await loadComputerUseStatus() }
+        Task { await loadLiveOverlaySettings() }
+        Task { await loadDreamSettings() }
         let policy = config["dangerous_tool_policy"] as? [String: Any] ?? [:]
         dangerousPolicyEnabled = policy["enabled"] as? Bool ?? false
         dangerousPolicyMode = policy["mode"] as? String == "block" ? "block" : "audit"

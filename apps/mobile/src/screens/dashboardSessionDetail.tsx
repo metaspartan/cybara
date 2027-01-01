@@ -64,6 +64,7 @@ import type {
 import {
   chatIsWaitingForAssistant,
   formatBytes,
+  isLatestClarifiableMessage,
   latestVisibleChatMessages,
   mobileMediaSummaryLabel,
   mobilePendingImageBytes,
@@ -261,13 +262,19 @@ export function SessionDetailPanel({
   const [subagentsVisible, setSubagentsVisible] = useState(false);
   const [toolApprovalUpdating, setToolApprovalUpdating] = useState(false);
   const [pendingToolApprovalMode, setPendingToolApprovalMode] = useState<string | null>(null);
+  const [followingBottom, setFollowingBottom] = useState(true);
+  const pendingClarifyOverrideRef = useRef<string | null>(null);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [chatScroll] = useState(
     () =>
-      new MobileChatScrollController(() => scrollRef.current?.scrollToEnd({ animated: false }), {
-        request: requestAnimationFrame,
-        cancel: cancelAnimationFrame,
-      })
+      new MobileChatScrollController(
+        () => scrollRef.current?.scrollToEnd({ animated: false }),
+        {
+          request: requestAnimationFrame,
+          cancel: cancelAnimationFrame,
+        },
+        setFollowingBottom
+      )
   );
   useEffect(() => () => chatScroll.dispose(), [chatScroll]);
   const headerActionRef = useRef<() => void>(() => {});
@@ -367,17 +374,22 @@ export function SessionDetailPanel({
   };
 
   const sendMessage = async () => {
+    const clarifyOverride = pendingClarifyOverrideRef.current;
+    pendingClarifyOverrideRef.current = null;
     const message = draftRef.current.trim();
-    const attachments = pendingImages;
+    const outgoingMessage = clarifyOverride !== null ? clarifyOverride : message;
+    const attachments = clarifyOverride !== null ? [] : pendingImages;
     const previousMessageIds = detail?.messages.map((entry) => entry.id) ?? [];
     const chatBusy = sending || sessionActive || pendingMessages.length > 0;
     const queuedSend = followUpBehaviorEnabled && chatBusy;
-    if (!message && attachments.length === 0) return;
+    if (!outgoingMessage && attachments.length === 0) return;
     if (chatBusy && !followUpBehaviorEnabled) return;
     chatScroll.followLatest();
     haptics.messageSent();
-    resetComposerDraft();
-    setPendingImages([]);
+    if (clarifyOverride === null) {
+      resetComposerDraft();
+      setPendingImages([]);
+    }
     const liveStartedAt = Date.now();
     let optimisticPendingMessageId: string | null = null;
     let optimisticMessageId: string | null = null;
@@ -394,7 +406,7 @@ export function SessionDetailPanel({
         id: optimisticPendingMessageId,
         sessionId,
         clientPendingId: optimisticPendingMessageId,
-        content: message,
+        content: outgoingMessage,
         createdAt: liveStartedAt,
         updatedAt: liveStartedAt,
         mode: "queued",
@@ -415,7 +427,7 @@ export function SessionDetailPanel({
     const optimistic: SessionDetailSummary["messages"][number] = {
       id: `local-${Date.now()}`,
       role: "user",
-      content: message,
+      content: outgoingMessage,
       timestamp: new Date().toISOString(),
       images: attachments.length > 0 ? attachments : undefined,
     };
@@ -433,7 +445,7 @@ export function SessionDetailPanel({
     }
     try {
       const result = await api.sendChat({
-        message,
+        message: outgoingMessage,
         sessionId,
         agentId: sessionKeepsOwnAgent ? undefined : detail?.agentId,
         workspaceDir: detail?.workspaceDir,
@@ -504,7 +516,7 @@ export function SessionDetailPanel({
         api,
         {
           sessionId,
-          message,
+          message: outgoingMessage,
           images: attachments,
           previousMessageIds,
           clientPendingId: optimisticPendingMessageId,
@@ -1480,25 +1492,16 @@ export function SessionDetailPanel({
     () => latestVisibleChatMessages(renderMessages),
     [renderMessages]
   );
-  const lastAssistantId = useMemo(() => {
-    for (let index = visibleMessages.length - 1; index >= 0; index -= 1) {
-      const entry = visibleMessages[index];
-      if (entry?.role === "assistant") return entry.id;
-    }
-    return undefined;
-  }, [visibleMessages]);
   const resolveMediaUrl = useCallback((filePath: string) => api.mediaUrl(filePath), [api]);
   const handleClarifyAnswered = useCallback(() => {
     void loadSession(false);
   }, [loadSession]);
-  const detailSessionId = detail?.id;
-  const handleSendClarifyAnswer = useCallback(
-    async (text: string) => {
-      if (!detailSessionId) return;
-      await api.sendChat({ message: text, sessionId: detailSessionId });
-    },
-    [api, detailSessionId]
-  );
+  const handleSendClarifyAnswer = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    pendingClarifyOverrideRef.current = trimmed;
+    await sendMessage();
+  };
   const transcriptHasMixedAgents = useMemo(
     () => mobileTranscriptHasMixedAuthors(renderMessages),
     [renderMessages]
@@ -1545,6 +1548,7 @@ export function SessionDetailPanel({
             paddingHorizontal: mobileChatHorizontalPadding(chatAppearance.horizontalPadding),
           },
         ]}
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={chatScroll.onContentSizeChange}
         onLayout={chatScroll.onContentSizeChange}
@@ -1586,7 +1590,11 @@ export function SessionDetailPanel({
                 mediaUrl={resolveMediaUrl}
                 nowMs={message.id === liveAssistant?.id && sessionActive ? liveNowMs : undefined}
                 showAuthor={transcriptHasMixedAgents || Boolean(detail.room)}
-                showClarify={message.role === "assistant" && message.id === lastAssistantId}
+                showClarify={isLatestClarifiableMessage(
+                  visibleMessages,
+                  message.id,
+                  sending || sessionActive
+                )}
                 onAddToChat={appendTextToComposer}
                 onClarifyAnswered={handleClarifyAnswered}
                 onRevert={message.role === "user" ? confirmRevertToMessage : undefined}
@@ -1735,6 +1743,30 @@ export function SessionDetailPanel({
         ) : null}
       </ScrollView>
 
+      {!followingBottom && visibleMessages.length > 0 ? (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.scrollToBottomWrap,
+            { bottom: composerBottom + composerReservedHeight + spacing.sm },
+          ]}
+        >
+          <Pressable
+            accessibilityLabel="Jump to latest message"
+            accessibilityRole="button"
+            android_ripple={{ color: `${accentColor}26`, borderless: false }}
+            onPress={() => {
+              haptics.select();
+              chatScroll.followLatest();
+            }}
+            style={[styles.scrollToBottomButton, { borderColor: `${accentColor}66` }]}
+          >
+            <ArrowDown color={accentColor} size={15} strokeWidth={2.6} />
+            <Text style={[styles.scrollToBottomText, { color: accentColor }]}>Latest</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <LiquidGlass
         intensity={64}
         opaque={chatAppearance.reduceTransparency}
@@ -1757,6 +1789,7 @@ export function SessionDetailPanel({
               </View>
               <ScrollView
                 horizontal
+                keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
                 keyboardShouldPersistTaps="handled"
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.composerAttachments}
@@ -1846,7 +1879,9 @@ export function SessionDetailPanel({
                   (!!draft.trim() || pendingImages.length > 0))
               }
               onPress={
-                chatBusy && !draft.trim() && pendingImages.length === 0 ? stopResponse : sendMessage
+                chatBusy && !draft.trim() && pendingImages.length === 0
+                  ? stopResponse
+                  : () => void sendMessage()
               }
               style={[
                 styles.sendButton,

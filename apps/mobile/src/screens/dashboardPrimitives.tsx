@@ -1,11 +1,11 @@
-import type { ComponentType } from "react";
+import { memo, type ComponentType } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { colors } from "../theme/liquidGlass";
 import { styles } from "./dashboardStyles";
 
 export type IconGlyph = ComponentType<{ color?: string; size?: number; strokeWidth?: number }>;
 
-export function SummaryTile({
+export const SummaryTile = memo(function SummaryTile({
   Icon,
   label,
   value,
@@ -32,7 +32,7 @@ export function SummaryTile({
       </Text>
     </View>
   );
-}
+});
 
 export function GatewayDetailPill({ label, value }: { label: string; value: string }) {
   return (

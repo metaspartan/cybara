@@ -20,8 +20,15 @@ export class MobileChatScrollController {
 
   constructor(
     private scrollToEnd: () => void,
-    private scheduler: ChatScrollScheduler
+    private scheduler: ChatScrollScheduler,
+    private onFollowingChange?: (following: boolean) => void
   ) {}
+
+  private setFollowing(next: boolean): void {
+    if (this.following === next) return;
+    this.following = next;
+    this.onFollowingChange?.(next);
+  }
 
   private cancelPendingScroll(): void {
     if (this.frame === null) return;
@@ -39,7 +46,7 @@ export class MobileChatScrollController {
 
   readonly onScrollBeginDrag = (): void => {
     this.interacting = true;
-    this.following = false;
+    this.setFollowing(false);
     this.cancelPendingScroll();
   };
 
@@ -47,7 +54,7 @@ export class MobileChatScrollController {
     if (!this.interacting) return;
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     this.interacting = false;
-    this.following =
+    const nextFollowing =
       [contentOffset.y, contentSize.height, layoutMeasurement.height].every(Number.isFinite) &&
       isChatNearBottom(
         {
@@ -57,12 +64,13 @@ export class MobileChatScrollController {
         },
         CHAT_FOLLOW_THRESHOLD_PX
       );
+    this.setFollowing(nextFollowing);
     if (this.following) this.onContentSizeChange();
   };
 
   readonly followLatest = (): void => {
     this.interacting = false;
-    this.following = true;
+    this.setFollowing(true);
     this.onContentSizeChange();
   };
 

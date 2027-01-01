@@ -233,6 +233,48 @@ extension GatewayClient {
         return try JSONDecoder().decode(GatewayMigrationReport.self, from: data)
     }
 
+    func liveOverlaySettings() async throws -> [String: Any] {
+        let data = try await request("api/live-overlay/settings")
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw GatewayClientError.invalidResponse
+        }
+        return object
+    }
+
+    func updateLiveOverlaySettings(_ patch: [String: Any]) async throws -> [String: Any] {
+        let body = try JSONSerialization.data(withJSONObject: patch)
+        let data = try await request("api/live-overlay/settings", method: "PUT", body: body)
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw GatewayClientError.invalidResponse
+        }
+        return object
+    }
+
+    func dreamStatus() async throws -> [String: Any] {
+        let data = try await request("api/memory/dream/status")
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw GatewayClientError.invalidResponse
+        }
+        return object
+    }
+
+    func updateDreamSettings(_ patch: [String: Any]) async throws -> [String: Any] {
+        let body = try JSONSerialization.data(withJSONObject: patch)
+        let data = try await request("api/memory/dream/settings", method: "PUT", body: body)
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw GatewayClientError.invalidResponse
+        }
+        return object
+    }
+
+    func runDreamNow() async throws -> [String: Any] {
+        let data = try await request("api/memory/dream/run", method: "POST", body: Data("{}".utf8))
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw GatewayClientError.invalidResponse
+        }
+        return object
+    }
+
     private func agentPayload(
         name: String,
         type: String,

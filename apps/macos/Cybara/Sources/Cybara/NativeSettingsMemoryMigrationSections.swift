@@ -269,8 +269,90 @@ extension NativeSettingsScreen {
                             .onSubmit { saveIndexingSettings() }
                     }
                 }
+
+                dreamingCard
             }
             .nativeSettingsContentLayout()
+        }
+    }
+
+    var dreamingCard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: "moon.stars")
+                        .foregroundStyle(.purple)
+                    Text("Dreaming (Memory Consolidation)")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                    Spacer()
+                    if dreamBusy {
+                        ProgressView().controlSize(.small)
+                    } else if let dreamMessage {
+                        Text(dreamMessage)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.green)
+                    }
+                }
+                Text("Periodically synthesize recent chats into durable long-term memories and skill insights during idle windows.")
+                    .font(.system(size: 11, design: .rounded))
+                    .foregroundStyle(.secondary)
+                toggleRow(
+                    "Enable background dreaming",
+                    detail: "Run scheduled consolidation cycles on the selected provider and model.",
+                    isOn: $dreamEnabled
+                ) {
+                    Task { await saveDreamSettings() }
+                }
+                settingRow("Last dream cycle", dreamLastRunLabel)
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Interval (hours)")
+                            .font(.system(size: 11, design: .rounded))
+                            .foregroundStyle(.secondary)
+                        TextField("24", text: $dreamIntervalHours)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 110)
+                            .onSubmit { Task { await saveDreamSettings() } }
+                    }
+                    if !providers.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Provider")
+                                .font(.system(size: 11, design: .rounded))
+                                .foregroundStyle(.secondary)
+                            Picker("Provider", selection: $dreamProviderId) {
+                                Text("Default").tag("")
+                                ForEach(providers) { provider in
+                                    Text(provider.displayName).tag(provider.id)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
+                    }
+                }
+                TextField(
+                    "Dream model override (optional)",
+                    text: $dreamModel,
+                    prompt: Text("Leave blank to use provider default")
+                )
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { Task { await saveDreamSettings() } }
+                HStack {
+                    Button {
+                        Task { await triggerDreamRun() }
+                    } label: {
+                        Label("Dream Now", systemImage: "sparkles")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(dreamBusy)
+                    Spacer()
+                    Button("Save Dreaming") {
+                        Task { await saveDreamSettings() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(dreamBusy)
+                }
+            }
         }
     }
 
