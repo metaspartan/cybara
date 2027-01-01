@@ -1758,7 +1758,6 @@ export function SessionDetailPanel({
             onPress={() => {
               haptics.select();
               chatScroll.followLatest();
-              scrollRef.current?.scrollToEnd({ animated: true });
             }}
             style={[styles.scrollToBottomButton, { borderColor: `${accentColor}66` }]}
           >
