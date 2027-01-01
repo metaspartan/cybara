@@ -1,5 +1,5 @@
 const providerApiConsoleUrls: Readonly<Record<string, string>> = {
-  atlascloud: "https://www.atlascloud.ai/console",
+  atlascloud: "https://www.atlascloud.ai/console?utm_source=github&utm_medium=link&utm_campaign=cybara",
   cheaperinference: "https://cheaperinference.com",
   martllm: "https://martllm.com/signup?ref=agent:cybara&next=/dashboard/keys",
   hopscotch: "https://platform.hopscotchlabs.ai/keys",
