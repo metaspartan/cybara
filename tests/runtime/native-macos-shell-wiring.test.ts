@@ -1130,6 +1130,7 @@ describe("native macOS shell wiring", () => {
     expect(settingsSource).toContain("static let sidebarGroups");
     expect(settingsSource).toContain('Text("Live Desktop Overlay")');
     expect(settingsSource).toContain("Dual-speed fast / slow collaboration");
+    expect(settingsSource).not.toContain('"mode": "drive"');
     expect(settingsSource).toContain('Text("Dreaming (Memory Consolidation)")');
     expect(settingsSource).toContain('Label("Dream Now", systemImage: "sparkles")');
 

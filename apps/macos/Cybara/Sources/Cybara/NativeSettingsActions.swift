@@ -154,7 +154,6 @@ extension NativeSettingsScreen {
         do {
             let response = try await client.updateLiveOverlaySettings([
                 "enabled": liveOverlayEnabled,
-                "mode": "drive",
                 "fastSlowRoutingEnabled": liveOverlayFastSlowEnabled,
                 "compactByDefault": liveOverlayCompactByDefault,
                 "autoApproveAll": liveOverlayAutoApproveAll,
