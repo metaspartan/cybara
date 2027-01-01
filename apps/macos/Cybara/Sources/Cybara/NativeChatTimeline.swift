@@ -423,7 +423,7 @@ extension ChatScreen {
 
 extension ChatScreen {
     func isLatestClarifiableMessage(_ message: GatewaySessionMessage) -> Bool {
-        guard !isSending, !showWorkingTimeline else { return false }
+        guard !sending, !showWorkingTimeline else { return false }
         return visibleMessages.last?.id == message.id && message.role == "assistant"
     }
 }
