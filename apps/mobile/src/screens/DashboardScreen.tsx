@@ -24,6 +24,7 @@ import { JourneyPanel } from "./dashboardJourneyPanel";
 import { ModelRouterPanel } from "./dashboardModelRouterPanel";
 import { SpeechSettingsPanel } from "./dashboardSpeechSettingsPanel";
 import {
+  memo,
   useEffect,
   useCallback,
   useMemo,
@@ -209,6 +210,12 @@ import {
   reconcileMetricsSnapshot,
   type MetricsSnapshot,
 } from "../lib/metrics";
+import {
+  filterMobileSessions,
+  mobileModuleAccentTone,
+  summarizeMobileSessionFilters,
+  type MobileSessionFilter,
+} from "../lib/sessionFilters";
 import { accentPalette, colors, spacing, type AccentKey } from "../theme/liquidGlass";
 import { styles } from "./dashboardStyles";
 import { Clipboard, ImagePicker } from "../lib/expoNativeModules";
@@ -847,6 +854,29 @@ export function DashboardScreen({
             </Text>
           </View>
         </View>
+        {!detailRoute && activeSessionIds.length > 0 ? (
+          <Pressable
+            accessibilityLabel={`${activeSessionIds.length} active chats`}
+            accessibilityRole="button"
+            onPress={() => {
+              haptics.select();
+              selectTab("sessions");
+            }}
+            style={({ pressed }) => [
+              styles.headerActivePill,
+              {
+                borderColor: `${accentColor}55`,
+                backgroundColor: `${accentColor}16`,
+              },
+              pressed && styles.tilePressed,
+            ]}
+          >
+            <View style={[styles.headerActiveDot, { backgroundColor: colors.green }]} />
+            <Text style={[styles.headerActiveText, { color: accentColor }]}>
+              {activeSessionIds.length} active
+            </Text>
+          </Pressable>
+        ) : null}
         {detailRoute?.kind === "session" && MOBILE_CHAT_DETAIL_CHROME.settingsInHeader ? (
           <Pressable
             accessibilityLabel="Chat settings"
@@ -884,6 +914,8 @@ export function DashboardScreen({
       ) : (
         <ScrollView
           style={styles.scrollArea}
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             styles.content,
             {
@@ -929,6 +961,7 @@ export function DashboardScreen({
               sessions={orderedSessions}
               logs={summary?.logs ?? []}
               systemMonitor={summary?.systemMonitor ?? null}
+              createChat={() => setDetailRoute({ kind: "newChat" })}
               selectTab={selectTab}
               openSurface={openSurface}
               openSession={openSessionRoute}
@@ -1032,8 +1065,12 @@ export function DashboardScreen({
                 accessibilityLabel={label}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
-                onPress={() => selectTab(key)}
-                style={[
+                android_ripple={{ color: `${accentColor}26`, borderless: false }}
+                onPress={() => {
+                  if (!selected) haptics.select();
+                  selectTab(key);
+                }}
+                style={({ pressed }) => [
                   styles.tabItem,
                   selected && [
                     styles.tabItemActive,
@@ -1042,6 +1079,7 @@ export function DashboardScreen({
                       borderColor: `${accentColor}55`,
                     },
                   ],
+                  pressed && !selected && styles.tabItemPressed,
                 ]}
               >
                 <Icon
@@ -1071,6 +1109,7 @@ function OverviewPanel({
   sessions,
   logs,
   systemMonitor,
+  createChat,
   selectTab,
   openSurface,
   openSession,
@@ -1081,10 +1120,13 @@ function OverviewPanel({
   sessions: SessionSummary[];
   logs: ActivitySummary[];
   systemMonitor: SystemMonitorSnapshot | null;
+  createChat: () => void;
   selectTab: (tab: MobileTabKey) => void;
   openSurface: (surface: MobileSurfaceKey) => void;
   openSession: (id: string) => void;
 }) {
+  const cpuPct = monitorPercent(systemMonitor?.cpu.usagePct);
+  const ramPct = monitorPercent(systemMonitor?.memory.usedPct);
   const activityRows =
     sessions.length > 0
       ? sessions.slice(0, 3).map((session) => {
@@ -1117,9 +1159,33 @@ function OverviewPanel({
             <Clock color={colors.textMuted} size={21} strokeWidth={2} />
             <Text style={styles.panelTitle}>Recent activity</Text>
           </View>
-          <Pressable style={styles.smallButton} onPress={() => selectTab("sessions")}>
-            <Text style={[styles.smallButtonText, { color: accentColor }]}>View all</Text>
-          </Pressable>
+          <View style={styles.inlineButtonRow}>
+            <Pressable
+              accessibilityLabel="New chat"
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.quickNewPill,
+                { borderColor: `${accentColor}66`, backgroundColor: `${accentColor}1c` },
+                pressed && styles.tilePressed,
+              ]}
+              onPress={() => {
+                haptics.select();
+                createChat();
+              }}
+            >
+              <Plus color={accentColor} size={14} strokeWidth={2.8} />
+              <Text style={[styles.smallButtonText, { color: accentColor }]}>New</Text>
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [styles.smallButton, pressed && styles.tilePressed]}
+              onPress={() => {
+                haptics.select();
+                selectTab("sessions");
+              }}
+            >
+              <Text style={[styles.smallButtonText, { color: accentColor }]}>View all</Text>
+            </Pressable>
+          </View>
         </View>
         {activityRows.map((row) => (
           <ActivityRow
@@ -1156,15 +1222,56 @@ function OverviewPanel({
         <View style={styles.moduleGrid}>
           {MOBILE_HOME_CHROME.firstManagementSurface === "monitor" ? (
             <Pressable
-              style={[styles.moduleTile, styles.monitorTile, styles.monitorTilePrimary]}
-              onPress={() => openSurface("monitor")}
+              android_ripple={{ color: `${accentColor}22`, borderless: false }}
+              style={({ pressed }) => [
+                styles.moduleTile,
+                styles.monitorTile,
+                styles.monitorTilePrimary,
+                pressed && styles.tilePressed,
+              ]}
+              onPress={() => {
+                haptics.select();
+                openSurface("monitor");
+              }}
             >
-              <View style={styles.moduleIcon}>
-                <Cpu color={colors.text} size={23} strokeWidth={2.1} />
+              <View style={[styles.moduleIcon, { backgroundColor: `${accentColor}1c` }]}>
+                <Cpu color={accentColor} size={23} strokeWidth={2.1} />
               </View>
               <View style={styles.monitorText}>
                 <Text style={styles.moduleTitle}>System Monitor</Text>
                 <Text style={styles.moduleDetail}>{monitorOverviewLabel(systemMonitor)}</Text>
+                {systemMonitor ? (
+                  <View style={styles.monitorBarsRow}>
+                    <View style={styles.monitorMiniStat}>
+                      <Text style={styles.monitorMiniLabel}>CPU {Math.round(cpuPct)}%</Text>
+                      <View style={styles.monitorMiniTrack}>
+                        <View
+                          style={[
+                            styles.monitorMiniFill,
+                            {
+                              width: `${Math.max(4, cpuPct)}%`,
+                              backgroundColor: cpuPct > 80 ? colors.amber : accentColor,
+                            },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                    <View style={styles.monitorMiniStat}>
+                      <Text style={styles.monitorMiniLabel}>RAM {Math.round(ramPct)}%</Text>
+                      <View style={styles.monitorMiniTrack}>
+                        <View
+                          style={[
+                            styles.monitorMiniFill,
+                            {
+                              width: `${Math.max(4, ramPct)}%`,
+                              backgroundColor: ramPct > 85 ? colors.amber : colors.green,
+                            },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
               </View>
               <ChevronRight color={colors.textMuted} size={20} strokeWidth={2} />
             </Pressable>
@@ -1172,8 +1279,13 @@ function OverviewPanel({
           {modules.slice(0, 9).map((module) => (
             <ModuleTile
               key={module.key}
+              accentColor={accentColor}
               module={module}
-              onPress={() => (module.surface ? openSurface(module.surface) : selectTab(module.tab))}
+              onPress={() => {
+                haptics.select();
+                if (module.surface) openSurface(module.surface);
+                else selectTab(module.tab);
+              }}
             />
           ))}
         </View>
@@ -1182,23 +1294,45 @@ function OverviewPanel({
   );
 }
 
-function ModuleTile({ module, onPress }: { module: ModuleCard; onPress: () => void }) {
+const ModuleTile = memo(function ModuleTile({
+  accentColor,
+  module,
+  onPress,
+}: {
+  accentColor: string;
+  module: ModuleCard;
+  onPress: () => void;
+}) {
   const { Icon } = module;
+  const tone = mobileModuleAccentTone(module.surface, accentColor, colors);
   return (
-    <Pressable style={styles.moduleTile} onPress={onPress}>
-      <View style={styles.moduleIcon}>
-        <Icon color={colors.text} size={23} strokeWidth={2.1} />
+    <Pressable
+      android_ripple={{ color: `${tone}22`, borderless: false }}
+      style={({ pressed }) => [styles.moduleTile, pressed && styles.tilePressed]}
+      onPress={onPress}
+    >
+      <View style={styles.moduleTopRow}>
+        <View style={[styles.moduleIcon, { backgroundColor: `${tone}1a` }]}>
+          <Icon color={tone} size={22} strokeWidth={2.1} />
+        </View>
+        {module.value ? (
+          <View style={[styles.moduleCountBadge, { borderColor: `${tone}40` }]}>
+            <Text style={[styles.moduleCountText, { color: tone }]}>{module.value}</Text>
+          </View>
+        ) : null}
       </View>
       <View style={styles.moduleText}>
         <Text style={styles.moduleTitle}>{module.label}</Text>
-        <Text style={styles.moduleDetail}>{module.detail}</Text>
+        <Text numberOfLines={1} style={styles.moduleDetail}>
+          {module.detail}
+        </Text>
       </View>
-      <ChevronRight color={colors.text} size={21} strokeWidth={2.1} />
+      <ChevronRight color={colors.textMuted} size={18} strokeWidth={2.1} />
     </Pressable>
   );
-}
+});
 
-function ActivityRow({
+const ActivityRow = memo(function ActivityRow({
   Icon,
   title,
   detail,
@@ -1213,12 +1347,46 @@ function ActivityRow({
   tone: string;
   onPress?: () => void;
 }) {
-  const Container = onPress ? Pressable : View;
+  if (onPress) {
+    return (
+      <Pressable
+        android_ripple={{ color: `${tone}1f`, borderless: false }}
+        style={({ pressed }) => [styles.activityRow, pressed && styles.rowPressed]}
+        onPress={() => {
+          haptics.select();
+          onPress();
+        }}
+      >
+        <View style={[styles.activityDot, { backgroundColor: tone }]} />
+        <View style={[styles.activityIcon, { backgroundColor: `${tone}16` }]}>
+          <Icon color={tone} size={20} strokeWidth={2.1} />
+        </View>
+        <View style={styles.activityText}>
+          <Text
+            ellipsizeMode="tail"
+            numberOfLines={MOBILE_RECENT_ACTIVITY_CHROME.truncateTitles ? 1 : undefined}
+            style={styles.activityTitle}
+          >
+            {title}
+          </Text>
+          <Text ellipsizeMode="tail" numberOfLines={1} style={styles.activityDetail}>
+            {detail}
+          </Text>
+        </View>
+        <View
+          style={[styles.statePill, { borderColor: `${tone}55`, backgroundColor: `${tone}17` }]}
+        >
+          <Text style={[styles.stateText, { color: tone }]}>{state}</Text>
+        </View>
+        <ChevronRight color={colors.textMuted} size={20} strokeWidth={2} />
+      </Pressable>
+    );
+  }
   return (
-    <Container style={styles.activityRow} onPress={onPress}>
+    <View style={styles.activityRow}>
       <View style={[styles.activityDot, { backgroundColor: tone }]} />
       <View style={styles.activityIcon}>
-        <Icon color={colors.text} size={21} strokeWidth={2.1} />
+        <Icon color={colors.text} size={20} strokeWidth={2.1} />
       </View>
       <View style={styles.activityText}>
         <Text
@@ -1235,10 +1403,9 @@ function ActivityRow({
       <View style={[styles.statePill, { borderColor: `${tone}55`, backgroundColor: `${tone}17` }]}>
         <Text style={[styles.stateText, { color: tone }]}>{state}</Text>
       </View>
-      {onPress ? <ChevronRight color={colors.textMuted} size={20} strokeWidth={2} /> : null}
-    </Container>
+    </View>
   );
-}
+});
 
 function SessionsPanel({
   accentColor,
@@ -1264,6 +1431,7 @@ function SessionsPanel({
   sessionPageError: string | null;
 }) {
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<MobileSessionFilter>("all");
   const [visibleCount, setVisibleCount] = useState(20);
   const runDelete = async (session: SessionSummary) => {
     try {
@@ -1305,19 +1473,24 @@ function SessionsPanel({
   const endpoint = summary?.availability.sessions;
   const totalChats = summary?.sessionTotal ?? sessions.length;
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredSessions = normalizedQuery
-    ? sessions.filter((session) =>
-        [
-          mobileSessionTitle(session),
-          sessionProviderModelLabel(session),
-          session.last_message?.content ?? "",
-        ].some((value) => value.toLowerCase().includes(normalizedQuery))
-      )
-    : sessions;
+  const filterCounts = useMemo(
+    () => summarizeMobileSessionFilters(sessions, activeSessionIds),
+    [activeSessionIds, sessions]
+  );
+  const filteredSessions = useMemo(
+    () => filterMobileSessions(sessions, { filter, query, activeSessionIds }),
+    [activeSessionIds, filter, query, sessions]
+  );
   const visibleSessionCount = Math.min(filteredSessions.length, visibleCount);
   const hasMoreLoadedSessions = visibleSessionCount < filteredSessions.length;
   const hasMoreRemoteSessions = sessions.length < totalChats;
   const pageDetail = totalChats > visibleSessionCount ? `showing ${visibleSessionCount}` : "total";
+
+  const filterChips: Array<{ key: MobileSessionFilter; label: string; count: number }> = [
+    { key: "all", label: "All", count: filterCounts.all },
+    { key: "active", label: "Active", count: filterCounts.active },
+    { key: "pinned", label: "Pinned", count: filterCounts.pinned },
+  ];
 
   return (
     <StableDetailPanel>
@@ -1386,11 +1559,44 @@ function SessionsPanel({
           </Pressable>
         ) : null}
       </View>
+      <View style={styles.sessionFilterRow}>
+        {filterChips.map((chip) => {
+          const selected = filter === chip.key;
+          return (
+            <Pressable
+              key={chip.key}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              style={({ pressed }) => [
+                styles.sessionFilterChip,
+                selected && {
+                  backgroundColor: `${accentColor}20`,
+                  borderColor: `${accentColor}70`,
+                },
+                pressed && styles.tilePressed,
+              ]}
+              onPress={() => {
+                haptics.select();
+                setFilter(chip.key);
+                setVisibleCount(20);
+              }}
+            >
+              <Text style={[styles.sessionFilterText, selected && { color: accentColor }]}>
+                {chip.label} ({chip.count})
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       {filteredSessions.slice(0, visibleSessionCount).map((session) => (
         <Pressable
           key={session.id}
-          style={styles.listRow}
-          onPress={() => openSession(session.id)}
+          android_ripple={{ color: `${accentColor}1c`, borderless: false }}
+          style={({ pressed }) => [styles.listRow, pressed && styles.rowPressed]}
+          onPress={() => {
+            haptics.select();
+            openSession(session.id);
+          }}
           onLongPress={() => confirmDeleteSession(session)}
           accessibilityHint="Long press to delete"
         >
@@ -1446,8 +1652,15 @@ function SessionsPanel({
         </Pressable>
       ) : null}
       {sessionPageError ? <Text style={styles.errorText}>{sessionPageError}</Text> : null}
-      {normalizedQuery && filteredSessions.length === 0 ? (
-        <EmptyState label="No matching chats" detail="Try another title, model, or message." />
+      {(normalizedQuery || filter !== "all") && filteredSessions.length === 0 ? (
+        <EmptyState
+          label="No matching chats"
+          detail={
+            filter !== "all"
+              ? `No ${filter} chats right now.`
+              : "Try another title, model, or message."
+          }
+        />
       ) : null}
       {sessions.length === 0 ? (
         !summary ? (

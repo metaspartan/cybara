@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import type { BarcodeScanningResult } from "expo-camera";
 import {
   Alert,
   Image,
   PermissionsAndroid,
   Platform,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -25,7 +27,8 @@ import {
   type AndroidLanAccessRuntime,
   type AndroidLanPermissionName,
 } from "../lib/androidLanAccess";
-import { Camera, CameraView } from "../lib/expoNativeModules";
+import { Camera, CameraView, Clipboard } from "../lib/expoNativeModules";
+import { haptics } from "../lib/haptics";
 import { useMobileI18n } from "../i18n";
 import { colors, radius, spacing, subscribeColors, typography } from "../theme/liquidGlass";
 import cybaraLogo from "../../assets/cybara.png";
@@ -74,8 +77,11 @@ export function ConnectScreen({
   const [connectBusy, setConnectBusy] = useState(false);
   const [connectStatus, setConnectStatus] = useState("");
   const [connectError, setConnectError] = useState("");
+  const [pastedHint, setPastedHint] = useState(false);
   const mountedRef = useRef(true);
   const scanLockRef = useRef(false);
+  const baseUrlInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const apiKeyInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const { t } = useMobileI18n();
 
   useEffect(
@@ -198,8 +204,29 @@ export function ConnectScreen({
     }
   };
 
+  const pastePayloadFromClipboard = async () => {
+    try {
+      const text = (await Clipboard.getStringAsync()).trim();
+      if (!text) return;
+      haptics.select();
+      setPayload(text);
+      setConnectError("");
+      setPastedHint(true);
+      setTimeout(() => {
+        if (mountedRef.current) setPastedHint(false);
+      }, 1800);
+    } catch {
+      void 0;
+    }
+  };
+
   return (
-    <View style={styles.wrap}>
+    <ScrollView
+      contentContainerStyle={styles.wrap}
+      keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.brand}>
         <View style={styles.logoMark}>
           <Image accessibilityIgnoresInvertColors source={cybaraLogo} style={styles.logoImage} />
@@ -210,7 +237,18 @@ export function ConnectScreen({
         </View>
       </View>
       <GlassPanel elevated style={styles.card}>
-        <Text style={styles.cardTitle}>{t("connect.quick")}</Text>
+        <View style={styles.cardHeaderRow}>
+          <Text style={styles.cardTitle}>{t("connect.quick")}</Text>
+          <Pressable
+            accessibilityLabel="Paste pairing payload"
+            accessibilityRole="button"
+            disabled={connectBusy}
+            onPress={() => void pastePayloadFromClipboard()}
+            style={({ pressed }) => [styles.pasteChip, pressed && styles.pasteChipPressed]}
+          >
+            <Text style={styles.pasteChipText}>{pastedHint ? "Pasted" : "Paste"}</Text>
+          </Pressable>
+        </View>
         <Text style={styles.help}>{t("connect.quickHelp")}</Text>
         <GlassButton
           label={t("action.scanQr")}
@@ -246,7 +284,11 @@ export function ConnectScreen({
           onPress={connectPayload}
           disabled={connectBusy}
         />
-        {connectError ? <Text style={styles.errorText}>{connectError}</Text> : null}
+        {connectError ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>{connectError}</Text>
+          </View>
+        ) : null}
         {scannerOpen ? (
           <GlassButton
             label={t("connect.cancelScan")}
@@ -267,23 +309,34 @@ export function ConnectScreen({
           onChangeText={setName}
           placeholder={t("connect.deviceName")}
           placeholderTextColor={colors.textDim}
+          returnKeyType="next"
+          onSubmitEditing={() => baseUrlInputRef.current?.focus()}
           style={styles.input}
         />
         <TextInput
+          ref={baseUrlInputRef}
           value={baseUrl}
           onChangeText={setBaseUrl}
           autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
           placeholder="http://192.168.1.20:4269"
           placeholderTextColor={colors.textDim}
+          returnKeyType="next"
+          onSubmitEditing={() => apiKeyInputRef.current?.focus()}
           style={styles.input}
         />
         <TextInput
+          ref={apiKeyInputRef}
           value={apiKey}
           onChangeText={setApiKey}
           autoCapitalize="none"
+          autoCorrect={false}
           secureTextEntry
           placeholder={t("connect.apiKey")}
           placeholderTextColor={colors.textDim}
+          returnKeyType="done"
+          onSubmitEditing={() => void connectManual()}
           style={styles.input}
         />
         <GlassButton
@@ -293,7 +346,7 @@ export function ConnectScreen({
           disabled={connectBusy}
         />
       </GlassPanel>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -301,7 +354,42 @@ const makeStyles = () =>
   StyleSheet.create({
     wrap: {
       gap: spacing.md,
+      paddingBottom: spacing.xxl,
       paddingHorizontal: spacing.lg,
+    },
+    cardHeaderRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      gap: spacing.sm,
+    },
+    pasteChip: {
+      alignItems: "center",
+      backgroundColor: colors.softCyan,
+      borderColor: colors.softCyanBorder,
+      borderRadius: 999,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 30,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 4,
+    },
+    pasteChipPressed: {
+      opacity: 0.72,
+    },
+    pasteChipText: {
+      color: colors.cyan,
+      fontSize: typography.tiny,
+      fontWeight: "800",
+      textTransform: "uppercase",
+    },
+    errorBanner: {
+      backgroundColor: colors.softRed,
+      borderColor: colors.softRedBorder,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
     },
     brand: {
       alignItems: "center",

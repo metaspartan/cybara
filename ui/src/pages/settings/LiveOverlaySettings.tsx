@@ -24,6 +24,7 @@ import {
   RotateCw,
   Save,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import { LiveOverlayToggles } from "./LiveOverlayToggles";
 import { type ReactElement, useCallback, useEffect, useState } from "react";
@@ -469,6 +470,61 @@ export function LiveOverlaySettings(): ReactElement {
                 ))}
               </Select>
             </label>
+          )}
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-subtle)] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Zap className="h-4 w-4 text-amber-400" />
+              <div>
+                <div className="text-sm font-medium text-[var(--text-primary)]">
+                  Dual-Speed Fast / Slow Collaboration
+                </div>
+                <div className="text-xs text-[var(--text-muted)]">
+                  Executes direct UI actions on a single-pass fast policy without reasoning overhead
+                  and escalates complex or stalled steps to the slow planner with plan handover.
+                </div>
+              </div>
+            </div>
+            <Switch
+              checked={draft.fastSlowRoutingEnabled}
+              onChange={(fastSlowRoutingEnabled) => updateDraft({ fastSlowRoutingEnabled })}
+            />
+          </div>
+
+          {draft.fastSlowRoutingEnabled && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="grid gap-1.5">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  Dedicated Fast Policy Provider (Optional)
+                </span>
+                <Select
+                  value={draft.fastPolicyProviderId}
+                  onChange={(fastPolicyProviderId) => updateDraft({ fastPolicyProviderId })}
+                  aria-label="Overlay fast policy provider"
+                >
+                  <option value="">Reuse Primary Planner Provider (Zero-Thinking Mode)</option>
+                  {data.providers.map((provider) => (
+                    <option key={provider.id} value={provider.id}>
+                      {provider.name} ({provider.provider})
+                    </option>
+                  ))}
+                </Select>
+              </label>
+
+              <label className="grid gap-1.5">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  Fast Action Model ID (Optional)
+                </span>
+                <Input
+                  value={draft.fastPolicyModel}
+                  onChange={(event) => updateDraft({ fastPolicyModel: event.target.value })}
+                  placeholder="Leave blank to reuse planner model with fast mode"
+                  aria-label="Overlay fast policy model"
+                />
+              </label>
+            </div>
           )}
         </div>
 

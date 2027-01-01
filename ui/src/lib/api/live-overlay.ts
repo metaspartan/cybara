@@ -20,6 +20,9 @@ export interface LiveOverlaySettingsData {
   plannerAgentId: string;
   plannerProviderId: string;
   plannerModel: string;
+  fastSlowRoutingEnabled: boolean;
+  fastPolicyProviderId: string;
+  fastPolicyModel: string;
   voiceInputEnabled: boolean;
   handsFreeEnabled: boolean;
   speakReplies: boolean;
@@ -141,6 +144,10 @@ export interface OverlayTurnRecord {
   actions: OverlayPlannedAction[];
   annotations?: OverlayAnnotation[];
   roundsExecuted?: number;
+  speedProfile?: "fast" | "slow" | "hybrid";
+  fastRounds?: number;
+  slowRounds?: number;
+  activePlan?: string[];
   screenshotPath?: string;
   screenshotWidth?: number;
   screenshotHeight?: number;

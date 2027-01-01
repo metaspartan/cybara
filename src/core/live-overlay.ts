@@ -13,11 +13,24 @@ import {
 } from "./decisions/registry";
 import type { DecisionBatch } from "./decisions/types";
 import {
+  matchInstantOverlayCommand,
+  matchOverlayVoiceConfirmation,
+  RISKY_TEXT_PATTERN,
+} from "./live-overlay-commands";
+import {
   createLiveOverlaySseStream,
   frameToPushPayload,
   liveOverlaySubscriberCount,
   publishLiveOverlayEvent,
 } from "./live-overlay-events";
+import {
+  advanceActivePlan,
+  buildFastActionPrompt,
+  decideRoundPolicySpeed,
+  summarizeTurnSpeedProfile,
+  type OverlayPolicySpeed,
+  type OverlayTurnSpeedProfile,
+} from "./live-overlay-fast-slow";
 import {
   buildOverlayPlannerPrompt,
   parsePlannerOutputWithScale,
@@ -32,6 +45,8 @@ import {
   type LiveStreamStatusSnapshot,
 } from "./live-overlay-stream";
 import { providerManager } from "./providers";
+
+export { matchInstantOverlayCommand, matchOverlayVoiceConfirmation };
 
 export type LiveOverlayMode = "dry-run" | "guide" | "drive";
 export type LiveOverlayPlannerSource = "provider" | "agent";
@@ -52,6 +67,9 @@ export interface LiveOverlaySettings {
   plannerAgentId: string;
   plannerProviderId: string;
   plannerModel: string;
+  fastSlowRoutingEnabled: boolean;
+  fastPolicyProviderId: string;
+  fastPolicyModel: string;
   voiceInputEnabled: boolean;
   handsFreeEnabled: boolean;
   speakReplies: boolean;
@@ -157,6 +175,10 @@ export interface OverlayTurnRecord {
   actions: OverlayPlannedAction[];
   annotations?: OverlayAnnotation[];
   roundsExecuted?: number;
+  speedProfile?: OverlayTurnSpeedProfile;
+  fastRounds?: number;
+  slowRounds?: number;
+  activePlan?: string[];
   screenshotPath?: string;
   screenshotWidth?: number;
   screenshotHeight?: number;
@@ -202,6 +224,9 @@ export const DEFAULT_LIVE_OVERLAY_SETTINGS: LiveOverlaySettings = {
   plannerAgentId: "",
   plannerProviderId: "",
   plannerModel: "",
+  fastSlowRoutingEnabled: true,
+  fastPolicyProviderId: "",
+  fastPolicyModel: "",
   voiceInputEnabled: true,
   handsFreeEnabled: false,
   speakReplies: false,
@@ -259,9 +284,6 @@ function emitCanvasOverlayUpdate(): void {
     ts: Date.now(),
   });
 }
-
-const RISKY_TEXT_PATTERN =
-  /\b(send|email|submit|delete|remove|erase|rm\s+-rf|purchase|buy|pay|checkout|transfer|wire|password|secret|token|credential|api[\s_-]?key|format\s+disk|shutdown|reboot)\b/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -326,6 +348,13 @@ export function getLiveOverlaySettings(): LiveOverlaySettings {
     plannerProviderId:
       typeof raw.plannerProviderId === "string" ? raw.plannerProviderId.trim() : "",
     plannerModel: typeof raw.plannerModel === "string" ? raw.plannerModel.trim() : "",
+    fastSlowRoutingEnabled:
+      typeof raw.fastSlowRoutingEnabled === "boolean"
+        ? raw.fastSlowRoutingEnabled
+        : DEFAULT_LIVE_OVERLAY_SETTINGS.fastSlowRoutingEnabled,
+    fastPolicyProviderId:
+      typeof raw.fastPolicyProviderId === "string" ? raw.fastPolicyProviderId.trim() : "",
+    fastPolicyModel: typeof raw.fastPolicyModel === "string" ? raw.fastPolicyModel.trim() : "",
     voiceInputEnabled:
       typeof raw.voiceInputEnabled === "boolean"
         ? raw.voiceInputEnabled
@@ -406,6 +435,18 @@ export function updateLiveOverlaySettings(patch: unknown): LiveOverlaySettings {
         : current.plannerProviderId,
     plannerModel:
       typeof data.plannerModel === "string" ? data.plannerModel.trim() : current.plannerModel,
+    fastSlowRoutingEnabled:
+      typeof data.fastSlowRoutingEnabled === "boolean"
+        ? data.fastSlowRoutingEnabled
+        : current.fastSlowRoutingEnabled,
+    fastPolicyProviderId:
+      typeof data.fastPolicyProviderId === "string"
+        ? data.fastPolicyProviderId.trim()
+        : current.fastPolicyProviderId,
+    fastPolicyModel:
+      typeof data.fastPolicyModel === "string"
+        ? data.fastPolicyModel.trim()
+        : current.fastPolicyModel,
     voiceInputEnabled:
       typeof data.voiceInputEnabled === "boolean"
         ? data.voiceInputEnabled
@@ -451,281 +492,6 @@ export function updateLiveOverlaySettings(patch: unknown): LiveOverlaySettings {
   };
   config.set(LIVE_OVERLAY_CONFIG_KEY, next);
   return next;
-}
-
-export function matchOverlayVoiceConfirmation(utterance: string): "approve" | "cancel" | null {
-  const cleaned = utterance
-    .trim()
-    .toLowerCase()
-    .replace(/[.!?,]+$/g, "")
-    .trim();
-  if (!cleaned) return null;
-  if (
-    /^(yes|yeah|yep|confirm|confirmed|approve|approved|proceed|go ahead|do it|run it|ok|okay)$/.test(
-      cleaned
-    )
-  ) {
-    return "approve";
-  }
-  if (/^(no|nope|cancel|abort|deny|reject|stop|don't|do not|never mind|nevermind)$/.test(cleaned)) {
-    return "cancel";
-  }
-  return null;
-}
-
-export function matchInstantOverlayCommand(utterance: string): {
-  reply: string;
-  actions: OverlayPlannedAction[];
-  isStop?: boolean;
-  settingsPatch?: Partial<LiveOverlaySettings>;
-} | null {
-  const normalized = utterance.trim();
-  const lower = normalized
-    .toLowerCase()
-    .replace(/[.!?]+$/g, "")
-    .trim();
-  if (!lower) return null;
-
-  if (/^(stop|cancel|abort|halt|never mind|nevermind)$/.test(lower)) {
-    return {
-      reply: "Stopped active overlay actions.",
-      actions: [],
-      isStop: true,
-    };
-  }
-
-  if (/^(switch to |enable )?drive mode$/.test(lower)) {
-    return {
-      reply: "Switched to Drive mode.",
-      actions: [],
-      settingsPatch: { mode: "drive" },
-    };
-  }
-  if (/^(always approve|enable auto[- ]?approve|turn on auto[- ]?approve)$/.test(lower)) {
-    return {
-      reply: "Auto-approve enabled for all overlay actions.",
-      actions: [],
-      settingsPatch: { autoApproveAll: true },
-    };
-  }
-  if (/^(require confirmation|disable auto[- ]?approve|turn off auto[- ]?approve)$/.test(lower)) {
-    return {
-      reply: "Safety confirmations re-enabled.",
-      actions: [],
-      settingsPatch: { autoApproveAll: false },
-    };
-  }
-
-  const mod = process.platform === "darwin" ? "Meta" : "Control";
-
-  const simpleShortcuts: Record<
-    string,
-    { reply: string; label: string; keys: string[]; risky?: boolean }
-  > = {
-    "new tab": { reply: "Opening a new tab.", label: "New tab", keys: [mod, "t"] },
-    "close tab": { reply: "Closing current tab.", label: "Close tab", keys: [mod, "w"] },
-    "reopen tab": {
-      reply: "Reopening closed tab.",
-      label: "Reopen tab",
-      keys: [mod, "Shift", "t"],
-    },
-    "go back": {
-      reply: "Navigating back.",
-      label: "Navigate back",
-      keys: process.platform === "darwin" ? ["Meta", "BracketLeft"] : ["Alt", "ArrowLeft"],
-    },
-    "go forward": {
-      reply: "Navigating forward.",
-      label: "Navigate forward",
-      keys: process.platform === "darwin" ? ["Meta", "BracketRight"] : ["Alt", "ArrowRight"],
-    },
-    refresh: { reply: "Refreshing page.", label: "Refresh", keys: [mod, "r"] },
-    reload: { reply: "Reloading page.", label: "Reload", keys: [mod, "r"] },
-    "reset zoom": { reply: "Resetting zoom.", label: "Reset zoom", keys: [mod, "0"] },
-    copy: { reply: "Copied selection.", label: "Copy", keys: [mod, "c"] },
-    paste: { reply: "Pasted clipboard.", label: "Paste", keys: [mod, "v"] },
-    cut: { reply: "Cut selection.", label: "Cut", keys: [mod, "x"] },
-    "select all": { reply: "Selected all.", label: "Select all", keys: [mod, "a"] },
-    undo: { reply: "Undid last action.", label: "Undo", keys: [mod, "z"] },
-    redo: { reply: "Redid action.", label: "Redo", keys: [mod, "Shift", "z"] },
-    save: { reply: "Saved.", label: "Save", keys: [mod, "s"] },
-    find: { reply: "Opened find bar.", label: "Find", keys: [mod, "f"] },
-    "switch app": {
-      reply: "Switching application.",
-      label: "Switch app",
-      keys: process.platform === "darwin" ? ["Meta", "Tab"] : ["Alt", "Tab"],
-    },
-    "switch window": {
-      reply: "Switching window.",
-      label: "Switch window",
-      keys: process.platform === "darwin" ? ["Meta", "Tab"] : ["Alt", "Tab"],
-    },
-    "scroll to top": {
-      reply: "Scrolling to top.",
-      label: "Scroll to top",
-      keys: process.platform === "darwin" ? ["Meta", "ArrowUp"] : ["Control", "Home"],
-    },
-    "scroll to bottom": {
-      reply: "Scrolling to bottom.",
-      label: "Scroll to bottom",
-      keys: process.platform === "darwin" ? ["Meta", "ArrowDown"] : ["Control", "End"],
-    },
-    "page down": { reply: "Paging down.", label: "Page Down", keys: ["PageDown"] },
-    "page up": { reply: "Paging up.", label: "Page Up", keys: ["PageUp"] },
-  };
-  const shortcut = simpleShortcuts[lower];
-  if (shortcut) {
-    return {
-      reply: shortcut.reply,
-      actions: [
-        {
-          action: "key",
-          label: shortcut.label,
-          keys: shortcut.keys,
-          risky: shortcut.risky === true,
-          source: "instant",
-          status: "planned",
-        },
-      ],
-    };
-  }
-
-  const scrollMatch = lower.match(/^scroll\s+(up|down|left|right)(?:\s+(\d+))?$/);
-  if (scrollMatch?.[1]) {
-    const direction = scrollMatch[1] as "up" | "down" | "left" | "right";
-    const amount = scrollMatch[2]
-      ? Math.max(1, Math.min(20, Number.parseInt(scrollMatch[2], 10)))
-      : 5;
-    return {
-      reply: `Scrolling ${direction}.`,
-      actions: [
-        {
-          action: "scroll",
-          label: `Scroll ${direction} (${amount})`,
-          direction,
-          amount,
-          source: "instant",
-          status: "planned",
-        },
-      ],
-    };
-  }
-
-  if (lower === "next tab") {
-    return {
-      reply: "Switching to the next tab.",
-      actions: [
-        {
-          action: "key",
-          label: "Press Ctrl+Tab",
-          keys: ["Control", "Tab"],
-          source: "instant",
-          status: "planned",
-        },
-      ],
-    };
-  }
-
-  if (lower === "previous tab" || lower === "prev tab") {
-    return {
-      reply: "Switching to the previous tab.",
-      actions: [
-        {
-          action: "key",
-          label: "Press Ctrl+Shift+Tab",
-          keys: ["Control", "Shift", "Tab"],
-          source: "instant",
-          status: "planned",
-        },
-      ],
-    };
-  }
-
-  if (lower === "zoom in") {
-    return {
-      reply: "Zooming in.",
-      actions: [
-        {
-          action: "key",
-          label: "Zoom in",
-          keys: [process.platform === "darwin" ? "Meta" : "Control", "Equal"],
-          source: "instant",
-          status: "planned",
-        },
-      ],
-    };
-  }
-
-  if (lower === "zoom out") {
-    return {
-      reply: "Zooming out.",
-      actions: [
-        {
-          action: "key",
-          label: "Zoom out",
-          keys: [process.platform === "darwin" ? "Meta" : "Control", "Minus"],
-          source: "instant",
-          status: "planned",
-        },
-      ],
-    };
-  }
-
-  const pressMatch = normalized.match(/^press\s+([a-zA-Z0-9+_ -]{1,40})$/i);
-  if (pressMatch?.[1]) {
-    const parts = pressMatch[1]
-      .split("+")
-      .map((part) => part.trim())
-      .filter(Boolean);
-    if (parts.length > 1) {
-      return {
-        reply: `Pressing ${parts.join("+")}.`,
-        actions: [
-          {
-            action: "key",
-            label: `Press ${parts.join("+")}`,
-            keys: parts,
-            source: "instant",
-            status: "planned",
-          },
-        ],
-      };
-    }
-    if (parts[0]) {
-      return {
-        reply: `Pressing ${parts[0]}.`,
-        actions: [
-          {
-            action: "key",
-            label: `Press ${parts[0]}`,
-            key: parts[0],
-            source: "instant",
-            status: "planned",
-          },
-        ],
-      };
-    }
-  }
-
-  const typeMatch = normalized.match(/^type\s+(.+)$/i);
-  if (typeMatch?.[1]) {
-    const textToType = typeMatch[1];
-    return {
-      reply: `Typing "${textToType.slice(0, 60)}".`,
-      actions: [
-        {
-          action: "type",
-          label: `Type "${textToType.slice(0, 48)}"`,
-          text: textToType,
-          risky: RISKY_TEXT_PATTERN.test(textToType),
-          source: "instant",
-          status: "planned",
-        },
-      ],
-    };
-  }
-
-  return null;
 }
 
 export function assessOverlayActionRisk(
@@ -921,7 +687,10 @@ async function captureOverlayScreen(
   }
 }
 
-function resolvePlannerTarget(settings: LiveOverlaySettings): {
+function resolvePlannerTarget(
+  settings: LiveOverlaySettings,
+  speed: OverlayPolicySpeed = "slow"
+): {
   agentId: string;
   providerId?: string;
   model?: string;
@@ -933,6 +702,27 @@ function resolvePlannerTarget(settings: LiveOverlaySettings): {
   const fallbackAgent = agents.find((agent) => agent.type === "main") ?? agents[0];
   if (!fallbackAgent) {
     throw new Error("No Cybara agent is configured to run Live Overlay planning.");
+  }
+
+  if (speed === "fast" && (settings.fastPolicyProviderId || settings.fastPolicyModel)) {
+    const fastProvider =
+      (settings.fastPolicyProviderId
+        ? providers.find((item) => item.id === settings.fastPolicyProviderId)
+        : undefined) ??
+      (settings.plannerProviderId
+        ? providers.find((item) => item.id === settings.plannerProviderId)
+        : undefined) ??
+      providers.find((item) => Boolean(item.is_default)) ??
+      providers[0];
+    const fastModel =
+      settings.fastPolicyModel || settings.plannerModel || fallbackAgent.model || "default";
+    return {
+      agentId: fallbackAgent.id,
+      providerId: fastProvider?.id,
+      model: fastModel,
+      providerName: fastProvider?.name || fallbackAgent.provider || "Default provider",
+      modelLabel: fastModel,
+    };
   }
 
   if (settings.plannerSource === "agent" && settings.plannerAgentId) {
@@ -1127,6 +917,10 @@ async function runSinglePlannerRound(input: {
   round: number;
   maxRounds: number;
   previousSteps: string[];
+  activePlan: readonly string[];
+  decision?: OverlayDecisionTelemetry;
+  previousRoundStalled?: boolean;
+  forceSlow?: boolean;
   signal: AbortSignal;
   canStreamExecute?: boolean;
   isActionSafeToStream?: (action: OverlayPlannedAction) => Promise<boolean>;
@@ -1135,6 +929,8 @@ async function runSinglePlannerRound(input: {
   done: boolean;
   actions: OverlayPlannedAction[];
   annotations: OverlayAnnotation[];
+  plan?: string[];
+  speedUsed: OverlayPolicySpeed;
   streamExecutedActions: OverlayPlannedAction[];
   streamExecutionElapsedMs: number;
   unexecutedActions: OverlayPlannedAction[];
@@ -1144,7 +940,17 @@ async function runSinglePlannerRound(input: {
   ttftMs?: number;
   firstActionMs?: number;
 }> {
-  const target = resolvePlannerTarget(input.settings);
+  const route = decideRoundPolicySpeed({
+    utterance: input.utterance,
+    round: input.round,
+    maxRounds: input.maxRounds,
+    fastSlowEnabled: input.settings.fastSlowRoutingEnabled,
+    activePlan: input.activePlan,
+    decision: input.decision,
+    previousRoundStalled: input.previousRoundStalled,
+    forceSlow: input.forceSlow,
+  });
+  const target = resolvePlannerTarget(input.settings, route.speed);
   const started = performance.now();
   const scale: OverlayCoordinateScale | undefined =
     input.screen?.width && input.screen?.height
@@ -1169,13 +975,23 @@ async function runSinglePlannerRound(input: {
   ]
     .filter(Boolean)
     .join("\n\n");
-  const systemPrompt = buildOverlayPlannerPrompt(
-    input.mode,
-    input.settings.maxStepsPerTurn,
-    input.screen,
-    input.round,
-    input.maxRounds
-  );
+  const systemPrompt =
+    route.speed === "fast"
+      ? buildFastActionPrompt(
+          input.mode,
+          input.settings.maxStepsPerTurn,
+          input.screen,
+          input.activePlan,
+          input.round,
+          input.maxRounds
+        )
+      : buildOverlayPlannerPrompt(
+          input.mode,
+          input.settings.maxStepsPerTurn,
+          input.screen,
+          input.round,
+          input.maxRounds
+        );
 
   const liveAnnotations: OverlayAnnotation[] = [];
   const liveTargets: OverlayPlannedAction[] = [];
@@ -1230,6 +1046,9 @@ async function runSinglePlannerRound(input: {
     screenshotBase64: input.screen?.vlmBase64 ?? input.screen?.base64,
     screenshotMimeType: input.screen?.vlmMimeType ?? "image/png",
     maxSteps: input.settings.maxStepsPerTurn,
+    maxTokens: route.maxTokens,
+    temperature: route.temperature,
+    suppressReasoning: route.suppressReasoning,
     scale,
     signal: input.signal,
     onAnnotation: (ann) => {
@@ -1249,11 +1068,22 @@ async function runSinglePlannerRound(input: {
   await streamChain;
 
   if (directStreamed) {
+    if (
+      route.speed === "fast" &&
+      !input.forceSlow &&
+      (directStreamed.parsed.escalate ||
+        (directStreamed.parsed.actions.length === 0 &&
+          streamExecutedActions.length === 0 &&
+          !directStreamed.parsed.done))
+    ) {
+      return runSinglePlannerRound({ ...input, forceSlow: true });
+    }
     const elapsedMs = Math.round(performance.now() - started);
     const remaining =
       directStreamed.streamedCount > 0 ? unexecutedActions : directStreamed.parsed.actions;
     return {
       ...directStreamed.parsed,
+      speedUsed: route.speed,
       streamExecutedActions,
       streamExecutionElapsedMs,
       unexecutedActions: remaining,
@@ -1286,15 +1116,23 @@ async function runSinglePlannerRound(input: {
           useModelRouter: false,
           providerIdOverride: target.providerId,
           modelOverride: target.model,
-          maxOutputTokens: 768,
+          maxOutputTokens: route.maxTokens,
           abortSignal: input.signal,
         }
       )
     ).content ?? "";
   const elapsedMs = Math.round(performance.now() - started);
   const parsed = parsePlannerOutputWithScale(rawReply, input.settings.maxStepsPerTurn, scale);
+  if (
+    route.speed === "fast" &&
+    !input.forceSlow &&
+    (parsed.escalate || (parsed.actions.length === 0 && !parsed.done))
+  ) {
+    return runSinglePlannerRound({ ...input, forceSlow: true });
+  }
   return {
     ...parsed,
+    speedUsed: route.speed,
     streamExecutedActions: [],
     streamExecutionElapsedMs: 0,
     unexecutedActions: parsed.actions,
@@ -1394,6 +1232,9 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
     let capturedScreen: OverlayScreenCapture | null = null;
     const preExecutedActions: OverlayPlannedAction[] = [];
     let preExecutionElapsedMs = 0;
+    let activePlan: string[] = [];
+    let fastRounds = 0;
+    let slowRounds = 0;
 
     if (instant) {
       source = "instant";
@@ -1447,12 +1288,17 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         round: 1,
         maxRounds: currentMaxRounds,
         previousSteps: [],
+        activePlan,
+        decision,
         signal: controller.signal,
         canStreamExecute: mode === "drive",
         isActionSafeToStream,
       });
 
       decision = await decisionPromise;
+      if (plan.speedUsed === "fast") fastRounds += 1;
+      else slowRounds += 1;
+      activePlan = advanceActivePlan(activePlan, plan.streamExecutedActions.length, plan.plan);
       plannerModel = plan.plannerModel;
       plannerProvider = plan.plannerProvider;
       plannerElapsedMs = plan.elapsedMs;
@@ -1613,10 +1459,12 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       currentPhaseDetail = `Verifying screen (${roundsExecuted + 1}/${currentMaxRounds})…`;
       emitOverlayState();
       let nextScreen: OverlayScreenCapture | null = null;
+      let screenStalled = false;
       if (shouldCapture) {
         if (settings.liveStreamEnabled && liveOverlayFrameStream.getStatus().running) {
           const settled = await liveOverlayFrameStream.waitForScreenChange(1_100);
           if (settled?.base64) {
+            screenStalled = !settled.changed;
             nextScreen = {
               filePath: settled.filePath,
               width: settled.width,
@@ -1646,11 +1494,21 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
         round: roundsExecuted + 1,
         maxRounds: currentMaxRounds,
         previousSteps: allExecutedActions.map((item) => item.label),
+        activePlan,
+        decision,
+        previousRoundStalled: screenStalled,
         signal: controller.signal,
         canStreamExecute: mode === "drive",
         isActionSafeToStream: async (action) =>
           !shouldRequireConfirmation([action]).requiresConfirmation,
       });
+      if (nextPlan.speedUsed === "fast") fastRounds += 1;
+      else slowRounds += 1;
+      activePlan = advanceActivePlan(
+        activePlan,
+        nextPlan.streamExecutedActions.length,
+        nextPlan.plan
+      );
       plannerElapsedMs += nextPlan.elapsedMs;
       reply = nextPlan.reply;
       plannerDone = nextPlan.done;
@@ -1735,6 +1593,14 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       actions: allExecutedActions,
       annotations,
       roundsExecuted,
+      ...(fastRounds > 0 || slowRounds > 0
+        ? {
+            speedProfile: summarizeTurnSpeedProfile(fastRounds, slowRounds),
+            fastRounds,
+            slowRounds,
+          }
+        : {}),
+      ...(activePlan.length > 0 ? { activePlan } : {}),
       screenshotPath: lastScreenshotPath,
       screenshotWidth: lastScreenshotWidth,
       screenshotHeight: lastScreenshotHeight,

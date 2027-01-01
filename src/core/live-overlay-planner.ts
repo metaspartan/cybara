@@ -19,6 +19,9 @@ interface ParsedPlannerResult {
   done: boolean;
   actions: OverlayPlannedAction[];
   annotations: OverlayAnnotation[];
+  plan?: string[];
+  escalate?: boolean;
+  escalateReason?: string;
 }
 
 interface StreamingPlannerCallResult {
@@ -192,6 +195,9 @@ export function parsePlannerOutputWithScale(
   if (ndjsonLines.length >= 1) {
     const actions: OverlayPlannedAction[] = [];
     const annotations: OverlayAnnotation[] = [];
+    let plan: string[] | undefined;
+    let escalate = false;
+    let escalateReason: string | undefined;
     let reply = "";
     let done = true;
     let matchedNdjson = false;
@@ -200,6 +206,25 @@ export function parsePlannerOutputWithScale(
       try {
         const parsed = JSON.parse(line) as unknown;
         if (!isRecord(parsed)) continue;
+        if (parsed.type === "escalate") {
+          escalate = true;
+          if (typeof parsed.reason === "string" && parsed.reason.trim()) {
+            escalateReason = parsed.reason.trim();
+          }
+          matchedNdjson = true;
+          continue;
+        }
+        if (parsed.type === "plan" && Array.isArray(parsed.steps)) {
+          const steps = parsed.steps
+            .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+            .map((s) => s.trim())
+            .slice(0, 6);
+          if (steps.length > 0) {
+            plan = steps;
+            matchedNdjson = true;
+          }
+          continue;
+        }
         if (parsed.type === "action" && actions.length < maxSteps) {
           const normalized = normalizePlannedAction(parsed, scale);
           if (normalized) {
@@ -223,6 +248,13 @@ export function parsePlannerOutputWithScale(
           if (typeof parsed.done === "boolean") {
             done = parsed.done;
           }
+          if (Array.isArray(parsed.plan)) {
+            const steps = parsed.plan
+              .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+              .map((s) => s.trim())
+              .slice(0, 6);
+            if (steps.length > 0) plan = steps;
+          }
           matchedNdjson = true;
         }
       } catch {
@@ -236,6 +268,8 @@ export function parsePlannerOutputWithScale(
         done,
         actions,
         annotations,
+        ...(plan ? { plan } : {}),
+        ...(escalate ? { escalate: true, escalateReason } : {}),
       };
     }
   }
@@ -265,7 +299,25 @@ export function parsePlannerOutputWithScale(
           if (normalized) annotations.push(normalized);
         }
         const done = typeof parsed.done === "boolean" ? parsed.done : true;
-        return { reply, done, actions, annotations };
+        const plan = Array.isArray(parsed.plan)
+          ? parsed.plan
+              .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+              .map((s) => s.trim())
+              .slice(0, 6)
+          : undefined;
+        const escalate = parsed.escalate === true;
+        const escalateReason =
+          typeof parsed.reason === "string" && parsed.reason.trim()
+            ? parsed.reason.trim()
+            : undefined;
+        return {
+          reply,
+          done,
+          actions,
+          annotations,
+          ...(plan && plan.length > 0 ? { plan } : {}),
+          ...(escalate ? { escalate: true, escalateReason } : {}),
+        };
       }
     } catch {
       void 0;
@@ -289,6 +341,9 @@ export class IncrementalPlannerStreamParser {
   private lineBuffer = "";
   private readonly streamedActions: OverlayPlannedAction[] = [];
   private readonly streamedAnnotations: OverlayAnnotation[] = [];
+  private streamedPlan: string[] | undefined;
+  private escalated = false;
+  private escalateReason: string | undefined;
   private doneReply = "";
   private doneFlag = true;
   private sawStructuredNdjson = false;
@@ -323,6 +378,25 @@ export class IncrementalPlannerStreamParser {
     try {
       const parsed = JSON.parse(line) as unknown;
       if (!isRecord(parsed)) return;
+      if (parsed.type === "escalate") {
+        this.sawStructuredNdjson = true;
+        this.escalated = true;
+        if (typeof parsed.reason === "string" && parsed.reason.trim()) {
+          this.escalateReason = parsed.reason.trim();
+        }
+        return;
+      }
+      if (parsed.type === "plan" && Array.isArray(parsed.steps)) {
+        const steps = parsed.steps
+          .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+          .map((s) => s.trim())
+          .slice(0, 6);
+        if (steps.length > 0) {
+          this.sawStructuredNdjson = true;
+          this.streamedPlan = steps;
+        }
+        return;
+      }
       if (parsed.type === "action" && this.streamedActions.length < this.maxSteps) {
         const normalized = normalizePlannedAction(parsed, this.scale);
         if (normalized) {
@@ -349,6 +423,13 @@ export class IncrementalPlannerStreamParser {
         if (typeof parsed.done === "boolean") {
           this.doneFlag = parsed.done;
         }
+        if (Array.isArray(parsed.plan)) {
+          const steps = parsed.plan
+            .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+            .map((s) => s.trim())
+            .slice(0, 6);
+          if (steps.length > 0) this.streamedPlan = steps;
+        }
       }
     } catch {
       void 0;
@@ -370,6 +451,8 @@ export class IncrementalPlannerStreamParser {
           done: this.doneFlag,
           actions: this.streamedActions,
           annotations: this.streamedAnnotations,
+          ...(this.streamedPlan ? { plan: this.streamedPlan } : {}),
+          ...(this.escalated ? { escalate: true, escalateReason: this.escalateReason } : {}),
         },
         streamedCount: this.streamedActions.length,
       };
@@ -399,11 +482,12 @@ export function buildOverlayPlannerPrompt(
     "Respond ONLY with newline-delimited JSON objects (NDJSON — one compact JSON object per line, no markdown fences). Emit actions FIRST so execution starts immediately, then emit the final done line:",
     '{"type":"annotation","kind":"ring|box|arrow|label","x":640,"y":360,"width":140,"height":44,"label":"Target"}',
     '{"type":"action","action":"click|double_click|right_click|move|type|key|hotkey|scroll|wait","label":"Click search","x":640,"y":360,"text":"optional","keys":["Control","t"],"direction":"down","amount":5,"risky":false}',
+    '{"type":"plan","steps":["next fast step 1","next fast step 2"]}',
     '{"type":"done","reply":"concise 1-2 sentence spoken-friendly answer","done":true}',
     "Rules:",
     "1. Emit each action on its own NDJSON line immediately (no leading prose, no code fences).",
     "2. If the user is only asking about what is on screen, emit only the final done line with `done: true`.",
-    "3. In `drive` mode, if another visual inspection is needed after this round's actions finish, set `done: false` on the final line.",
+    "3. In `drive` mode, if more rounds are needed, set `done: false` and emit a short `plan` line so subsequent rounds execute via the fast policy.",
     "4. Set `risky: true` on any action that sends messages/emails, deletes files, submits payments, or enters credentials.",
     "5. Keep `reply` crisp and concise for instant voice playback.",
   ].join("\n");
@@ -436,6 +520,63 @@ function extractSseContentDelta(payload: unknown): string {
   return "";
 }
 
+const LOCAL_THINKING_TOGGLE_PROVIDERS = new Set([
+  "rad",
+  "llamacpp",
+  "vllm",
+  "ollama",
+  "lmstudio",
+  "sglang",
+  "custom",
+  "openai-compatible",
+  "openai_compatible",
+]);
+
+export function buildVisionPlannerRequestBody(input: {
+  providerType: string;
+  model: string;
+  systemPrompt: string;
+  userText: string;
+  screenshotBase64: string;
+  screenshotMimeType?: string;
+  maxTokens?: number;
+  temperature?: number;
+  suppressReasoning?: boolean;
+}): Record<string, unknown> {
+  const mime = input.screenshotMimeType || "image/jpeg";
+  const body: Record<string, unknown> = {
+    model: input.model,
+    max_tokens: input.maxTokens ?? 768,
+    temperature: input.temperature ?? 0.15,
+    stream: true,
+    messages: [
+      { role: "system", content: input.systemPrompt },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: input.userText },
+          {
+            type: "image_url",
+            image_url: { url: `data:${mime};base64,${input.screenshotBase64}` },
+          },
+        ],
+      },
+    ],
+  };
+  if (input.suppressReasoning) {
+    if (LOCAL_THINKING_TOGGLE_PROVIDERS.has(input.providerType)) {
+      body.chat_template_kwargs = { enable_thinking: false };
+    } else if (
+      input.providerType === "openai" ||
+      input.providerType === "openrouter" ||
+      input.providerType === "xai"
+    ) {
+      body.reasoning_effort = "low";
+    }
+  }
+  return body;
+}
+
 export async function streamOpenAiCompatibleVisionPlanner(input: {
   providerId?: string;
   model?: string;
@@ -444,8 +585,12 @@ export async function streamOpenAiCompatibleVisionPlanner(input: {
   screenshotBase64?: string;
   screenshotMimeType?: string;
   maxSteps: number;
+  maxTokens?: number;
+  temperature?: number;
+  suppressReasoning?: boolean;
   scale?: OverlayCoordinateScale;
   signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
   onAction?: (action: OverlayPlannedAction) => void;
   onAnnotation?: (annotation: OverlayAnnotation) => void;
 }): Promise<StreamingPlannerCallResult | null> {
@@ -460,32 +605,44 @@ export async function streamOpenAiCompatibleVisionPlanner(input: {
   if (provider.api_key) {
     headers.Authorization = `Bearer ${provider.api_key}`;
   }
-  const mime = input.screenshotMimeType || "image/jpeg";
+  const fetcher = input.fetchImpl ?? fetch;
   const started = performance.now();
-  const response = await fetch(endpoint, {
+  const primaryBody = buildVisionPlannerRequestBody({
+    providerType: provider.provider,
+    model: input.model,
+    systemPrompt: input.systemPrompt,
+    userText: input.userText,
+    screenshotBase64: input.screenshotBase64,
+    screenshotMimeType: input.screenshotMimeType,
+    maxTokens: input.maxTokens,
+    temperature: input.temperature,
+    suppressReasoning: input.suppressReasoning,
+  });
+  let response = await fetcher(endpoint, {
     method: "POST",
     headers,
     signal: input.signal,
-    body: JSON.stringify({
-      model: input.model,
-      max_tokens: 768,
-      temperature: 0.15,
-      stream: true,
-      messages: [
-        { role: "system", content: input.systemPrompt },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: input.userText },
-            {
-              type: "image_url",
-              image_url: { url: `data:${mime};base64,${input.screenshotBase64}` },
-            },
-          ],
-        },
-      ],
-    }),
+    body: JSON.stringify(primaryBody),
   });
+  if (!response.ok && response.status === 400 && input.suppressReasoning) {
+    const fallbackBody = buildVisionPlannerRequestBody({
+      providerType: provider.provider,
+      model: input.model,
+      systemPrompt: input.systemPrompt,
+      userText: input.userText,
+      screenshotBase64: input.screenshotBase64,
+      screenshotMimeType: input.screenshotMimeType,
+      maxTokens: input.maxTokens,
+      temperature: input.temperature,
+      suppressReasoning: false,
+    });
+    response = await fetcher(endpoint, {
+      method: "POST",
+      headers,
+      signal: input.signal,
+      body: JSON.stringify(fallbackBody),
+    });
+  }
   if (!response.ok) return null;
 
   let ttftMs: number | undefined;

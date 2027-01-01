@@ -1,5 +1,12 @@
 import { Platform, StyleSheet } from "react-native";
-import { colors, radius, spacing, subscribeColors, typography } from "../theme/liquidGlass";
+import {
+  colors,
+  radius,
+  shadows,
+  spacing,
+  subscribeColors,
+  typography,
+} from "../theme/liquidGlass";
 import {
   MOBILE_CHAT_CHROME,
   MOBILE_CHAT_COMPOSER,
@@ -89,6 +96,40 @@ const makeStyles = () =>
     },
     iconButtonDisabled: {
       opacity: 0.55,
+    },
+    headerActivePill: {
+      alignItems: "center",
+      borderRadius: 999,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 6,
+      minHeight: 32,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
+    },
+    headerActiveDot: {
+      borderRadius: 4,
+      height: 8,
+      width: 8,
+    },
+    headerActiveText: {
+      fontSize: typography.tiny,
+      fontWeight: "800",
+    },
+    tilePressed: {
+      opacity: 0.78,
+    },
+    rowPressed: {
+      opacity: 0.74,
+    },
+    quickNewPill: {
+      alignItems: "center",
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 4,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
     },
     connectionRow: {
       alignItems: "center",
@@ -282,6 +323,49 @@ const makeStyles = () =>
       justifyContent: "center",
       width: 38,
     },
+    moduleTopRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      width: "100%",
+    },
+    moduleCountBadge: {
+      backgroundColor: colors.inset,
+      borderRadius: 999,
+      borderWidth: 1,
+      minWidth: 28,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      alignItems: "center",
+    },
+    moduleCountText: {
+      fontSize: typography.tiny,
+      fontWeight: "900",
+    },
+    monitorBarsRow: {
+      flexDirection: "row",
+      gap: spacing.md,
+      marginTop: 6,
+    },
+    monitorMiniStat: {
+      flex: 1,
+      gap: 3,
+    },
+    monitorMiniLabel: {
+      color: colors.textDim,
+      fontSize: 10,
+      fontWeight: "800",
+    },
+    monitorMiniTrack: {
+      backgroundColor: colors.insetStrong,
+      borderRadius: 999,
+      height: 5,
+      overflow: "hidden",
+    },
+    monitorMiniFill: {
+      borderRadius: 999,
+      height: "100%",
+    },
     moduleText: {
       flex: 1,
       justifyContent: "flex-end",
@@ -398,6 +482,26 @@ const makeStyles = () =>
       fontSize: typography.body,
       minHeight: 44,
       paddingVertical: spacing.sm,
+    },
+    sessionFilterRow: {
+      flexDirection: "row",
+      gap: spacing.xs,
+    },
+    sessionFilterChip: {
+      alignItems: "center",
+      backgroundColor: colors.inset,
+      borderColor: colors.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      minHeight: 34,
+      justifyContent: "center",
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    sessionFilterText: {
+      color: colors.textMuted,
+      fontSize: typography.tiny,
+      fontWeight: "800",
     },
     logPageFooter: {
       alignItems: "center",
@@ -1617,6 +1721,7 @@ const makeStyles = () =>
       textAlign: "center",
     },
     tabBar: {
+      ...shadows.glass,
       borderColor: colors.borderStrong,
       borderRadius: MOBILE_NAV_CHROME.outerRadius,
       borderWidth: 1,
@@ -1646,6 +1751,9 @@ const makeStyles = () =>
       gap: 2,
       height: 48,
       justifyContent: "center",
+    },
+    tabItemPressed: {
+      opacity: 0.72,
     },
     tabItemActive: {
       backgroundColor: colors.softCyan,
