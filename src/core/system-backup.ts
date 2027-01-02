@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { createHash, randomBytes } from "crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import {
   chmodSync,
   constants,
@@ -33,6 +33,7 @@ export interface SystemBackupIntegrity {
   payloadSha512: string;
   publicKey: string;
   signature: string;
+  passwordHmacSha512?: string;
 }
 
 export interface SystemBackupManifest {
@@ -340,7 +341,10 @@ function parseManifestIntegrity(raw: unknown): SystemBackupIntegrity | undefined
     typeof candidate.publicKey !== "string" ||
     !isValidPqSigningPublicKey(candidate.publicKey) ||
     typeof candidate.signature !== "string" ||
-    candidate.signature.length === 0
+    candidate.signature.length === 0 ||
+    (candidate.passwordHmacSha512 !== undefined &&
+      (typeof candidate.passwordHmacSha512 !== "string" ||
+        !/^[0-9a-f]{128}$/.test(candidate.passwordHmacSha512)))
   ) {
     return null;
   }
@@ -350,6 +354,9 @@ function parseManifestIntegrity(raw: unknown): SystemBackupIntegrity | undefined
     payloadSha512: candidate.payloadSha512,
     publicKey: candidate.publicKey,
     signature: candidate.signature,
+    ...(typeof candidate.passwordHmacSha512 === "string"
+      ? { passwordHmacSha512: candidate.passwordHmacSha512 }
+      : {}),
   };
 }
 
@@ -389,9 +396,24 @@ function readManifest(backupPath: string): SystemBackupManifest | null {
   }
 }
 
+function computeBackupPasswordHmac(storageKey: Buffer, message: string): string {
+  return createHmac("sha512", storageKey).update(message).digest("hex");
+}
+
+function verifyBackupPasswordHmac(
+  storageKey: Buffer,
+  message: string,
+  expectedHex: string
+): boolean {
+  const actual = Buffer.from(computeBackupPasswordHmac(storageKey, message), "hex");
+  const expected = Buffer.from(expectedHex, "hex");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
 export function verifySystemBackupIntegrity(
   backupId: string,
-  root = cybaraDir
+  root = cybaraDir,
+  options?: { password?: string; unlockedStorageKey?: Buffer }
 ): { ok: boolean; signed: boolean; reason?: string } {
   const backupPath = backupPathForId(root, backupId);
   const manifest = readManifest(backupPath);
@@ -402,16 +424,6 @@ export function verifySystemBackupIntegrity(
     return { ok: true, signed: false };
   }
   const { integrity } = manifest;
-  if (manifest.keyProtection !== "password") {
-    const localKey = readLocalBackupSigningKey(root);
-    if (localKey && localKey.publicKey !== integrity.publicKey) {
-      return {
-        ok: false,
-        signed: true,
-        reason: "Backup ML-DSA-87 signing key does not match this host's trusted backup key",
-      };
-    }
-  }
   const payloadPath = join(backupPath, payloadDirectoryName);
   const actualSha512 = computeBackupPayloadSha512(payloadPath);
   if (actualSha512 !== integrity.payloadSha512) {
@@ -435,7 +447,37 @@ export function verifySystemBackupIntegrity(
       reason: "Backup ML-DSA-87 signature verification failed",
     };
   }
-  return { ok: true, signed: true };
+  const localKey = readLocalBackupSigningKey(root);
+  if (localKey && localKey.publicKey === integrity.publicKey) {
+    return { ok: true, signed: true };
+  }
+  let portableKey: Buffer | null = options?.unlockedStorageKey ?? null;
+  if (!portableKey && options?.password?.trim()) {
+    const protectedKeyPath = join(payloadPath, secureDirectoryName, protectedStorageKeyFileName);
+    if (existsSync(protectedKeyPath)) {
+      try {
+        portableKey = unwrapStorageKey(readFileSync(protectedKeyPath, "utf8"), options.password);
+      } catch {
+        return {
+          ok: false,
+          signed: true,
+          reason: "Backup password authentication failed",
+        };
+      }
+    }
+  }
+  if (
+    portableKey &&
+    integrity.passwordHmacSha512 &&
+    verifyBackupPasswordHmac(portableKey, message, integrity.passwordHmacSha512)
+  ) {
+    return { ok: true, signed: true };
+  }
+  return {
+    ok: false,
+    signed: true,
+    reason: "Backup ML-DSA-87 signing key does not match this host's trusted backup key",
+  };
 }
 
 function backupPathForId(root: string, backupId: string): string {
@@ -474,10 +516,12 @@ export function createSystemBackup(
       entries.push(entry.name);
     }
     let keyProtection: SystemBackupKeyProtection = "local";
+    let wrappedStorageKeyBytes: Buffer | null = null;
     const password = options?.password?.trim() ? options.password : undefined;
     const storageKeyPath = join(root, secureDirectoryName, storageKeyFileName);
     if (password && existsSync(storageKeyPath)) {
-      const wrapped = wrapStorageKey(readFileSync(storageKeyPath), password);
+      wrappedStorageKeyBytes = readFileSync(storageKeyPath);
+      const wrapped = wrapStorageKey(wrappedStorageKeyBytes, password);
       const payloadSecurePath = join(payloadPath, secureDirectoryName);
       ensurePrivateDirectory(payloadSecurePath);
       writeFileSync(join(payloadSecurePath, protectedStorageKeyFileName), wrapped, {
@@ -490,16 +534,17 @@ export function createSystemBackup(
     const sortedEntries = entries.sort();
     const payloadSha512 = computeBackupPayloadSha512(payloadPath);
     const signingKey = loadOrCreateBackupSigningKey(root);
-    const signature = signPqPayload(
-      signingKey.privateKey,
-      backupIntegrityMessage({
-        id,
-        createdAt,
-        entries: sortedEntries,
-        keyProtection,
-        payloadSha512,
-      })
-    );
+    const message = backupIntegrityMessage({
+      id,
+      createdAt,
+      entries: sortedEntries,
+      keyProtection,
+      payloadSha512,
+    });
+    const signature = signPqPayload(signingKey.privateKey, message);
+    const passwordHmacSha512 = wrappedStorageKeyBytes
+      ? computeBackupPasswordHmac(wrappedStorageKeyBytes, message)
+      : undefined;
     const manifest: SystemBackupManifest = {
       version: 1,
       id,
@@ -514,6 +559,7 @@ export function createSystemBackup(
         payloadSha512,
         publicKey: signingKey.publicKey,
         signature,
+        ...(passwordHmacSha512 ? { passwordHmacSha512 } : {}),
       },
     };
     writeFileSync(join(temporaryPath, manifestFileName), `${JSON.stringify(manifest, null, 2)}\n`, {
@@ -556,29 +602,42 @@ export function scheduleSystemRestore(
   const backupPath = backupPathForId(root, backupId);
   const manifest = readManifest(backupPath);
   if (!manifest) throw new Error("Backup is missing or invalid");
-  const integrityCheck = verifySystemBackupIntegrity(backupId, root);
-  if (!integrityCheck.ok) {
-    throw new Error(integrityCheck.reason ?? "Backup post-quantum integrity verification failed");
-  }
   const payloadSecurePath = join(backupPath, payloadDirectoryName, secureDirectoryName);
   const protectedKeyPath = join(payloadSecurePath, protectedStorageKeyFileName);
   const trimmedPassword = password?.trim() ? password : undefined;
+  let unlockedStorageKey: Buffer | undefined;
   if (existsSync(protectedKeyPath)) {
     if (trimmedPassword) {
-      const key = unwrapStorageKey(readFileSync(protectedKeyPath, "utf8"), trimmedPassword);
-      writeFileSync(join(payloadSecurePath, storageKeyFileName), key, { mode: 0o600 });
+      unlockedStorageKey = unwrapStorageKey(
+        readFileSync(protectedKeyPath, "utf8"),
+        trimmedPassword
+      );
     }
   } else if (trimmedPassword) {
     throw new Error("This backup is not password protected");
+  }
+  const integrityCheck = verifySystemBackupIntegrity(backupId, root, {
+    password: trimmedPassword,
+    unlockedStorageKey,
+  });
+  if (!integrityCheck.ok) {
+    throw new Error(integrityCheck.reason ?? "Backup post-quantum integrity verification failed");
+  }
+  if (unlockedStorageKey) {
+    writeFileSync(join(payloadSecurePath, storageKeyFileName), unlockedStorageKey, { mode: 0o600 });
   }
   const status: SystemRestoreStatus = {
     state: "pending",
     backupId,
     updatedAt: new Date().toISOString(),
   };
-  writeFileSync(join(root, pendingRestoreFileName), `${JSON.stringify(status, null, 2)}\n`, {
-    mode: 0o600,
-  });
+  writeFileSync(
+    join(root, pendingRestoreFileName),
+    `${JSON.stringify({ ...status, portableVerified: unlockedStorageKey !== undefined }, null, 2)}\n`,
+    {
+      mode: 0o600,
+    }
+  );
   writeFileSync(join(root, restoreStatusFileName), `${JSON.stringify(status, null, 2)}\n`, {
     mode: 0o600,
   });
@@ -615,6 +674,7 @@ export function applyPendingSystemRestore(root = cybaraDir): SystemRestoreStatus
   try {
     const pending = JSON.parse(readFileSync(pendingPath, "utf8")) as {
       backupId?: unknown;
+      portableVerified?: unknown;
     };
     if (typeof pending.backupId !== "string" || !safeBackupId(pending.backupId)) {
       throw new Error("Pending restore has an invalid backup id");
@@ -623,11 +683,19 @@ export function applyPendingSystemRestore(root = cybaraDir): SystemRestoreStatus
     const backupPath = backupPathForId(root, backupId);
     const manifest = readManifest(backupPath);
     if (!manifest) throw new Error("Pending restore backup is missing or invalid");
-    const integrityCheck = verifySystemBackupIntegrity(backupId, root);
+    const payloadPath = join(backupPath, payloadDirectoryName);
+    const stagedStorageKeyPath = join(payloadPath, secureDirectoryName, storageKeyFileName);
+    const protectedKeyPath = join(payloadPath, secureDirectoryName, protectedStorageKeyFileName);
+    const unlockedStorageKey =
+      pending.portableVerified === true &&
+      existsSync(stagedStorageKeyPath) &&
+      existsSync(protectedKeyPath)
+        ? readFileSync(stagedStorageKeyPath)
+        : undefined;
+    const integrityCheck = verifySystemBackupIntegrity(backupId, root, { unlockedStorageKey });
     if (!integrityCheck.ok) {
       throw new Error(integrityCheck.reason ?? "Backup post-quantum integrity verification failed");
     }
-    const payloadPath = join(backupPath, payloadDirectoryName);
     for (const entry of manifest.entries) {
       const source = containedPath(payloadPath, join(payloadPath, entry));
       if (!existsSync(source)) throw new Error(`Backup entry is missing: ${entry}`);
