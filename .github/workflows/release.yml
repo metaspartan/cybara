@@ -993,6 +993,8 @@ jobs:
     permissions:
       contents: write
       actions: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1036,6 +1038,53 @@ jobs:
         env:
           CYBARA_TAURI_REQUIRED_UPDATER_PLATFORMS: darwin-aarch64,darwin-aarch64-app,darwin-x86_64,darwin-x86_64-app,linux-x86_64,linux-x86_64-deb,linux-x86_64-rpm,windows-x86_64,windows-x86_64-msi,windows-x86_64-nsis
         run: bun run scripts/verify-tauri-updater-manifest.ts release-check/latest.json
+      - name: Download draft release assets for verification and provenance
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          rm -rf release-verify
+          mkdir -p release-verify
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir release-verify \
+            --clobber
+      - name: Generate public updater key, SHA256/SHA512 manifests, and ML-DSA-87 PQ signatures
+        env:
+          CYBARA_TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          CYBARA_PQ_RELEASE_SIGNING_PUBLIC_KEY: ${{ secrets.CYBARA_PQ_RELEASE_SIGNING_PUBLIC_KEY }}
+          CYBARA_PQ_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.CYBARA_PQ_RELEASE_SIGNING_PRIVATE_KEY }}
+        run: bun run scripts/publish-release-verification.ts release-verify
+      - name: Upload release verification artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          UPLOAD_FILES=(
+            release-verify/cybara-updater.pub
+            release-verify/cybara-updater.pub.b64
+            release-verify/SHA256SUMS.txt
+            release-verify/SHA512SUMS.txt
+          )
+          for OPTIONAL in \
+            release-verify/cybara-release-mldsa87.pub \
+            release-verify/SHA256SUMS.txt.mldsa87.sig \
+            release-verify/SHA512SUMS.txt.mldsa87.sig \
+            release-verify/latest.json.mldsa87.sig; do
+            if [ -f "$OPTIONAL" ]; then
+              UPLOAD_FILES+=("$OPTIONAL")
+            fi
+          done
+          gh release upload "$TAG" \
+            "${UPLOAD_FILES[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+      - name: Attest release build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: release-verify/SHA256SUMS.txt
       - name: Sync Nix release hashes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

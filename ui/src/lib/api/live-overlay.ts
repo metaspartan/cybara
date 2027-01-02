@@ -1,7 +1,7 @@
 import { fetchApi } from "@/lib/api-client";
 import { apiFetch } from "@/lib/auth";
 
-export type LiveOverlayMode = "dry-run" | "guide" | "drive";
+export type LiveOverlayMode = "guide" | "drive";
 export type LiveOverlayPlannerSource = "provider" | "agent";
 export type LiveOverlayPhase =
   | "idle"
@@ -94,7 +94,7 @@ export interface OverlayPlannedAction {
   amount?: number;
   risky?: boolean;
   source: "instant" | "planner";
-  status: "planned" | "dry-run" | "guide" | "executed" | "blocked" | "failed";
+  status: "planned" | "guide" | "executed" | "blocked" | "failed";
   detail?: string;
 }
 
@@ -136,7 +136,7 @@ export interface OverlayTurnRecord {
   utterance: string;
   mode: LiveOverlayMode;
   source: "instant" | "planner" | "decision-only";
-  status: "completed" | "dry-run" | "guide" | "awaiting_confirmation" | "cancelled" | "error";
+  status: "completed" | "guide" | "awaiting_confirmation" | "cancelled" | "error";
   reply: string;
   plannerModel?: string;
   plannerProvider?: string;

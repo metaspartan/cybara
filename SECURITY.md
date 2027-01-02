@@ -38,15 +38,33 @@ follows:
 
 | Artifact | Verification |
 | --- | --- |
-| Compiled CLI binaries (`cybara-<os>-<arch>`) | Each ships with a `<asset>.sha256` sidecar and a combined `checksums.txt`. `cybara update`, `install.sh`, and `install.ps1` verify the SHA256 before installing. A missing or malformed sidecar, unavailable verification tool, or checksum mismatch aborts the install. |
-| Tauri desktop installers (macOS/Windows/Linux) | Signed with a Tauri updater keypair; the in-app updater checks the `latest.json` manifest and signature. The publish workflow refuses to publish a release that is missing `latest.json`. |
-| Native macOS `.app` bundles | Codesigned and notarized with an Apple Developer ID when the Apple secrets are configured; each ships with a `.sha256` sidecar. |
+| Compiled CLI binaries (`cybara-<os>-<arch>`) | Each ships with a `<asset>.sha256` sidecar, combined `SHA512SUMS.txt` (NSA CNSA 2.0 Grover-resistant digest) + `SHA256SUMS.txt`, **ML-DSA-87 (NIST FIPS 204 Level 5 / NSA CNSA 2.0)** detached signatures (`*.mldsa87.sig` + `cybara-release-mldsa87.pub`), and GitHub SLSA Build Provenance attestations. `cybara update` verifies SHA-256 and, when published, verifies `SHA512SUMS.txt` + ML-DSA-87 fail-closed before installing. |
+| Tauri desktop installers (macOS/Windows/Linux) | Signed with **ML-DSA-87 (NIST FIPS 204 Level 5 / NSA CNSA 2.0)** over `SHA512SUMS.txt`, `SHA256SUMS.txt`, and `latest.json`, plus GitHub SLSA Build Provenance (`actions/attest-build-provenance`). `cybara-updater.pub` / `.sig` are published solely for legacy `tauri-plugin-updater` v2 wire compatibility and are **not** relied upon for post-quantum authenticity. |
+| Native macOS `.app` bundles | Codesigned and notarized with an Apple Developer ID when configured; listed in `SHA512SUMS.txt` and `SHA256SUMS.txt`, signed with ML-DSA-87, and attested via GitHub SLSA Build Provenance. |
 
-To manually verify a CLI binary after download:
+## Post-Quantum Cryptography (NIST & NSA CNSA 2.0)
+
+Cybara uses **only** NIST FIPS 203/204 and NSA CNSA 2.0 approved post-quantum algorithms for its own cryptography — **zero RSA** and **zero standalone classical elliptic-curve (Ed25519 / X25519 / ECDSA)** key exchange or signing:
+
+- **Key Establishment**: `ML-KEM-1024` (NIST FIPS 203, Category 5 / NSA CNSA 2.0)
+- **Digital Signatures** (releases, peer-to-peer pairing/envelopes, system backups): `ML-DSA-87` (NIST FIPS 204, Category 5 / NSA CNSA 2.0)
+- **Symmetric Encryption & KDF**: `AES-256-GCM`, `HKDF-SHA-512`, `HMAC-SHA-512`, `SHA-512`, and `scrypt-N32768` (256-bit salt) for password-wrapped backup keys.
+
+To manually verify any release artifact (including Windows x64 NSIS / MSI installers) after download:
 
 ```bash
-shasum -a 256 cybara-darwin-arm64   # macOS/Linux
-# compare against the value in cybara-darwin-arm64.sha256
+# 1. Verify post-quantum ML-DSA-87 (FIPS 204 Level 5) signature + SHA-512 digest
+cybara security verify-release Cybara_<version>_x64-setup.exe \
+  --sums SHA512SUMS.txt \
+  --sig SHA512SUMS.txt.mldsa87.sig \
+  --pub cybara-release-mldsa87.pub
+
+# 2. Verify GitHub SLSA build provenance (binds asset digest to commit & release.yml workflow)
+gh attestation verify Cybara_<version>_x64-setup.exe -R metaspartan/cybara
+
+# 3. Verify SHA-512 / SHA-256 digest and classical Tauri/minisign signature
+sha512sum -c --ignore-missing SHA512SUMS.txt
+minisign -Vm Cybara_<version>_x64-setup.exe -p cybara-updater.pub
 ```
 
 ### Release gating
@@ -63,19 +81,22 @@ them, the desktop in-app updater and/or macOS Gatekeeper approval will fail:
 
 - `TAURI_SIGNING_PUBLIC_KEY`, `TAURI_SIGNING_PRIVATE_KEY`,
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — required for desktop auto-updates.
+- `CYBARA_PQ_RELEASE_SIGNING_PUBLIC_KEY`, `CYBARA_PQ_RELEASE_SIGNING_PRIVATE_KEY` —
+  NIST FIPS 204 Level 5 (**ML-DSA-87 / CNSA 2.0**) post-quantum release signing keypair.
 - `APPLE_DEVELOPER_ID_CERTIFICATE_P12`,
   `APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD`,
   `APPLE_DEVELOPER_ID_SIGNING_IDENTITY`, `APPLE_KEYCHAIN_PASSWORD` — codesigning.
 - `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` — notarization.
 
-Generate the Tauri updater keypair with:
+Generate the classical Tauri updater keypair and the post-quantum ML-DSA-87 release signing keypair:
 
 ```bash
 bunx @tauri-apps/cli signer generate -w ~/.cybara/tauri-updater.key
+cybara security keygen-pq --out ~/.cybara/pq-release-keys
 ```
 
-Store the private key + password as repo secrets and the public key as
-`TAURI_SIGNING_PUBLIC_KEY`. Never commit signing keys to the repository.
+Store the private keys as repo secrets and the public keys as
+`TAURI_SIGNING_PUBLIC_KEY` and `CYBARA_PQ_RELEASE_SIGNING_PUBLIC_KEY`. Never commit private signing keys to the repository.
 
 ## Local API trust model
 

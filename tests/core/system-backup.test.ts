@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
 } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { generatePqSigningKeyPair, signPqPayload } from "../../src/core/pqc";
 import {
   applyPendingSystemRestore,
   createSystemBackup,
@@ -18,6 +20,7 @@ import {
   listSystemBackups,
   readSystemRestoreStatus,
   scheduleSystemRestore,
+  verifySystemBackupIntegrity,
 } from "../../src/core/system-backup";
 
 const roots: string[] = [];
@@ -307,5 +310,112 @@ describe("system backups", () => {
     expect(() => scheduleSystemRestore("../../escape", root)).toThrow("Invalid backup id");
     expect(deleteSystemBackup(backup.id, root)).toBe(true);
     expect(deleteSystemBackup(backup.id, root)).toBe(false);
+  });
+
+  test("signs backups with ML-DSA-87 + SHA-512 and fails closed on payload or signature tampering", () => {
+    const root = createRoot();
+    writeDatabase(join(root, "data", "platform.db"), "trusted-state");
+    writeFileSync(join(root, "memory", "MEMORY.md"), "trusted-memory");
+
+    const backup = createSystemBackup("PQ signed backup", root);
+    expect(backup.integrity?.algorithm).toBe("ML-DSA-87");
+    expect(backup.integrity?.digestAlgorithm).toBe("SHA-512");
+    expect(backup.integrity?.payloadSha512).toMatch(/^[0-9a-f]{128}$/);
+    expect(
+      existsSync(join(root, "backups", backup.id, "payload", "secure", "backup-signing.pq.json"))
+    ).toBe(false);
+    expect(verifySystemBackupIntegrity(backup.id, root)).toEqual({ ok: true, signed: true });
+
+    const payloadMemory = join(root, "backups", backup.id, "payload", "memory", "MEMORY.md");
+    writeFileSync(payloadMemory, "tampered-memory");
+    const tamperedPayloadCheck = verifySystemBackupIntegrity(backup.id, root);
+    expect(tamperedPayloadCheck.ok).toBe(false);
+    expect(tamperedPayloadCheck.reason).toContain("SHA-512 digest mismatch");
+    expect(() => scheduleSystemRestore(backup.id, root)).toThrow(/SHA-512 digest mismatch/i);
+
+    writeFileSync(payloadMemory, "trusted-memory");
+    const manifestPath = join(root, "backups", backup.id, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      integrity: { signature: string };
+    };
+    manifest.integrity.signature = `${manifest.integrity.signature.slice(0, -2)}AA`;
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+    const tamperedSigCheck = verifySystemBackupIntegrity(backup.id, root);
+    expect(tamperedSigCheck.ok).toBe(false);
+    expect(tamperedSigCheck.reason).toContain("ML-DSA-87 signature verification failed");
+    expect(() => scheduleSystemRestore(backup.id, root)).toThrow(/ML-DSA-87 signature/i);
+  });
+
+  test("enforces host-key binding even if attacker flips keyProtection to password and swaps in their own ML-DSA-87 key", () => {
+    const root = createRoot();
+    writeDatabase(join(root, "data", "platform.db"), "trusted-state");
+    writeFileSync(join(root, "memory", "MEMORY.md"), "trusted-memory");
+
+    const backup = createSystemBackup("Host-bound backup", root);
+    const manifestPath = join(root, "backups", backup.id, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      version: 1;
+      id: string;
+      createdAt: string;
+      entries: string[];
+      keyProtection?: string;
+      integrity: {
+        algorithm: string;
+        digestAlgorithm: string;
+        payloadSha512: string;
+        publicKey: string;
+        signature: string;
+      };
+    };
+
+    const attackerKey = generatePqSigningKeyPair();
+    manifest.keyProtection = "password";
+    const forgedMessage = `cybara-backup-mldsa87-v1:${JSON.stringify({
+      version: 1,
+      id: manifest.id,
+      createdAt: manifest.createdAt,
+      entries: [...manifest.entries].sort(),
+      keyProtection: "password",
+      payloadSha512: manifest.integrity.payloadSha512,
+    })}`;
+    manifest.integrity.publicKey = attackerKey.publicKey;
+    manifest.integrity.signature = signPqPayload(attackerKey.privateKey, forgedMessage);
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+    const forgedCheck = verifySystemBackupIntegrity(backup.id, root);
+    expect(forgedCheck.ok).toBe(false);
+    expect(forgedCheck.reason).toContain("does not match this host's trusted backup key");
+    expect(() => scheduleSystemRestore(backup.id, root)).toThrow(/trusted backup key/i);
+  });
+
+  test("verifies portable password backups on a different host only with the valid password HMAC-SHA-512", () => {
+    const sourceRoot = createRoot();
+    mkdirSync(join(sourceRoot, "secure"), { recursive: true });
+    const keyBytes = Buffer.alloc(32, 42);
+    writeFileSync(join(sourceRoot, "secure", "storage.key"), keyBytes);
+    writeDatabase(join(sourceRoot, "data", "platform.db"), "portable-state");
+
+    const backup = createSystemBackup("Cross-host portable", sourceRoot, {
+      password: "quantum-portable-pass",
+    });
+
+    const targetRoot = createRoot();
+    cpSync(join(sourceRoot, "backups", backup.id), join(targetRoot, "backups", backup.id), {
+      recursive: true,
+    });
+    expect(verifySystemBackupIntegrity(backup.id, targetRoot).ok).toBe(false);
+    expect(
+      verifySystemBackupIntegrity(backup.id, targetRoot, { password: "wrong-password" }).ok
+    ).toBe(false);
+    expect(
+      verifySystemBackupIntegrity(backup.id, targetRoot, { password: "quantum-portable-pass" }).ok
+    ).toBe(true);
+
+    scheduleSystemRestore(backup.id, targetRoot, "quantum-portable-pass");
+    const restored = applyPendingSystemRestore(targetRoot);
+    expect(restored.state).toBe("completed");
+    expect(readDatabase(join(targetRoot, "data", "platform.db"))).toBe("portable-state");
+    expect(readFileSync(join(targetRoot, "secure", "storage.key"))).toEqual(keyBytes);
   });
 });

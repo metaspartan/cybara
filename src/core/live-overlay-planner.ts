@@ -105,12 +105,79 @@ function scaleDimension(value: number, fromDim: number, toDim: number): number {
   return Math.max(1, Math.round((value / fromDim) * toDim));
 }
 
+const IGNORED_PSEUDO_ACTIONS = new Set(["screenshot", "capture", "none", "noop", "observe"]);
+
+export function isDegenerateModelReply(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 48) return false;
+  if (/^\{[\s\S]*\}$/.test(trimmed)) return false;
+  const whitespaceCount = (trimmed.match(/\s/g) ?? []).length;
+  const whitespaceRatio = whitespaceCount / trimmed.length;
+  const chunks = trimmed.match(/[A-Za-z0-9_]{3,}/g) ?? [];
+  if (trimmed.length >= 80 && whitespaceRatio < 0.03) {
+    return true;
+  }
+  if (/(.{8,140}?)(?:\s*\1){2,}/.test(trimmed)) {
+    return true;
+  }
+  if (chunks.length >= 16) {
+    const unique = new Set(chunks.map((c) => c.toLowerCase()));
+    if (unique.size / chunks.length < 0.22) {
+      return true;
+    }
+  }
+  const ngrams = new Map<string, number>();
+  let maxFreq = 0;
+  const sample = trimmed.slice(0, 320);
+  for (let i = 0; i <= sample.length - 4; i += 1) {
+    const gram = sample.slice(i, i + 4);
+    const next = (ngrams.get(gram) ?? 0) + 1;
+    ngrams.set(gram, next);
+    if (next > maxFreq) maxFreq = next;
+  }
+  return sample.length >= 64 && maxFreq >= Math.max(8, Math.floor(sample.length / 18));
+}
+
+const ACTION_ALIASES: Readonly<Record<string, string>> = {
+  hotkey: "key",
+  press: "key",
+  shortcut: "key",
+  focus: "focus_app",
+  focus_window: "focus_app",
+  open_app: "focus_app",
+  launch: "focus_app",
+  launch_app: "focus_app",
+  switch_app: "focus_app",
+  activate: "focus_app",
+  sleep: "wait",
+};
+
 function normalizePlannedAction(
   item: Record<string, unknown>,
   scale?: OverlayCoordinateScale
 ): OverlayPlannedAction | null {
   if (typeof item.action !== "string" || !item.action.trim()) return null;
-  const action = item.action.trim().toLowerCase();
+  const rawAction = item.action.trim().toLowerCase();
+  if (IGNORED_PSEUDO_ACTIONS.has(rawAction)) return null;
+  const action = ACTION_ALIASES[rawAction] ?? rawAction;
+  const appCandidate =
+    typeof item.app === "string"
+      ? item.app
+      : typeof item.application === "string"
+        ? item.application
+        : typeof item.name === "string"
+          ? item.name
+          : typeof item.window === "string"
+            ? item.window
+            : undefined;
+  const app = appCandidate?.trim() || undefined;
+  if (action === "focus_app" && !app) return null;
+  const raiseWindow =
+    action === "focus_app"
+      ? typeof item.raiseWindow === "boolean"
+        ? item.raiseWindow
+        : true
+      : undefined;
   const rawX = typeof item.x === "number" && Number.isFinite(item.x) ? item.x : undefined;
   const rawY = typeof item.y === "number" && Number.isFinite(item.y) ? item.y : undefined;
   const scaled =
@@ -136,14 +203,18 @@ function normalizePlannedAction(
   const label =
     typeof item.label === "string" && item.label.trim()
       ? item.label.trim()
-      : x !== undefined && y !== undefined
-        ? `${action} (${x}, ${y})`
-        : text
-          ? `${action} "${text.slice(0, 36)}"`
-          : action;
+      : app
+        ? `Focus ${app}`
+        : x !== undefined && y !== undefined
+          ? `${action} (${x}, ${y})`
+          : text
+            ? `${action} "${text.slice(0, 36)}"`
+            : action;
   return {
     action,
     label,
+    ...(app ? { app } : {}),
+    ...(raiseWindow !== undefined ? { raiseWindow } : {}),
     ...(x !== undefined ? { x } : {}),
     ...(y !== undefined ? { y } : {}),
     ...(text !== undefined ? { text } : {}),
@@ -165,14 +236,32 @@ function normalizeOverlayAnnotation(
     ann.kind === "ring" || ann.kind === "box" || ann.kind === "arrow" || ann.kind === "label"
       ? ann.kind
       : "ring";
-  const rawX = typeof ann.x === "number" && Number.isFinite(ann.x) ? ann.x : null;
-  const rawY = typeof ann.y === "number" && Number.isFinite(ann.y) ? ann.y : null;
+  const rawX =
+    typeof ann.x === "number" && Number.isFinite(ann.x)
+      ? ann.x
+      : typeof ann.x0 === "number" && Number.isFinite(ann.x0)
+        ? ann.x0
+        : null;
+  const rawY =
+    typeof ann.y === "number" && Number.isFinite(ann.y)
+      ? ann.y
+      : typeof ann.y0 === "number" && Number.isFinite(ann.y0)
+        ? ann.y0
+        : null;
   if (rawX === null || rawY === null) return null;
   const origin = scaleCoordPair(rawX, rawY, scale);
   const rawWidth =
-    typeof ann.width === "number" && Number.isFinite(ann.width) ? ann.width : undefined;
+    typeof ann.width === "number" && Number.isFinite(ann.width)
+      ? ann.width
+      : typeof ann.x1 === "number" && Number.isFinite(ann.x1) && ann.x1 > rawX
+        ? ann.x1 - rawX
+        : undefined;
   const rawHeight =
-    typeof ann.height === "number" && Number.isFinite(ann.height) ? ann.height : undefined;
+    typeof ann.height === "number" && Number.isFinite(ann.height)
+      ? ann.height
+      : typeof ann.y1 === "number" && Number.isFinite(ann.y1) && ann.y1 > rawY
+        ? ann.y1 - rawY
+        : undefined;
   const width =
     rawWidth !== undefined
       ? scale
@@ -347,6 +436,23 @@ export function parsePlannerOutputWithScale(
     }
   }
 
+  const truncatedReplyMatch = candidate.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)+)"/);
+  if (truncatedReplyMatch?.[1]) {
+    try {
+      const extracted = JSON.parse(`"${truncatedReplyMatch[1]}"`) as string;
+      if (extracted.trim()) {
+        return {
+          reply: extracted.trim(),
+          done: true,
+          actions: [],
+          annotations: [],
+        };
+      }
+    } catch {
+      void 0;
+    }
+  }
+
   return {
     reply: trimmed || "Done.",
     done: true,
@@ -504,12 +610,12 @@ export function buildOverlayPlannerPrompt(
     screenMeta,
     "Respond ONLY with newline-delimited JSON objects (NDJSON — one compact JSON object per line, no markdown fences). Emit actions FIRST so execution starts immediately, then emit the final done line:",
     '{"type":"annotation","kind":"ring|box|arrow|label","x":640,"y":360,"width":140,"height":44,"label":"Target"}',
-    '{"type":"action","action":"click|double_click|right_click|move|type|key|hotkey|scroll|wait","label":"Click search","x":640,"y":360,"text":"optional","keys":["Control","t"],"direction":"down","amount":5,"risky":false}',
+    '{"type":"action","action":"click|double_click|right_click|move|type|key|hotkey|scroll|wait|focus_app","label":"Click search","app":"optional app name for focus_app","x":640,"y":360,"text":"optional","keys":["Control","t"],"direction":"down","amount":5,"risky":false}',
     '{"type":"plan","steps":["next fast step 1","next fast step 2"]}',
     '{"type":"done","reply":"concise 1-2 sentence spoken-friendly answer","done":true}',
     "Rules:",
     "1. Emit each action on its own NDJSON line immediately (no leading prose, no code fences).",
-    "2. If the user is only asking about what is on screen, emit only the final done line with `done: true`.",
+    "2. If the user asks what is on screen or asks a question, emit ZERO annotations and ZERO actions — ONLY emit the single final done line describing what you see clearly in plain language with `done: true`.",
     "3. In `drive` mode, if more rounds are needed, set `done: false` and emit a short `plan` line so subsequent rounds execute via the fast policy.",
     "4. Set `risky: true` on any action that sends messages/emails, deletes files, submits payments, or enters credentials.",
     "5. Keep `reply` crisp and concise for instant voice playback.",

@@ -26,6 +26,9 @@ export interface FastVisualAnchor {
   label?: string;
 }
 
+const VISUAL_QUERY_PATTERN =
+  /\b(what\s+(do|can)\s+you\s+see|what(?:'s|\s+is)\s+on\s+(?:my|the)\s+screen|describe\s+(?:what|the\s+screen|this)|what\s+is\s+(?:this|shown|displayed|happening|open)|read\s+(?:this|the\s+screen|that)|tell\s+me\s+what\s+(?:you\s+see|is\s+on)|can\s+you\s+see)\b/i;
+
 const COMPLEX_TASK_PATTERN =
   /\b(compare|analy[sz]e|research|debug|investigate|refactor|summarize|explain why|figure out|if\s+.+\s+then|fill out|multi-?step|organize all|audit|review)\b/i;
 
@@ -38,8 +41,18 @@ const SLOW_DECISION: FastSlowRoundDecision = {
   maxTokens: 768,
   temperature: 0.15,
   suppressReasoning: false,
-  vlmMaxWidth: 1280,
-  jpegQuality: 78,
+  vlmMaxWidth: 960,
+  jpegQuality: 76,
+};
+
+const VISUAL_QA_DECISION: FastSlowRoundDecision = {
+  speed: "slow",
+  reason: "visual_question",
+  maxTokens: 320,
+  temperature: 0.15,
+  suppressReasoning: true,
+  vlmMaxWidth: 768,
+  jpegQuality: 72,
 };
 
 const FAST_DECISION: FastSlowRoundDecision = {
@@ -93,6 +106,9 @@ export function decideRoundPolicySpeed(input: {
 
   const trimmed = input.utterance.trim();
   const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+  if (VISUAL_QUERY_PATTERN.test(trimmed)) {
+    return { ...VISUAL_QA_DECISION };
+  }
   if (COMPLEX_TASK_PATTERN.test(trimmed) || wordCount > 18) {
     return { ...SLOW_DECISION, reason: "complex_planning" };
   }
@@ -151,7 +167,7 @@ export function buildFastActionPrompt(
     `Fast single-pass desktop controller (${mode}, max ${Math.min(maxSteps, 3)} actions, round ${round}/${maxRounds}). ${dims}`,
     planLine,
     "Output ONLY raw NDJSON lines, zero prose, zero reasoning:",
-    '{"type":"action","action":"click|double_click|right_click|move|type|key|hotkey|scroll|wait","label":"short","x":640,"y":360,"text":"","keys":[],"direction":"down","amount":5,"risky":false}',
+    '{"type":"action","action":"click|double_click|right_click|move|type|key|hotkey|scroll|wait|focus_app","label":"short","app":"","x":640,"y":360,"text":"","keys":[],"direction":"down","amount":5,"risky":false}',
     '{"type":"done","reply":"<=12 words","done":true}',
     'If ambiguous or complex, emit ONLY: {"type":"escalate","reason":"brief reason"}',
   ]

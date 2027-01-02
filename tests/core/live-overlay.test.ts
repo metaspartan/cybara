@@ -9,11 +9,13 @@ import {
 import {
   DEFAULT_LIVE_OVERLAY_SETTINGS,
   assessOverlayActionRisk,
+  getLiveOverlaySettings,
   interruptLiveOverlay,
   matchInstantOverlayCommand,
   matchOverlayVoiceConfirmation,
   parsePlannerOutput,
   stopLiveOverlay,
+  updateLiveOverlaySettings,
 } from "../../src/core/live-overlay";
 import {
   createLiveOverlaySseStream,
@@ -74,7 +76,37 @@ describe("Live Overlay instant command grammar", () => {
     const stopCmd = matchInstantOverlayCommand("stop");
     expect(stopCmd?.isStop).toBe(true);
 
+    const focusCmd = matchInstantOverlayCommand("open antigravity window and focus on it");
+    expect(focusCmd?.actions[0]).toMatchObject({
+      action: "focus_app",
+      app: "antigravity",
+      raiseWindow: true,
+      source: "instant",
+    });
+
+    expect(matchInstantOverlayCommand("open chrome and search for GPUs")).toBeNull();
     expect(matchInstantOverlayCommand("What is open on my screen?")).toBeNull();
+  });
+
+  test("coerces legacy dry-run mode to drive and preserves focus_app planner payloads", () => {
+    const previous = getLiveOverlaySettings();
+    try {
+      const updated = updateLiveOverlaySettings({ mode: "dry-run" });
+      expect(updated.mode).toBe("drive");
+      expect(getLiveOverlaySettings().mode).toBe("drive");
+    } finally {
+      updateLiveOverlaySettings(previous);
+    }
+
+    const parsed = parsePlannerOutput(
+      '{"type":"action","action":"open_app","app":"Antigravity"}\n{"type":"done","reply":"Focused Antigravity.","done":true}',
+      6
+    );
+    expect(parsed.actions[0]).toMatchObject({
+      action: "focus_app",
+      app: "Antigravity",
+      raiseWindow: true,
+    });
   });
 });
 

@@ -3,6 +3,7 @@ import { agentManager } from "../../src/core/agent";
 import type { ToolDefinition } from "../../src/core/database";
 import { TOOL_RESULT_COMPACTION_NOTICE } from "../../src/core/llm/tool-transcript";
 import { providerManager } from "../../src/core/providers";
+import { baseToolSchemas } from "../../src/core/tools/schemas-base";
 
 const createdAgentIds: string[] = [];
 const createdProviderIds: string[] = [];
@@ -81,9 +82,7 @@ describe("Agent tool allowlist guardrails", () => {
     }>;
     expect(advertisedTools).toHaveLength(1);
     expect(advertisedTools[0].function?.name).toBe("read");
-    expect(advertisedTools[0].function?.description).toBe(
-      "Read files or list a directory. Use a path array to read up to 8 independent text inputs in one call, with ordered per-file results. Use a single path for images to attach pixels for vision-capable models."
-    );
+    expect(advertisedTools[0].function?.description).toBe(baseToolSchemas.read.description);
     expect(advertisedTools[0].function?.parameters?.required).toEqual(["path"]);
   });
 

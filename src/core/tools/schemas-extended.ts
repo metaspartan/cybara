@@ -4,7 +4,7 @@ export const extendedToolSchemas: Record<string, Omit<Tool, "handler">> = {
   message: {
     name: "message",
     description:
-      "List enabled channel connections, destinations, and capabilities; send, edit, attach files, create threads, broadcast, and run supported reactions. Use action=list instead of inspecting local files or databases when a destination is unknown.",
+      "List channels/destinations (use action=list when unknown) or send, edit, attach, thread, broadcast, and react.",
     category: "channel",
     input_schema: {
       type: "object",
@@ -12,49 +12,25 @@ export const extendedToolSchemas: Record<string, Omit<Tool, "handler">> = {
         action: {
           type: "string",
           enum: ["list", "send", "broadcast", "edit", "attach", "thread", "react", "unreact"],
-          description: "Message action",
         },
-        channel: {
-          type: "string",
-          description: "Optional configured channel type used to filter or route the action.",
-        },
-        channelId: {
-          type: "string",
-          description: "Optional internal channel id to target a specific configured channel.",
-        },
-        target: {
-          type: "string",
-          description:
-            "Platform destination such as a conversation id, phone number, email address, topic, Telegram @channelusername, Slack #channel, or Discord #channel/Guild/#channel. Alias: to. Omit for action=list.",
-        },
-        to: {
-          type: "string",
-          description: "Alias for target",
-        },
-        message: { type: "string", description: "Message content. Alias: text/content" },
-        text: { type: "string", description: "Alias for message" },
-        content: { type: "string", description: "Alias for message" },
-        messageId: {
-          type: "string",
-          description: "Required for edit, thread, react, and unreact.",
-        },
-        replyToId: { type: "string", description: "Message id to reply to when sending." },
-        emoji: {
-          type: "string",
-          description:
-            "Required for react/unreact. Discord/Telegram emoji or Slack reaction name (with or without colons).",
-        },
-        userId: {
-          type: "string",
-          description: "Optional user id for unreact (defaults to bot user).",
-        },
-        contentType: { type: "string", description: "Content type" },
+        channel: { type: "string" },
+        channelId: { type: "string" },
+        target: { type: "string", description: "Destination id/channel/email/phone (alias: to)" },
+        to: { type: "string" },
+        message: { type: "string", description: "Body (aliases: text, content)" },
+        text: { type: "string" },
+        content: { type: "string" },
+        messageId: { type: "string", description: "For edit/thread/react/unreact" },
+        replyToId: { type: "string" },
+        emoji: { type: "string", description: "For react/unreact" },
+        userId: { type: "string" },
+        contentType: { type: "string" },
         buffer: { type: "string", description: "Base64 attachment" },
-        file: { type: "string", description: "Attachment file path or URL." },
-        filename: { type: "string", description: "Attachment filename." },
-        caption: { type: "string", description: "Optional attachment caption." },
-        threadName: { type: "string", description: "Thread name for action=thread." },
-        name: { type: "string", description: "Alias for threadName." },
+        file: { type: "string", description: "Attachment path or URL" },
+        filename: { type: "string" },
+        caption: { type: "string" },
+        threadName: { type: "string" },
+        name: { type: "string" },
       },
       required: ["action"],
     },
@@ -703,62 +679,24 @@ ACTIONS:
   security_scan: {
     name: "security_scan",
     description:
-      "Run an integrated security assessment for an owned or authorized repository with the active Cybara agent. Use action=info to inspect the active agent, action=scan for a cancellable standard or deep assessment, and action=validate to independently assess candidate findings. Prefer this tool over shell commands for security scan requests.",
+      "Run repository security assessment (action=info|scan|validate) for an authorized repo. Prefer over shell scan commands.",
     category: "skill",
     input_schema: {
       type: "object",
       properties: {
-        action: {
-          type: "string",
-          enum: ["info", "scan", "validate"],
-          description: "Scanner action.",
-        },
-        target: {
-          type: "string",
-          description: "Repository path. Defaults to the active workspace.",
-        },
-        mode: {
-          type: "string",
-          enum: ["standard", "deep"],
-          description: "Scan depth. Defaults to standard.",
-        },
-        paths: {
-          type: "array",
-          items: { type: "string" },
-          description: "Optional repository-relative paths to scan.",
-        },
-        knowledgeBases: {
-          type: "array",
-          items: { type: "string" },
-          description: "Optional repository security documents to include.",
-        },
-        diff: { type: "string", description: "Optional Git base ref for a diff scan." },
-        head: { type: "string", description: "Optional Git head ref used with diff." },
-        workingTree: {
-          type: "boolean",
-          description: "Scan staged and unstaged changes instead of the full repository.",
-        },
-        base: { type: "string", description: "Optional base ref used with workingTree." },
-        failOnSeverity: {
-          type: "string",
-          enum: ["critical", "high", "medium", "low"],
-          description: "Highlight whether findings meet this severity threshold.",
-        },
-        dryRun: {
-          type: "boolean",
-          description: "Validate scan inputs without starting model analysis.",
-        },
-        findings: {
-          type: "array",
-          items: { type: "string" },
-          description: "Finding text or finding file paths for action=validate.",
-        },
-        timeoutMinutes: {
-          type: "number",
-          minimum: 1,
-          maximum: 1440,
-          description: "Cancellation timeout in minutes. Defaults to 120.",
-        },
+        action: { type: "string", enum: ["info", "scan", "validate"] },
+        target: { type: "string", description: "Repo path (default: workspace)" },
+        mode: { type: "string", enum: ["standard", "deep"] },
+        paths: { type: "array", items: { type: "string" } },
+        knowledgeBases: { type: "array", items: { type: "string" } },
+        diff: { type: "string", description: "Base git ref" },
+        head: { type: "string", description: "Head git ref" },
+        workingTree: { type: "boolean" },
+        base: { type: "string" },
+        failOnSeverity: { type: "string", enum: ["critical", "high", "medium", "low"] },
+        dryRun: { type: "boolean" },
+        findings: { type: "array", items: { type: "string" } },
+        timeoutMinutes: { type: "number", minimum: 1, maximum: 1440 },
       },
       required: ["action"],
     },
@@ -930,29 +868,22 @@ ACTIONS:
   todo: {
     name: "todo",
     description:
-      "Create and update a task list for the current session. Use it for non-trivial multi-step work (3+ steps); skip it for trivial or single-step tasks. Send the FULL list each call (not a delta). Keep exactly ONE item in_progress at a time and mark items completed IMMEDIATELY as you finish them — don't batch completions. Mark items cancelled when they become obsolete, out of scope, or superseded — never drop an unfinished item by omitting it. When the work is done, send a final update marking every remaining item completed or cancelled before answering.",
+      "Manage session task list for 3+ step work. Send the full list each call, keep one item in_progress, and mark all completed/cancelled before finishing.",
     category: "planning",
     input_schema: {
       type: "object",
       properties: {
         items: {
           type: "array",
-          description: "The complete, current task list.",
           items: {
             type: "object",
             properties: {
-              content: { type: "string", description: "Short description of the task" },
+              content: { type: "string" },
               status: {
                 type: "string",
                 enum: ["pending", "in_progress", "completed", "cancelled"],
-                description:
-                  "Current state of the task. Use cancelled for work that is obsolete or no longer needed.",
               },
-              priority: {
-                type: "string",
-                enum: ["high", "medium", "low"],
-                description: "Priority of the task",
-              },
+              priority: { type: "string", enum: ["high", "medium", "low"] },
             },
             required: ["content", "status", "priority"],
           },
@@ -1007,25 +938,21 @@ ACTIONS:
   clarify: {
     name: "clarify",
     description:
-      "Ask the user a clarifying question when a task is genuinely ambiguous. Provide up to 4 multiple-choice options OR omit options for an open-ended question. Prefer this over guessing and proceeding on a wrong assumption.",
+      "Ask a clarifying question when materially ambiguous (up to 4 options or open-ended).",
     category: "planning",
     input_schema: {
       type: "object",
       properties: {
-        question: { type: "string", description: "The question to ask the user" },
-        header: { type: "string", description: "Optional short label for the question" },
-        multiSelect: {
-          type: "boolean",
-          description: "Allow selecting multiple options (only with options). Default false.",
-        },
+        question: { type: "string" },
+        header: { type: "string" },
+        multiSelect: { type: "boolean" },
         options: {
           type: "array",
-          description: "Up to 4 multiple-choice options. Omit for an open-ended question.",
           items: {
             type: "object",
             properties: {
-              label: { type: "string", description: "Short option label" },
-              description: { type: "string", description: "Optional detail about the option" },
+              label: { type: "string" },
+              description: { type: "string" },
             },
             required: ["label"],
           },
@@ -1037,17 +964,13 @@ ACTIONS:
   },
   tool_search: {
     name: "tool_search",
-    description:
-      "Search the full tool inventory (built-in tools, MCP server tools, and skills) by keyword. Returns matching tool names with short descriptions. Use this to discover available capabilities instead of assuming a tool exists.",
+    description: "Search built-in tools, MCP tools, and skills by keyword.",
     category: "discovery",
     input_schema: {
       type: "object",
       properties: {
-        query: {
-          type: "string",
-          description: "Search query (keywords describing what you want to do)",
-        },
-        limit: { type: "number", description: "Max results. Default 15, max 50." },
+        query: { type: "string" },
+        limit: { type: "number", description: "Default 15, max 50" },
       },
       required: ["query"],
     },
@@ -1055,13 +978,12 @@ ACTIONS:
   },
   tool_describe: {
     name: "tool_describe",
-    description:
-      "Fetch the full input schema for a single tool (by name). Call this before tool_call to learn a discovered tool's exact parameters. Built-in tools, MCP tools (named '<server>__<tool>'), and skills ('skill__<name>') are supported.",
+    description: "Get input schema for a tool (built-in, '<server>__<tool>', or 'skill__<name>').",
     category: "discovery",
     input_schema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "The tool name to describe" },
+        name: { type: "string" },
       },
       required: ["name"],
     },
@@ -1069,18 +991,13 @@ ACTIONS:
   },
   tool_call: {
     name: "tool_call",
-    description:
-      "Invoke a discovered tool by name with the given arguments. Use tool_describe first to learn the schema. Supports built-in tools and MCP tools named '<server>__<tool>'.",
+    description: "Invoke a discovered tool or MCP tool by name with arguments.",
     category: "discovery",
     input_schema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "The tool name to call" },
-        arguments: {
-          type: "object",
-          description: "Arguments object matching the tool's input schema",
-          additionalProperties: true,
-        },
+        name: { type: "string" },
+        arguments: { type: "object", additionalProperties: true },
       },
       required: ["name"],
     },
@@ -1089,21 +1006,14 @@ ACTIONS:
   execute_code: {
     name: "execute_code",
     description:
-      "Run trusted JavaScript/TypeScript as a host child process that can call enabled tools through the `cybara` namespace (e.g. `await cybara.read({path})`). This is dangerous host execution, not a security sandbox; use `sandbox_run` for untrusted code. Use ESM await import(), not require(). Helpers: await cybara.readJson({path}) parses one JSON input; await cybara.writeJson({path,value}) writes and verifies read-back; cybara.assertEqual(actual,expected) compares JSON ignoring object-key order but preserving array order and strings. Helpers require the same enabled read/write tools. Independently derive the expected value; write only the requested output keys and return diagnostics separately.",
+      "Run trusted host JS/TS (ESM await import(), not require()) with enabled `cybara` helpers (readJson, writeJson, assertEqual). Use sandbox_run for untrusted code.",
     category: "discovery",
     input_schema: {
       type: "object",
       properties: {
-        code: { type: "string", description: "The JS/TS code to run" },
-        language: {
-          type: "string",
-          enum: ["javascript", "typescript"],
-          description: "Language. Default javascript.",
-        },
-        timeoutMs: {
-          type: "number",
-          description: "Execution timeout in ms. Default 15000, max 60000.",
-        },
+        code: { type: "string" },
+        language: { type: "string", enum: ["javascript", "typescript"] },
+        timeoutMs: { type: "number", description: "Default 15000, max 60000" },
       },
       required: ["code"],
     },
@@ -1238,7 +1148,7 @@ ACTIONS:
   computer_use: {
     name: "computer_use",
     description:
-      "Control the user's desktop in the background (capture, move the visible agent cursor, click, type, scroll, drag, key, set_value, focus app) via the cua-driver. Does NOT steal the user's cursor by default. Requires the external cua-driver binary and (on macOS) Accessibility + Screen Recording grants. Prefer 'element' (1-based SOM index) over pixel 'coordinate'; prefer 'set_value' over typing into dropdowns. Dangerous key combos (logout/lock) and shell-injection text are hard-blocked.",
+      "Background desktop control via cua-driver. Prefer element/elementToken over pixel coordinate; use set_value for native fields and batch for multi-step sequences.",
     category: "media",
     input_schema: {
       type: "object",
@@ -1262,55 +1172,24 @@ ACTIONS:
             "focus_app",
             "batch",
           ],
-          description:
-            "The desktop action to perform. Use 'batch' with 'actions' to run multiple actions sequentially in one round trip.",
         },
-        mode: {
-          type: "string",
-          enum: ["som", "vision", "ax"],
-          description: "Capture mode. 'som' adds numbered element overlays.",
-        },
-        app: { type: "string", description: "App name/bundle id, or 'screen'/'desktop'." },
-        element: {
-          type: "number",
-          description: "Element index from the captured UI tree (preferred over coordinate).",
-        },
-        elementToken: {
-          type: "string",
-          description: "Snapshot-scoped element token from capture (for example 's00000001:14').",
-        },
-        coordinate: {
-          type: "array",
-          items: { type: "number" },
-          description: "[x,y] pixel coordinate.",
-        },
-        direction: {
-          type: "string",
-          enum: ["up", "down", "left", "right"],
-          description: "Scroll direction.",
-        },
-        amount: { type: "number", description: "Scroll amount." },
-        text: { type: "string", description: "Text to type (action='type')." },
-        keys: { type: "string", description: "Key combo, e.g. 'cmd+s' (action='key')." },
-        seconds: { type: "number", description: "Seconds to wait (action='wait')." },
-        value: {
-          type: "string",
-          description:
-            "Value to set (action='set_value' — sets a native AX value without focus steal).",
-        },
-        raiseWindow: {
-          type: "boolean",
-          description: "Raise the app window (focus_app). Default false.",
-        },
-        captureAfter: {
-          type: "boolean",
-          description: "Re-capture the screen after the action so the model can verify the result.",
-        },
+        mode: { type: "string", enum: ["som", "vision", "ax"] },
+        app: { type: "string" },
+        element: { type: "number", description: "1-based SOM index" },
+        elementToken: { type: "string", description: "Snapshot token (e.g. s00000001:14)" },
+        coordinate: { type: "array", items: { type: "number" }, description: "[x,y]" },
+        direction: { type: "string", enum: ["up", "down", "left", "right"] },
+        amount: { type: "number" },
+        text: { type: "string" },
+        keys: { type: "string", description: "Key combo (e.g. cmd+s)" },
+        seconds: { type: "number" },
+        value: { type: "string" },
+        raiseWindow: { type: "boolean" },
+        captureAfter: { type: "boolean" },
         actions: {
           type: "array",
           items: { type: "object" },
-          description:
-            "Batched actions for action='batch'. Each item is a computer_use action object; executed sequentially, then one combined capture returns screenshot + structured elements.",
+          description: "Sequential actions for action='batch'",
         },
       },
       required: ["action"],
@@ -1320,7 +1199,7 @@ ACTIONS:
   mobile_simulator: {
     name: "mobile_simulator",
     description:
-      "Inspect and control iOS Simulator on macOS or Android Emulator on macOS, Windows, and Linux. Use status first and start a device when needed. Use describe for controls and screenshot-pixel coordinates before tapping; do not read screenshot files as text. Use screenshot to save a visual artifact and the image tool when pixel inspection is needed. Android uses the installed SDK and ADB. iOS uses Xcode simctl for lifecycle, apps, URLs, and screenshots; direct touch and text input require IDB.",
+      "Control iOS Simulator (macOS) or Android Emulator. Call status first; Use describe for controls and screenshot-pixel coordinates before tapping; do not read screenshot files as text — use the image tool for pixel inspection.",
     category: "media",
     input_schema: {
       type: "object",
@@ -1343,28 +1222,19 @@ ACTIONS:
             "launch",
             "describe",
           ],
-          description:
-            "Simulator operation. status returns capabilities and running devices; list returns the full installed device inventory.",
         },
-        platform: {
-          type: "string",
-          enum: ["ios", "android"],
-          description: "Target simulator platform. Required except for status/list.",
-        },
-        deviceId: {
-          type: "string",
-          description: "Optional simulator UDID, Android emulator serial, or AVD name.",
-        },
-        x: { type: "number", description: "Tap or swipe starting X coordinate from screenshot." },
-        y: { type: "number", description: "Tap or swipe starting Y coordinate from screenshot." },
-        endX: { type: "number", description: "Swipe ending X coordinate from screenshot." },
-        endY: { type: "number", description: "Swipe ending Y coordinate from screenshot." },
-        durationMs: { type: "number", description: "Swipe duration in milliseconds." },
-        text: { type: "string", description: "Text to enter into the focused field." },
-        key: { type: "string", description: "Platform button or Android keycode." },
-        url: { type: "string", description: "HTTP or HTTPS URL to open in the simulator." },
-        path: { type: "string", description: "Local .app, .ipa, or .apk package to install." },
-        appId: { type: "string", description: "Bundle ID or Android package ID to launch." },
+        platform: { type: "string", enum: ["ios", "android"] },
+        deviceId: { type: "string" },
+        x: { type: "number" },
+        y: { type: "number" },
+        endX: { type: "number" },
+        endY: { type: "number" },
+        durationMs: { type: "number" },
+        text: { type: "string" },
+        key: { type: "string" },
+        url: { type: "string" },
+        path: { type: "string" },
+        appId: { type: "string" },
       },
       required: ["action"],
     },

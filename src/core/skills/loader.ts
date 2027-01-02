@@ -1,3 +1,4 @@
+import { encode as encodeToon } from "@toon-format/toon";
 import { readdir, readFile, stat, watch } from "fs/promises";
 import { existsSync } from "fs";
 import { join, resolve, dirname } from "path";
@@ -456,29 +457,75 @@ export async function watchSkillDirectories(options: {
   };
 }
 
-export function formatSkillsForPrompt(skills: SkillEntry[]): string {
-  if (skills.length === 0) return "";
+export const MAX_PROMPT_SKILLS = 16;
+export const MAX_PROMPT_SKILL_DESC_CHARS = 88;
+export const MAX_PROMPT_SKILLS_CHARS = 1_800;
 
-  const lines = ["<available_skills>"];
+const SKILL_SOURCE_PRIORITY: Record<SkillEntry["source"], number> = {
+  workspace: 0,
+  local: 1,
+  plugin: 2,
+  bundled: 3,
+};
 
-  for (const { skill } of skills) {
-    const escapedName = escapeXml(skill.name);
-    const escapedDesc = escapeXml(skill.description);
-    const escapedLoc = escapeXml(skill.location);
-    lines.push(
-      `<skill name="${escapedName}" description="${escapedDesc}" location="${escapedLoc}" />`
-    );
-  }
-
-  lines.push("</available_skills>");
-  return lines.join("\n");
+function escapePromptTagText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+function compactSkillDescription(description: string): string {
+  const clean = description.replace(/\s+/g, " ").trim();
+  const bounded =
+    clean.length <= MAX_PROMPT_SKILL_DESC_CHARS
+      ? clean
+      : `${clean.slice(0, MAX_PROMPT_SKILL_DESC_CHARS - 1).trimEnd()}…`;
+  return escapePromptTagText(bounded);
+}
+
+function prioritizeSkillsForPrompt(skills: SkillEntry[]): SkillEntry[] {
+  return [...skills].sort((left, right) => {
+    const sourceDiff =
+      (SKILL_SOURCE_PRIORITY[left.source] ?? 4) - (SKILL_SOURCE_PRIORITY[right.source] ?? 4);
+    if (sourceDiff !== 0) return sourceDiff;
+    return left.skill.name.localeCompare(right.skill.name);
+  });
+}
+
+export function formatSkillsForPrompt(
+  skills: SkillEntry[],
+  options: { maxSkills?: number; maxChars?: number } = {}
+): string {
+  if (skills.length === 0) return "";
+
+  const maxSkills = Math.max(1, options.maxSkills ?? MAX_PROMPT_SKILLS);
+  const maxChars = Math.max(256, options.maxChars ?? MAX_PROMPT_SKILLS_CHARS);
+  const ordered = prioritizeSkillsForPrompt(skills);
+  const rows: Array<{ name: string; description: string }> = [];
+  let runningChars = 0;
+
+  for (const { skill } of ordered) {
+    if (rows.length >= maxSkills) break;
+    const name = escapePromptTagText(skill.name.replace(/\s+/g, " ").trim());
+    const description = compactSkillDescription(skill.description);
+    const estimatedRowChars = name.length + description.length + 6;
+    if (rows.length > 0 && runningChars + estimatedRowChars > maxChars) break;
+    rows.push({ name, description });
+    runningChars += estimatedRowChars;
+  }
+
+  let body: string;
+  try {
+    body = encodeToon({ skills: rows });
+  } catch {
+    body = rows.map((row) => `- ${row.name}: ${row.description}`).join("\n");
+  }
+
+  const omitted = ordered.length - rows.length;
+  const lines = ["<available_skills>", body];
+  if (omitted > 0) {
+    lines.push(
+      `+${omitted} more skills indexed (total ${ordered.length}); use tool_search(query) to find and skill_load(name) to load.`
+    );
+  }
+  lines.push("</available_skills>");
+  return lines.join("\n");
 }

@@ -1,7 +1,7 @@
 import { hostname } from "os";
 import { config } from "../config";
 import { openSecret, sealSecret } from "../secret-storage";
-import { createNearbyIdentity, upgradeLegacyNearbyIdentity } from "./crypto";
+import { createNearbyIdentity, verifyNearbyPeerIdentity, verifyNearbyPeerPqKeys } from "./crypto";
 import type { NearbyIdentity, NearbyIncomingTransfer, NearbyPeer, NearbySettings } from "./types";
 
 const SETTINGS_KEY = "nearby_settings";
@@ -85,7 +85,9 @@ export function getNearbyIdentity(): NearbyIdentity {
         typeof stored.pqKemPublicKey === "string" &&
         typeof stored.pqKemPrivateKey === "string" &&
         typeof stored.pqSignPublicKey === "string" &&
-        typeof stored.pqSignPrivateKey === "string"
+        typeof stored.pqSignPrivateKey === "string" &&
+        verifyNearbyPeerIdentity(stored.id, stored.publicKey) &&
+        verifyNearbyPeerPqKeys(stored.pqKemPublicKey, stored.pqSignPublicKey)
       ) {
         return {
           id: stored.id,
@@ -98,14 +100,6 @@ export function getNearbyIdentity(): NearbyIdentity {
           pqSignPrivateKey: openSecret(stored.pqSignPrivateKey, PQ_SIGN_IDENTITY_CONTEXT),
         };
       }
-      const upgraded = upgradeLegacyNearbyIdentity({
-        id: stored.id,
-        publicKey: stored.publicKey,
-        privateKey,
-        fingerprint: stored.fingerprint,
-      });
-      persistNearbyIdentity(upgraded);
-      return upgraded;
     } catch {
       void 0;
     }

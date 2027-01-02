@@ -275,5 +275,34 @@ export function matchInstantOverlayCommand(utterance: string): {
     };
   }
 
+  const focusMatch = normalized.match(
+    /^(?:open|focus(?:\s+on)?|switch\s+to|bring\s+up|show|activate)\s+(?:the\s+)?([a-zA-Z0-9._ -]{2,40}?)(?:\s+(?:window|app|application))?(?:\s+and\s+(?:focus(?:\s+on\s+it)?|bring\s+it\s+(?:up|to\s+(?:the\s+)?front)|raise\s+it))?[.!?]*$/i
+  );
+  if (focusMatch?.[1]) {
+    const appName = focusMatch[1].trim();
+    const isWindowFocusIntent =
+      /^(?:focus|switch\s+to|bring\s+up|activate)\b/i.test(lower) ||
+      /\b(?:window|app|application|focus(?:\s+on\s+it)?|bring\s+it)\b/i.test(lower);
+    if (
+      isWindowFocusIntent &&
+      !/\b(?:and|then|settings|tab|link|file|folder|url|page|browser)\b/i.test(appName)
+    ) {
+      return {
+        reply: `Focusing ${appName}.`,
+        actions: [
+          {
+            action: "focus_app",
+            label: `Focus ${appName}`,
+            app: appName,
+            raiseWindow: true,
+            risky: false,
+            source: "instant",
+            status: "planned",
+          },
+        ],
+      };
+    }
+  }
+
   return null;
 }

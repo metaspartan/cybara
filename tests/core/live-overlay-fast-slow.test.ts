@@ -12,6 +12,7 @@ import {
 import {
   buildVisionPlannerRequestBody,
   IncrementalPlannerStreamParser,
+  isDegenerateModelReply,
   parsePlannerOutputWithScale,
 } from "../../src/core/live-overlay-planner";
 import { encodeVlmRoiCrop } from "../../src/core/live-overlay-stream";
@@ -224,5 +225,47 @@ describe("dual-speed fast-slow live overlay routing", () => {
       height: 1000,
     });
     expect(tooLarge).toBeNull();
+  });
+
+  test("routes visual questions away from fast-action mode and catches degenerate gibberish", () => {
+    const qa = decideRoundPolicySpeed({
+      utterance: "what do you see?",
+      round: 1,
+      maxRounds: 4,
+      fastSlowEnabled: true,
+      activePlan: [],
+    });
+    expect(qa.speed).toBe("slow");
+    expect(qa.reason).toBe("visual_question");
+    expect(qa.maxTokens).toBeGreaterThanOrEqual(256);
+
+    const parsedPseudo = parsePlannerOutputWithScale(
+      '{"type":"action","action":"screenshot","label":"screenshot"}\n{"type":"done","reply":"You have a terminal open.","done":true}',
+      4
+    );
+    expect(parsedPseudo.actions).toHaveLength(0);
+    expect(parsedPseudo.reply).toBe("You have a terminal open.");
+
+    const parsedTruncated = parsePlannerOutputWithScale(
+      '{"type":"done","reply":"I see a code editor and a dashboard.","do',
+      4
+    );
+    expect(parsedTruncated.reply).toBe("I see a code editor and a dashboard.");
+
+    expect(
+      isDegenerateModelReply(
+        "_byKeyargsKeyargsargsangangangangKeyang_byangargs_byKeyangKeyangargsKeyKeyKey updateKey update_byangKeyargsKeyangargs"
+      )
+    ).toBe(true);
+    expect(
+      isDegenerateModelReply(
+        "90s+ C++ (with a side of C) (C++) 90s+ C++ (with a side of C) (C++) 90s+ C++ (with a side of C) (C++)"
+      )
+    ).toBe(true);
+    expect(
+      isDegenerateModelReply(
+        "I see Cybara open on the left side of your screen with a terminal showing passing tests."
+      )
+    ).toBe(false);
   });
 });

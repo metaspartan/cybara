@@ -5,7 +5,7 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   read: {
     name: "read",
     description:
-      "Read files or list a directory. Use a path array to read up to 8 independent text inputs in one call, with ordered per-file results. Use a single path for images to attach pixels for vision-capable models.",
+      "Read files or list a directory (pass path array for up to 8 text files; single path for images).",
     category: "file",
     input_schema: {
       type: "object",
@@ -15,10 +15,9 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
             { type: "string" },
             { type: "array", items: { type: "string" }, minItems: 1, maxItems: 8 },
           ],
-          description: "File path or up to 8 independent file paths",
         },
-        limit: { type: "number", description: "Maximum number of lines to read" },
-        offset: { type: "number", description: "Line number to start reading from (1-indexed)" },
+        limit: { type: "number" },
+        offset: { type: "number", description: "1-indexed start line" },
       },
       required: ["path"],
     },
@@ -27,13 +26,13 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   write: {
     name: "write",
     description:
-      "Create or overwrite a file. Returns verified byte count, SHA256, read-back content match and JSON syntax status for .json. This does not verify semantics; independently recompute transformations against inputs after writing.",
+      "Create/overwrite a file. Returns byte count, SHA256, and JSON syntax check; independently verify semantics.",
     category: "file",
     input_schema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "Path to write the file to" },
-        content: { type: "string", description: "Content to write" },
+        path: { type: "string" },
+        content: { type: "string" },
       },
       required: ["path", "content"],
     },
@@ -41,14 +40,14 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   edit: {
     name: "edit",
-    description: "Edit a file by replacing exact text with new content",
+    description: "Replace exact oldText with newText in a file.",
     category: "file",
     input_schema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "Path to the file" },
-        oldText: { type: "string", description: "Exact text to find and replace" },
-        newText: { type: "string", description: "Replacement text" },
+        path: { type: "string" },
+        oldText: { type: "string" },
+        newText: { type: "string" },
       },
       required: ["path", "oldText", "newText"],
     },
@@ -56,13 +55,13 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   file_search: {
     name: "file_search",
-    description: "Search for files matching a pattern",
+    description: "Find files matching a glob pattern.",
     category: "file",
     input_schema: {
       type: "object",
       properties: {
-        pattern: { type: "string", description: "Glob pattern (e.g., '**/*.ts')" },
-        cwd: { type: "string", description: "Working directory" },
+        pattern: { type: "string" },
+        cwd: { type: "string" },
       },
       required: ["pattern"],
     },
@@ -70,21 +69,18 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   grep: {
     name: "grep",
-    description: "Search file contents using ripgrep (rg) - fast recursive pattern matching",
+    description: "Search file contents with ripgrep (regex supported).",
     category: "file",
     input_schema: {
       type: "object",
       properties: {
-        pattern: { type: "string", description: "Search pattern (regex supported)" },
-        path: { type: "string", description: "Directory to search in (default: workspace root)" },
-        type: { type: "string", description: "Filter by file type (e.g., 'ts', 'js', 'md', 'py')" },
-        context: {
-          type: "number",
-          description: "Number of lines of context around matches (default: 2)",
-        },
-        maxResults: { type: "number", description: "Maximum number of results (default: 50)" },
-        caseSensitive: { type: "boolean", description: "Case sensitive search (default: false)" },
-        recursive: { type: "boolean", description: "Search recursively (default: true)" },
+        pattern: { type: "string" },
+        path: { type: "string" },
+        type: { type: "string", description: "File type (e.g. ts, py)" },
+        context: { type: "number", description: "Context lines (default 2)" },
+        maxResults: { type: "number", description: "Default 50" },
+        caseSensitive: { type: "boolean" },
+        recursive: { type: "boolean" },
       },
       required: ["pattern"],
     },
@@ -92,18 +88,14 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   workspace_index_search: {
     name: "workspace_index_search",
-    description:
-      "Search files in the active workspace using the workspace index (hybrid lexical + semantic embeddings when enabled), with filesystem fallback when needed. Best for fast file discovery by name, path, or intent.",
+    description: "Fast hybrid lexical+semantic file discovery by name, path, or intent.",
     category: "file",
     input_schema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Path or filename query" },
-        path: {
-          type: "string",
-          description: "Workspace path to search (defaults to current workspace)",
-        },
-        limit: { type: "number", description: "Max results to return (default 250, max 5000)" },
+        query: { type: "string" },
+        path: { type: "string" },
+        limit: { type: "number", description: "Default 250, max 5000" },
       },
       required: ["query"],
     },
@@ -111,20 +103,13 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   apply_patch: {
     name: "apply_patch",
-    description:
-      "Apply a unified diff patch to multiple files. Supports standard git diff format with create, modify, and delete operations.",
+    description: "Apply a unified git diff patch across files.",
     category: "file",
     input_schema: {
       type: "object",
       properties: {
-        patch: {
-          type: "string",
-          description: "Unified diff patch content (git diff format)",
-        },
-        dryRun: {
-          type: "boolean",
-          description: "If true, validate the patch without applying it",
-        },
+        patch: { type: "string" },
+        dryRun: { type: "boolean" },
       },
       required: ["patch"],
     },
@@ -134,20 +119,17 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   exec: {
     name: "exec",
     description:
-      "Execute shell commands. Use workdir for directory context. For servers or long-running commands, set background=true instead of adding shell '&'; use process to list or stop them.",
+      "Run a shell command (use workdir; background=true for servers instead of '&'; manage via process).",
     category: "process",
     input_schema: {
       type: "object",
       properties: {
-        command: { type: "string", description: "Shell command to execute" },
-        timeout: { type: "number", description: "Timeout in seconds (default 30)" },
-        background: {
-          type: "boolean",
-          description: "Start a long-running process and return its pid immediately",
-        },
-        elevated: { type: "boolean", description: "Run with elevated permissions" },
-        workdir: { type: "string", description: "Working directory" },
-        env: { type: "object", description: "Additional environment variables" },
+        command: { type: "string" },
+        timeout: { type: "number", description: "Seconds (default 30)" },
+        background: { type: "boolean" },
+        elevated: { type: "boolean" },
+        workdir: { type: "string" },
+        env: { type: "object" },
       },
       required: ["command"],
     },
@@ -155,17 +137,13 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   process: {
     name: "process",
-    description: "Manage background processes",
+    description: "List, inspect, or kill background processes.",
     category: "process",
     input_schema: {
       type: "object",
       properties: {
-        action: {
-          type: "string",
-          enum: ["list", "kill", "status"],
-          description: "Action to perform",
-        },
-        sessionId: { type: "string", description: "Process session ID" },
+        action: { type: "string", enum: ["list", "kill", "status"] },
+        sessionId: { type: "string" },
       },
       required: ["action"],
     },
@@ -226,16 +204,8 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   browser: {
     name: "browser",
-    description: [
-      "Control browser sessions via status/start/stop/profiles/tabs/open/snapshot/screenshot/actions and responsive/mobile/desktop preview modes.",
-      "The embedded session browser is the default so users can follow actions in the chat preview panel.",
-      "Use open -> snapshot -> act for UI automation and use openVisual only when the user explicitly requests a separate visible browser window.",
-      "Keep the embedded browser open after completing the task so the user can inspect the final page; close it only when explicitly requested.",
-      "When using refs from snapshot (e.g., e12), keep the same tab by passing targetId from snapshot into follow-up actions.",
-      "For stable refs across calls, prefer snapshot with refs='aria'.",
-      "Pass target='chrome' to drive the user's own Chrome with their signed-in sessions (through the Cybara browser extension or an attached Chrome) when they ask to use their browser, their logged-in account, or a tab they shared; the choice sticks for the session until target='embedded'.",
-      "Suggested flow: open -> snapshot -> extract data -> respond; for interactions: snapshot -> act.",
-    ].join("\\n"),
+    description:
+      "Control browser sessions (embedded by default; pass target='chrome' to drive user's Chrome via extension). Flow: open -> snapshot (prefer refs='aria') -> act using targetId+ref. Use openVisual only when explicitly requested; keep open unless asked to close.",
     category: "browser",
     input_schema: {
       type: "object",
@@ -279,130 +249,76 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
             "wait",
             "act",
           ],
-          description:
-            "Browser action: 'open'/'navigate' to load URL, 'resize' to set a named viewportMode or explicit dimensions, 'screenshot' to capture page as IMAGE (returns base64), 'snapshot' for page TEXT, 'click'/'type' to interact",
+          description: "Browser action",
         },
-        sessionId: { type: "string", description: "Session ID for legacy browser session" },
+        sessionId: { type: "string" },
         target: {
           type: "string",
           enum: ["embedded", "chrome"],
-          description:
-            "Which browser to drive: 'embedded' (default, isolated Cybara browser shown in the chat preview) or 'chrome' (the user's own Chrome via the Cybara extension; reuses the tab they shared, otherwise opens a new tab). Sticks for the session.",
+          description: "embedded (default) or user chrome",
         },
-        name: { type: "string", description: "Profile name for create/delete/start/stopProfile" },
-        profile: { type: "string", description: "Profile name for profile-related actions" },
-        color: { type: "string", description: "Profile color (hex)" },
-        headless: {
-          type: "boolean",
-          description:
-            "Use the embedded chat browser preview (default true). Set false only when the user explicitly requests a separate browser window.",
-        },
-        visual: {
-          type: "boolean",
-          description:
-            "Launch a separate Chrome window with a persistent profile only when explicitly requested",
-        },
-        pageId: { type: "string", description: "Page ID for closeProfileTab" },
-        url: {
-          type: "string",
-          description:
-            "URL for start/navigate/open actions. ALWAYS pass url with start to open a page.",
-        },
-        targetId: { type: "string", description: "Target tab ID for focus/close actions" },
-        selector: { type: "string", description: "CSS selector for element interactions" },
-        ref: { type: "string", description: "Element reference (alternative to selector)" },
-        text: { type: "string", description: "Text to type" },
-        key: { type: "string", description: "Key to press (e.g., 'Enter', 'ArrowDown')" },
-        values: {
-          type: "array",
-          items: { type: "string" },
-          description: "Values to select in dropdown",
-        },
-        fields: {
-          type: "array",
-          items: { type: "object" },
-          description: "Fields to fill {ref, value}",
-        },
-        script: { type: "string", description: "JavaScript code to evaluate" },
+        name: { type: "string", description: "Profile name" },
+        profile: { type: "string", description: "Profile name" },
+        color: { type: "string", description: "Profile hex color" },
+        headless: { type: "boolean", description: "Default true; false only if requested" },
+        visual: { type: "boolean", description: "Separate Chrome window (explicit request only)" },
+        pageId: { type: "string" },
+        url: { type: "string", description: "URL for start/open/navigate" },
+        targetId: { type: "string", description: "Tab ID from snapshot" },
+        selector: { type: "string", description: "CSS selector" },
+        ref: { type: "string", description: "Element ref from snapshot" },
+        text: { type: "string" },
+        key: { type: "string", description: "Key name (e.g. Enter)" },
+        values: { type: "array", items: { type: "string" } },
+        fields: { type: "array", items: { type: "object" }, description: "[{ref,value}]" },
+        script: { type: "string", description: "JS code" },
         request: {
           type: "object",
-          description:
-            "Cybara-style request for 'act' action. Use {kind:'click', ref:'e5'} or {kind:'type', ref:'e3', text:'hello'}",
+          description: "Act payload: {kind,ref,text?,key?}",
           properties: {
-            kind: {
-              type: "string",
-              description: "Action kind: click, type, press, hover, scroll, wait, evaluate",
-            },
-            ref: { type: "string", description: "Element ref from snapshot (e.g., 'e5', 'e12')" },
-            text: { type: "string", description: "Text to type (for kind='type')" },
-            key: { type: "string", description: "Key to press (for kind='press')" },
+            kind: { type: "string" },
+            ref: { type: "string" },
+            text: { type: "string" },
+            key: { type: "string" },
           },
         },
-        kind: {
-          type: "string",
-          description: "Legacy: Sub-action for 'act' (prefer request.kind instead)",
-        },
-        button: {
-          type: "string",
-          enum: ["left", "right", "middle"],
-          description: "Mouse button for click",
-        },
-        doubleClick: { type: "boolean", description: "Perform double click" },
-        modifiers: {
-          type: "array",
-          items: { type: "string" },
-          description: "Keyboard modifiers (Control, Alt, Shift, Meta)",
-        },
-        submit: { type: "boolean", description: "Submit form after typing" },
-        slowly: { type: "boolean", description: "Type slowly with delay" },
-        clear: { type: "boolean", description: "Clear field before typing (default: true)" },
-        fullPage: { type: "boolean", description: "Capture full page screenshot" },
-        type: { type: "string", enum: ["png", "jpeg"], description: "Screenshot/PDF format type" },
-        quality: { type: "number", description: "Image quality (1-100) for JPEG" },
-        format: {
-          type: "string",
-          enum: ["aria", "ai"],
-          description: "Snapshot format (ARIA tree or AI text)",
-        },
-        compact: { type: "boolean", description: "Compact snapshot output" },
-        interactive: { type: "boolean", description: "Only include interactive elements" },
-        depth: { type: "number", description: "Maximum depth for snapshot tree" },
-        maxChars: { type: "number", description: "Maximum characters for snapshot" },
-        waitUntil: {
-          type: "string",
-          enum: ["load", "domcontentloaded", "networkidle"],
-          description: "Navigation wait condition",
-        },
-        loadState: {
-          type: "string",
-          enum: ["load", "domcontentloaded", "networkidle"],
-          description: "Load state to wait for",
-        },
-        timeout: { type: "number", description: "Wait timeout in milliseconds" },
-        timeoutMs: { type: "number", description: "Action timeout in milliseconds" },
-        state: {
-          type: "string",
-          enum: ["visible", "hidden", "attached", "detached"],
-          description: "Element state to wait for",
-        },
-        timeMs: { type: "number", description: "Time to wait in milliseconds" },
-        startRef: { type: "string", description: "Starting element for drag action" },
-        endRef: { type: "string", description: "Ending element for drag action" },
-        width: { type: "number", description: "Viewport width for resize" },
-        height: { type: "number", description: "Viewport height for resize" },
+        kind: { type: "string", description: "Legacy act kind" },
+        button: { type: "string", enum: ["left", "right", "middle"] },
+        doubleClick: { type: "boolean" },
+        modifiers: { type: "array", items: { type: "string" } },
+        submit: { type: "boolean" },
+        slowly: { type: "boolean" },
+        clear: { type: "boolean" },
+        fullPage: { type: "boolean" },
+        type: { type: "string", enum: ["png", "jpeg"] },
+        quality: { type: "number" },
+        format: { type: "string", enum: ["aria", "ai"] },
+        compact: { type: "boolean" },
+        interactive: { type: "boolean" },
+        depth: { type: "number" },
+        maxChars: { type: "number" },
+        waitUntil: { type: "string", enum: ["load", "domcontentloaded", "networkidle"] },
+        loadState: { type: "string", enum: ["load", "domcontentloaded", "networkidle"] },
+        timeout: { type: "number" },
+        timeoutMs: { type: "number" },
+        state: { type: "string", enum: ["visible", "hidden", "attached", "detached"] },
+        timeMs: { type: "number" },
+        startRef: { type: "string" },
+        endRef: { type: "string" },
+        width: { type: "number" },
+        height: { type: "number" },
         viewportMode: {
           type: "string",
           enum: ["responsive", "mobile", "desktop"],
-          description:
-            "Named viewport for resize: responsive (960x640), mobile (390x844), or desktop (1440x900)",
+          description: "responsive|mobile|desktop preset",
         },
-        paths: { type: "array", items: { type: "string" }, description: "File paths for upload" },
-        inputRef: { type: "string", description: "File input reference for upload" },
-        accept: { type: "boolean", description: "Accept or dismiss dialog" },
-        promptText: { type: "string", description: "Text to enter in prompt dialog" },
-        fn: { type: "string", description: "JavaScript function to evaluate" },
-        landscape: { type: "boolean", description: "PDF landscape orientation" },
-        printBackground: { type: "boolean", description: "Print background colors in PDF" },
+        paths: { type: "array", items: { type: "string" } },
+        inputRef: { type: "string" },
+        accept: { type: "boolean" },
+        promptText: { type: "string" },
+        fn: { type: "string" },
+        landscape: { type: "boolean" },
+        printBackground: { type: "boolean" },
       },
       required: ["action"],
     },
@@ -411,24 +327,16 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
 
   web_fetch: {
     name: "web_fetch",
-    description:
-      "Fetch and extract readable content from a URL. Uses direct retrieval first, with configured Firecrawl or Parallel extraction fallback for blocked, dynamic, and PDF content.",
+    description: "Fetch and extract readable content from a URL (direct with fallback extractors).",
     category: "browser",
     input_schema: {
       type: "object",
       properties: {
-        url: { type: "string", description: "URL to fetch" },
-        extractMode: { type: "string", enum: ["markdown", "text"], description: "Extraction mode" },
-        maxChars: { type: "number", description: "Maximum characters to return" },
-        provider: {
-          type: "string",
-          enum: ["direct", "firecrawl", "parallel"],
-          description: "Optional preferred extraction backend",
-        },
-        objective: {
-          type: "string",
-          description: "Optional extraction goal used by relevance-aware backends",
-        },
+        url: { type: "string" },
+        extractMode: { type: "string", enum: ["markdown", "text"] },
+        maxChars: { type: "number" },
+        provider: { type: "string", enum: ["direct", "firecrawl", "parallel"] },
+        objective: { type: "string" },
       },
       required: ["url"],
     },
@@ -438,40 +346,26 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   web_search: {
     name: "web_search",
     description:
-      "Search the web. Returns titles, URLs, and snippets. Auto-selects configured Firecrawl, Parallel, Tavily, Exa, Brave, or SearXNG backends and falls back to DuckDuckGo.",
+      "Search the web (titles, URLs, snippets) via configured backends with DuckDuckGo fallback.",
     category: "browser",
     input_schema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Search query string" },
-        count: { type: "number", description: "Number of results (1-10, default 5)" },
+        query: { type: "string" },
+        count: { type: "number", description: "1-10, default 5" },
         provider: {
           type: "string",
           enum: [...WEB_SEARCH_BACKEND_IDS],
-          description:
-            "Optional preferred search backend; disabled or unconfigured backends are ignored",
         },
         categories: {
           type: "array",
           items: { type: "string", enum: ["github", "research", "pdf"] },
-          description: "Optional Firecrawl result categories",
         },
-        includeDomains: {
-          type: "array",
-          items: { type: "string" },
-          description: "Optional domains to include",
-        },
-        excludeDomains: {
-          type: "array",
-          items: { type: "string" },
-          description: "Optional domains to exclude",
-        },
-        timeRange: {
-          type: "string",
-          description: "Optional time filter such as qdr:d, qdr:w, qdr:m, or qdr:y",
-        },
-        location: { type: "string", description: "Optional search location" },
-        country: { type: "string", description: "Optional ISO country code" },
+        includeDomains: { type: "array", items: { type: "string" } },
+        excludeDomains: { type: "array", items: { type: "string" } },
+        timeRange: { type: "string", description: "qdr:d|w|m|y" },
+        location: { type: "string" },
+        country: { type: "string", description: "ISO country code" },
       },
       required: ["query"],
     },
@@ -531,13 +425,13 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
 
   memory_search: {
     name: "memory_search",
-    description: "Search long-term memory for information",
+    description: "Search long-term memory.",
     category: "memory",
     input_schema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Search query" },
-        maxResults: { type: "number", description: "Maximum results to return" },
+        query: { type: "string" },
+        maxResults: { type: "number" },
       },
       required: ["query"],
     },
@@ -545,17 +439,16 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   session_search: {
     name: "session_search",
-    description:
-      "Full-text search across all past chat sessions and messages. Use to recall prior conversations, decisions, or outputs.",
+    description: "Full-text search across past chat sessions and messages.",
     category: "memory",
     input_schema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Search terms" },
-        maxResults: { type: "number", description: "Maximum results (default 20, max 100)" },
-        offset: { type: "number", description: "Pagination offset" },
-        sessionId: { type: "string", description: "Restrict to one session" },
-        role: { type: "string", description: "Filter by role: user, assistant, system, tool" },
+        query: { type: "string" },
+        maxResults: { type: "number", description: "Default 20, max 100" },
+        offset: { type: "number" },
+        sessionId: { type: "string" },
+        role: { type: "string", description: "user|assistant|system|tool" },
       },
       required: ["query"],
     },
@@ -563,14 +456,14 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   memory_get: {
     name: "memory_get",
-    description: "Read specific memory files",
+    description: "Read specific lines of a memory file.",
     category: "memory",
     input_schema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "Memory file path (e.g., 'memory/2024-01-15.md')" },
-        from: { type: "number", description: "Line number to start from" },
-        lines: { type: "number", description: "Number of lines to read" },
+        path: { type: "string" },
+        from: { type: "number" },
+        lines: { type: "number" },
       },
       required: ["path"],
     },
@@ -578,18 +471,14 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   memory_save: {
     name: "memory_save",
-    description: "Save important context to long-term memory",
+    description: "Save context to long-term memory.",
     category: "memory",
     input_schema: {
       type: "object",
       properties: {
-        content: { type: "string", description: "Content to save" },
-        type: {
-          type: "string",
-          enum: ["fact", "preference", "context", "narrative"],
-          description: "Memory type",
-        },
-        tags: { type: "array", items: { type: "string" }, description: "Tags for categorization" },
+        content: { type: "string" },
+        type: { type: "string", enum: ["fact", "preference", "context", "narrative"] },
+        tags: { type: "array", items: { type: "string" } },
       },
       required: ["content"],
     },
@@ -630,58 +519,22 @@ export const baseToolSchemas: Record<string, Omit<Tool, "handler">> = {
   },
   sessions_spawn: {
     name: "sessions_spawn",
-    description: `Spawn a background sub-agent run in an isolated session and return its runId.
-
-The child result is not inserted into the parent transcript automatically. Call sessions_wait with the returned runId, then synthesize the completed result. Each sessions_spawn call creates a new run, so do not call it again to retrieve or retry the same accepted task. For parallel delegation, spawn each distinct worker once, then wait for all returned runIds together.`,
+    description:
+      "Spawn an isolated sub-agent run and return runId. The child result is not inserted into the parent transcript automatically; call sessions_wait(runIds). Each sessions_spawn call creates a new run, so do not call it again to retrieve results.",
     category: "core",
     input_schema: {
       type: "object",
       properties: {
-        task: {
-          type: "string",
-          description:
-            "Task description for the sub-agent. Be specific and include all context needed.",
-        },
-        label: {
-          type: "string",
-          description: "Optional short label for the task (used in status/logs)",
-        },
-        agentId: {
-          type: "string",
-          description:
-            "Optional agent ID or exact unique agent name to use for the sub-agent (defaults to current agent)",
-        },
-        model: {
-          type: "string",
-          description: "Optional model override for the sub-agent",
-        },
-        thinking: {
-          type: "string",
-          description: "Optional thinking level override (off, minimal, low, medium, high, max)",
-        },
-        maxToolIterations: {
-          type: "number",
-          description:
-            "Optional maximum tool iterations for this child run (1-10000). Omit it so the child gets the standard budget, and set it only to tighten a deliberately narrow task; a child cut short reports itself as partial so you can retry with a larger bound.",
-        },
-        runTimeoutSeconds: {
-          type: "number",
-          description: "Timeout for the run in seconds (0 = no timeout)",
-        },
-        timeoutSeconds: {
-          type: "number",
-          description: "Back-compat alias for runTimeoutSeconds",
-        },
-        maxActiveChildren: {
-          type: "number",
-          description:
-            "Maximum active child sub-agents allowed for this requester (0 = no cap, default 3)",
-        },
-        cleanup: {
-          type: "string",
-          enum: ["keep", "delete"],
-          description: "Cleanup policy after completion (keep = preserve run, delete = remove run)",
-        },
+        task: { type: "string", description: "Complete task prompt for the sub-agent" },
+        label: { type: "string" },
+        agentId: { type: "string", description: "Target agent ID or name" },
+        model: { type: "string" },
+        thinking: { type: "string", description: "off|minimal|low|medium|high|max" },
+        maxToolIterations: { type: "number", description: "Optional cap (1-10000)" },
+        runTimeoutSeconds: { type: "number", description: "Timeout seconds (0=none)" },
+        timeoutSeconds: { type: "number" },
+        maxActiveChildren: { type: "number", description: "Default 3 (0=unlimited)" },
+        cleanup: { type: "string", enum: ["keep", "delete"] },
       },
       required: ["task"],
     },
@@ -691,28 +544,15 @@ The child result is not inserted into the parent transcript automatically. Call 
   sessions_transfer: {
     name: "sessions_transfer",
     description:
-      "Transfer the active chat to another user-facing agent. The target agent continues the current turn with shared conversation context and becomes the session owner. Use sessions_spawn instead when the current agent should remain in control.",
+      "Hand off active chat ownership to another user-facing agent with shared context. Use sessions_spawn to keep control.",
     category: "core",
     input_schema: {
       type: "object",
       properties: {
-        agentId: {
-          type: "string",
-          description: "Target agent ID or exact name from agents_list",
-        },
-        reason: {
-          type: "string",
-          description: "Concise reason the target agent is better suited to continue",
-        },
-        contextMode: {
-          type: "string",
-          enum: ["full", "recent", "summary"],
-          description: "Context to share with the target agent. Defaults to full.",
-        },
-        contextSummary: {
-          type: "string",
-          description: "Optional concise state, constraints, and next action for the target agent",
-        },
+        agentId: { type: "string", description: "Target agent ID/name" },
+        reason: { type: "string" },
+        contextMode: { type: "string", enum: ["full", "recent", "summary"] },
+        contextSummary: { type: "string" },
       },
       required: ["agentId", "reason"],
     },
@@ -721,21 +561,13 @@ The child result is not inserted into the parent transcript automatically. Call 
 
   sessions_wait: {
     name: "sessions_wait",
-    description:
-      "Wait for one or more sub-agent runs from the current session and return concise results for synthesis. Use after parallel sessions_spawn calls before answering the user.",
+    description: "Wait for sub-agent runIds from sessions_spawn and return results.",
     category: "core",
     input_schema: {
       type: "object",
       properties: {
-        runIds: {
-          type: "array",
-          items: { type: "string" },
-          description: "Run IDs returned by sessions_spawn (maximum 10)",
-        },
-        timeoutSeconds: {
-          type: "number",
-          description: "Maximum wait in seconds (default 120, maximum 600, 0 checks once)",
-        },
+        runIds: { type: "array", items: { type: "string" }, description: "Up to 10 runIds" },
+        timeoutSeconds: { type: "number", description: "Default 120, max 600, 0=poll" },
       },
       required: ["runIds"],
     },
@@ -812,7 +644,7 @@ The child result is not inserted into the parent transcript automatically. Call 
   artifacts: {
     name: "artifacts",
     description:
-      "Create and manage session-scoped markdown artifacts (.md.resolved) such as task checklists, implementation plans, and walkthroughs. Artifacts are stored under ~/.cybara/artifacts/<sessionId>/ and can be listed, read, updated, appended, checked, or deleted.",
+      "Manage session markdown artifacts (list/read/create/update/append/delete/check) for plans, checklists, and walkthroughs.",
     category: "core",
     input_schema: {
       type: "object",
@@ -820,53 +652,20 @@ The child result is not inserted into the parent transcript automatically. Call 
         action: {
           type: "string",
           enum: ["list", "read", "create", "update", "append", "delete", "check"],
-          description: "Artifact action",
         },
-        sessionId: {
-          type: "string",
-          description:
-            "Session scope for the artifact. If omitted, the current chat session is used automatically.",
-        },
+        sessionId: { type: "string" },
         kind: {
           type: "string",
           enum: ["task", "implementation", "walkthrough", "notes", "custom"],
-          description: "Artifact kind for create action",
         },
-        name: {
-          type: "string",
-          description:
-            "Artifact name or file stem (for example: task, implementation, walkthrough, release-plan)",
-        },
-        title: {
-          type: "string",
-          description: "Optional markdown heading title for create action",
-        },
-        content: {
-          type: "string",
-          description: "Artifact content for create/update/append actions",
-        },
-        items: {
-          type: "array",
-          items: { type: "string" },
-          description: "Checklist items for create action when kind is task",
-        },
-        overwrite: {
-          type: "boolean",
-          description:
-            "When true, create action overwrites an existing artifact with the same name",
-        },
-        maxChars: {
-          type: "number",
-          description: "Maximum characters to return for read action",
-        },
-        item: {
-          type: "number",
-          description: "Checklist item number (1-based) for check action",
-        },
-        checked: {
-          type: "boolean",
-          description: "Checklist state for check action (default true)",
-        },
+        name: { type: "string", description: "Artifact stem (e.g. task, plan)" },
+        title: { type: "string" },
+        content: { type: "string" },
+        items: { type: "array", items: { type: "string" }, description: "Checklist items" },
+        overwrite: { type: "boolean" },
+        maxChars: { type: "number" },
+        item: { type: "number", description: "1-based checklist index" },
+        checked: { type: "boolean" },
       },
       required: ["action"],
     },

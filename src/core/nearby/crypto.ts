@@ -3,64 +3,40 @@ import {
   createDecipheriv,
   createHash,
   createHmac,
-  createPrivateKey,
-  createPublicKey,
-  diffieHellman,
-  generateKeyPairSync,
-  hkdfSync,
   randomBytes,
   randomUUID,
   timingSafeEqual,
 } from "crypto";
 import {
-  decapsulateHybridSharedKey,
-  encapsulateHybridSharedKey,
+  decapsulatePqSharedKey,
+  encapsulatePqSharedKey,
   generatePqKemKeyPair,
   generatePqSigningKeyPair,
   isValidPqKemPublicKey,
   isValidPqSigningPublicKey,
-  PQ_HYBRID_SUITE,
+  PQ_SUITE,
   signPqPayload,
   verifyPqPayload,
 } from "../pqc";
 import { NEARBY_PROTOCOL, type NearbyEncryptedEnvelope, type NearbyIdentity } from "./types";
 
-const ENVELOPE_KEY_INFO = Buffer.from("cybara-nearby-envelope-v1", "utf8");
-const PQ_ENVELOPE_KEY_INFO = "cybara-nearby-pq-envelope-v2";
+const PQ_ENVELOPE_KEY_INFO = "cybara-nearby-cnsa2-envelope-v3";
 
 function publicKeyFingerprint(publicKey: string): string {
-  return createHash("sha256").update(publicKey).digest("hex").slice(0, 24);
+  return createHash("sha512").update(publicKey).digest("hex").slice(0, 24);
 }
 
 export function createNearbyIdentity(): NearbyIdentity {
-  const pair = generateKeyPairSync("x25519");
-  const publicKey = pair.publicKey.export({ type: "spki", format: "pem" }).toString();
-  const privateKey = pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  const fingerprint = publicKeyFingerprint(publicKey);
   const pqKem = generatePqKemKeyPair();
   const pqSign = generatePqSigningKeyPair();
+  const publicKey = pqSign.publicKey;
+  const privateKey = pqSign.privateKey;
+  const fingerprint = publicKeyFingerprint(publicKey);
   return {
-    id: `peer_${createHash("sha256").update(publicKey).digest("hex").slice(0, 32)}`,
+    id: `peer_${createHash("sha512").update(publicKey).digest("hex").slice(0, 32)}`,
     publicKey,
     privateKey,
     fingerprint,
-    pqKemPublicKey: pqKem.publicKey,
-    pqKemPrivateKey: pqKem.privateKey,
-    pqSignPublicKey: pqSign.publicKey,
-    pqSignPrivateKey: pqSign.privateKey,
-  };
-}
-
-export function upgradeLegacyNearbyIdentity(identity: {
-  id: string;
-  publicKey: string;
-  privateKey: string;
-  fingerprint: string;
-}): NearbyIdentity {
-  const pqKem = generatePqKemKeyPair();
-  const pqSign = generatePqSigningKeyPair();
-  return {
-    ...identity,
     pqKemPublicKey: pqKem.publicKey,
     pqKemPrivateKey: pqKem.privateKey,
     pqSignPublicKey: pqSign.publicKey,
@@ -72,14 +48,12 @@ export function verifyNearbyPeerPqKeys(pqKemPublicKey: string, pqSignPublicKey: 
   return isValidPqKemPublicKey(pqKemPublicKey) && isValidPqSigningPublicKey(pqSignPublicKey);
 }
 
-export function encapsulateNearbyHybridSharedKey(
-  localPrivateKey: string,
-  remotePublicKey: string,
-  remotePqKemPublicKey: string
-): { sharedKey: string; kemCiphertext: string; algorithm: string } {
-  const result = encapsulateHybridSharedKey({
-    localX25519PrivateKey: localPrivateKey,
-    remoteX25519PublicKey: remotePublicKey,
+export function encapsulateNearbyPqSharedKey(remotePqKemPublicKey: string): {
+  sharedKey: string;
+  kemCiphertext: string;
+  algorithm: string;
+} {
+  const result = encapsulatePqSharedKey({
     remotePqKemPublicKey,
     salt: NEARBY_PROTOCOL,
     info: PQ_ENVELOPE_KEY_INFO,
@@ -87,19 +61,15 @@ export function encapsulateNearbyHybridSharedKey(
   return {
     sharedKey: result.sharedKey,
     kemCiphertext: result.kemCiphertext,
-    algorithm: PQ_HYBRID_SUITE,
+    algorithm: PQ_SUITE,
   };
 }
 
-export function decapsulateNearbyHybridSharedKey(
-  localPrivateKey: string,
-  remotePublicKey: string,
+export function decapsulateNearbyPqSharedKey(
   localPqKemPrivateKey: string,
   kemCiphertext: string
 ): string {
-  return decapsulateHybridSharedKey({
-    localX25519PrivateKey: localPrivateKey,
-    remoteX25519PublicKey: remotePublicKey,
+  return decapsulatePqSharedKey({
     localPqKemPrivateKey,
     kemCiphertext,
     salt: NEARBY_PROTOCOL,
@@ -187,27 +157,13 @@ function envelopeSigningPayload(envelope: Omit<NearbyEncryptedEnvelope, "pqSigna
 }
 
 export function verifyNearbyPeerIdentity(id: string, publicKey: string): boolean {
-  try {
-    createPublicKey(publicKey);
-  } catch {
-    return false;
-  }
-  const expected = `peer_${createHash("sha256").update(publicKey).digest("hex").slice(0, 32)}`;
+  if (!isValidPqSigningPublicKey(publicKey)) return false;
+  const expected = `peer_${createHash("sha512").update(publicKey).digest("hex").slice(0, 32)}`;
   return expected === id;
 }
 
 export function getNearbyFingerprint(publicKey: string): string {
   return publicKeyFingerprint(publicKey);
-}
-
-export function deriveNearbySharedKey(privateKey: string, publicKey: string): string {
-  const secret = diffieHellman({
-    privateKey: createPrivateKey(privateKey),
-    publicKey: createPublicKey(publicKey),
-  });
-  return Buffer.from(
-    hkdfSync("sha256", secret, Buffer.from(NEARBY_PROTOCOL, "utf8"), ENVELOPE_KEY_INFO, 32)
-  ).toString("base64url");
 }
 
 export function deriveNearbyVerificationCode(
@@ -217,14 +173,14 @@ export function deriveNearbyVerificationCode(
   sharedKey: string
 ): string {
   const ids = [localId, remoteId].sort().join(":");
-  const digest = createHmac("sha256", Buffer.from(sharedKey, "base64url"))
+  const digest = createHmac("sha512", Buffer.from(sharedKey, "base64url"))
     .update(`${pairingId}:${ids}`)
     .digest();
   return String(digest.readUInt32BE(0) % 1_000_000).padStart(6, "0");
 }
 
 export function createNearbyPairingProof(pairingId: string, sharedKey: string): string {
-  return createHmac("sha256", Buffer.from(sharedKey, "base64url"))
+  return createHmac("sha512", Buffer.from(sharedKey, "base64url"))
     .update(`confirm:${pairingId}`)
     .digest("base64url");
 }
@@ -269,7 +225,7 @@ export function encryptNearbyEnvelope(
     tag: cipher.getAuthTag().toString("base64url"),
   };
   if (pqSignPrivateKey) {
-    base.pqAlgorithm = PQ_HYBRID_SUITE;
+    base.pqAlgorithm = PQ_SUITE;
     base.pqSignature = signPqPayload(pqSignPrivateKey, envelopeSigningPayload(base));
   }
   return base;

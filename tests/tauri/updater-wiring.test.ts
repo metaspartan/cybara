@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
+import {
+  buildReleaseChecksumsManifest,
+  decodeProductionTauriUpdaterPublicKey,
+  writeReleaseVerificationArtifacts,
+} from "../../scripts/publish-release-verification";
+import { generatePqReleaseSigningKeyPair, verifyPqReleaseArtifact } from "../../src/core/pqc";
 import {
   isValidTauriUpdaterPublicKey,
   TAURI_DEVELOPMENT_UPDATER_PUBLIC_KEY,
@@ -107,7 +114,112 @@ describe("desktop updater wiring", () => {
     expect(workflow).toContain("releaseDraft: true");
     expect(workflow).toContain("CYBARA_TAURI_UPDATER_PUBKEY");
     expect(workflow).toContain("publish-release:");
+    expect(workflow).toContain("attestations: write");
+    expect(workflow).toContain("id-token: write");
+    expect(workflow).toContain("bun run scripts/publish-release-verification.ts release-verify");
+    expect(workflow).toContain("release-verify/cybara-updater.pub");
+    expect(workflow).toContain("release-verify/SHA256SUMS.txt");
+    expect(workflow).toContain("release-verify/SHA512SUMS.txt");
+    expect(workflow).toContain("CYBARA_PQ_RELEASE_SIGNING_PUBLIC_KEY");
+    expect(workflow).toContain("CYBARA_PQ_RELEASE_SIGNING_PRIVATE_KEY");
+    expect(workflow).toContain("release-verify/cybara-release-mldsa87.pub");
+    expect(workflow).toContain("release-verify/SHA512SUMS.txt.mldsa87.sig");
+    expect(workflow).toContain("actions/attest-build-provenance@");
     expect(workflow).not.toContain("universal-apple-darwin");
+  });
+
+  test("release verification publisher validates public keys fail-closed and hashes all assets", () => {
+    const fakePubBytes = Buffer.concat([
+      Buffer.from([0x45, 0x64]),
+      Buffer.alloc(40, 0xab),
+    ]).toString("base64");
+    const validKey = Buffer.from(
+      `untrusted comment: minisign public key: AABBCCDDEEFF0011\n${fakePubBytes}\n`,
+      "utf8"
+    ).toString("base64");
+    const decoded = decodeProductionTauriUpdaterPublicKey(validKey);
+    expect(decoded).toBe(
+      `untrusted comment: minisign public key: AABBCCDDEEFF0011\n${fakePubBytes}\n`
+    );
+
+    for (const keyIdFirstByte of [0x10, 0x50, 0x90, 0xd0]) {
+      const pubBytes = Buffer.concat([
+        Buffer.from([0x45, 0x64, keyIdFirstByte]),
+        Buffer.alloc(39, 0x22),
+      ]).toString("base64");
+      const wrapped = Buffer.from(
+        `untrusted comment: minisign public key: 0011223344556677\n${pubBytes}\n`,
+        "utf8"
+      ).toString("base64");
+      expect(decodeProductionTauriUpdaterPublicKey(wrapped)).toContain(pubBytes);
+    }
+
+    expect(() =>
+      decodeProductionTauriUpdaterPublicKey(TAURI_DEVELOPMENT_UPDATER_PUBLIC_KEY)
+    ).toThrow(/development updater public key/i);
+    expect(() => decodeProductionTauriUpdaterPublicKey("")).toThrow(/required/i);
+    const secretLike = Buffer.from(
+      "untrusted comment: minisign encrypted secret key\nRWQaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=\n",
+      "utf8"
+    ).toString("base64");
+    expect(() => decodeProductionTauriUpdaterPublicKey(secretLike)).toThrow();
+    const spoofedSecretLength = Buffer.from(
+      `untrusted comment: minisign public key: AABBCCDDEEFF0011\n${Buffer.concat([
+        Buffer.from([0x45, 0x64, 0x53, 0x63]),
+        Buffer.alloc(154, 0x01),
+      ]).toString("base64")}\n`,
+      "utf8"
+    ).toString("base64");
+    expect(() => decodeProductionTauriUpdaterPublicKey(spoofedSecretLength)).toThrow();
+
+    const dir = mkdtempSync(join(tmpdir(), "cybara-release-verify-"));
+    try {
+      writeFileSync(join(dir, "Cybara_1.0.2715_x64-setup.exe"), "installer-bytes");
+      writeFileSync(join(dir, "cybara-updater.pub"), decoded);
+      writeFileSync(join(dir, "ignored.sha256"), "deadbeef  ignored\n");
+      writeFileSync(join(dir, "SHA256SUMS.txt"), "old\n");
+      const manifest = buildReleaseChecksumsManifest(dir);
+      expect(manifest).toContain("Cybara_1.0.2715_x64-setup.exe");
+      expect(manifest).toContain("cybara-updater.pub");
+      expect(manifest).not.toContain("ignored.sha256");
+      expect(manifest).not.toContain("SHA256SUMS.txt");
+
+      const pqKeys = generatePqReleaseSigningKeyPair();
+      const wrongPqKeys = generatePqReleaseSigningKeyPair();
+      expect(() =>
+        writeReleaseVerificationArtifacts({
+          targetDir: dir,
+          tauriPublicKey: validKey,
+          pqPublicKey: pqKeys.publicKey,
+          pqPrivateKey: wrongPqKeys.privateKey,
+        })
+      ).toThrow(/do not match/i);
+
+      writeFileSync(join(dir, "latest.json"), '{"version":"1.0.2715"}\n');
+      const written = writeReleaseVerificationArtifacts({
+        targetDir: dir,
+        tauriPublicKey: validKey,
+        pqPublicKey: pqKeys.publicKey,
+        pqPrivateKey: pqKeys.privateKey,
+      });
+      expect(written).toContain("SHA512SUMS.txt");
+      expect(written).toContain("cybara-release-mldsa87.pub");
+      expect(written).toContain("SHA512SUMS.txt.mldsa87.sig");
+      expect(written).toContain("SHA256SUMS.txt.mldsa87.sig");
+      expect(written).toContain("latest.json.mldsa87.sig");
+
+      const verified = verifyPqReleaseArtifact({
+        assetName: "Cybara_1.0.2715_x64-setup.exe",
+        assetBytes: readFileSync(join(dir, "Cybara_1.0.2715_x64-setup.exe")),
+        manifestText: readFileSync(join(dir, "SHA512SUMS.txt"), "utf8"),
+        manifestSignature: readFileSync(join(dir, "SHA512SUMS.txt.mldsa87.sig"), "utf8").trim(),
+        publicKeyText: readFileSync(join(dir, "cybara-release-mldsa87.pub"), "utf8"),
+      });
+      expect(verified.ok).toBe(true);
+      expect(verified.algorithm).toBe("sha512");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("release workflow builds platform Tauri apps as best-effort release artifacts", () => {
