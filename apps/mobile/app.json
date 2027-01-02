@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cybara",
     "slug": "cybara-mobile",
-    "version": "1.0.2714",
+    "version": "1.0.2721",
     "orientation": "portrait",
     "scheme": "cybara",
     "icon": "./assets/cybara.png",
@@ -55,7 +55,7 @@
           }
         ]
       },
-      "buildNumber": "1002714"
+      "buildNumber": "1002721"
     },
     "android": {
       "package": "com.ck.cybara",
@@ -68,7 +68,7 @@
         "foregroundImage": "./assets/cybara-adaptive-foreground.png",
         "backgroundColor": "#071016"
       },
-      "versionCode": 1002714
+      "versionCode": 1002721
     },
     "plugins": [
       [
