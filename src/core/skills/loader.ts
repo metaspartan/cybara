@@ -468,10 +468,17 @@ const SKILL_SOURCE_PRIORITY: Record<SkillEntry["source"], number> = {
   bundled: 3,
 };
 
+function escapePromptTagText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function compactSkillDescription(description: string): string {
   const clean = description.replace(/\s+/g, " ").trim();
-  if (clean.length <= MAX_PROMPT_SKILL_DESC_CHARS) return clean;
-  return `${clean.slice(0, MAX_PROMPT_SKILL_DESC_CHARS - 1).trimEnd()}…`;
+  const bounded =
+    clean.length <= MAX_PROMPT_SKILL_DESC_CHARS
+      ? clean
+      : `${clean.slice(0, MAX_PROMPT_SKILL_DESC_CHARS - 1).trimEnd()}…`;
+  return escapePromptTagText(bounded);
 }
 
 function prioritizeSkillsForPrompt(skills: SkillEntry[]): SkillEntry[] {
@@ -497,7 +504,7 @@ export function formatSkillsForPrompt(
 
   for (const { skill } of ordered) {
     if (rows.length >= maxSkills) break;
-    const name = skill.name.replace(/\s+/g, " ").trim();
+    const name = escapePromptTagText(skill.name.replace(/\s+/g, " ").trim());
     const description = compactSkillDescription(skill.description);
     const estimatedRowChars = name.length + description.length + 6;
     if (rows.length > 0 && runningChars + estimatedRowChars > maxChars) break;

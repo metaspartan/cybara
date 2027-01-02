@@ -59,10 +59,10 @@ function checkDatabaseHealth(): { status: "healthy" | "unhealthy"; error?: strin
 interface PostQuantumApiResponse {
   enabled: boolean;
   suite: string;
+  compliance: string;
   kem: {
     algorithm: string;
     standard: string;
-    hybrid_classical: string;
     security_level: string;
   };
   signature: {
@@ -76,6 +76,16 @@ interface PostQuantumApiResponse {
     key_backup_kdf: string;
     security_level: string;
   };
+  release_signing: {
+    algorithm: string;
+    standard: string;
+    digest: string;
+    security_level: string;
+  };
+  backup_integrity: {
+    algorithm: string;
+    digest: string;
+  };
 }
 
 function postQuantumResponse(): PostQuantumApiResponse {
@@ -83,10 +93,10 @@ function postQuantumResponse(): PostQuantumApiResponse {
   return {
     enabled: status.enabled,
     suite: status.suite,
+    compliance: status.compliance,
     kem: {
       algorithm: status.kem.algorithm,
       standard: status.kem.standard,
-      hybrid_classical: status.kem.hybridClassical,
       security_level: status.kem.securityLevel,
     },
     signature: {
@@ -99,6 +109,16 @@ function postQuantumResponse(): PostQuantumApiResponse {
       kdf: status.symmetric.kdf,
       key_backup_kdf: status.symmetric.keyBackupKdf,
       security_level: status.symmetric.securityLevel,
+    },
+    release_signing: {
+      algorithm: status.releaseSigning.algorithm,
+      standard: status.releaseSigning.standard,
+      digest: status.releaseSigning.digest,
+      security_level: status.releaseSigning.securityLevel,
+    },
+    backup_integrity: {
+      algorithm: status.backupIntegrity.algorithm,
+      digest: status.backupIntegrity.digest,
     },
   };
 }

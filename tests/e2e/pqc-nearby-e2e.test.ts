@@ -5,18 +5,17 @@ import {
   createNearbyIdentity,
   decryptNearbyEnvelope,
   deriveNearbyVerificationCode,
-  encapsulateNearbyHybridSharedKey,
+  encapsulateNearbyPqSharedKey,
   encryptNearbyEnvelope,
   getNearbySettings,
   NearbyService,
   setNearbySettings,
   signNearbyPairRequest,
   signNearbyPairResponse,
-  upgradeLegacyNearbyIdentity,
   verifyNearbyPairRequestSignature,
   verifyNearbyPairResponseSignature,
 } from "../../src/core/nearby";
-import { PQ_HYBRID_SUITE, PQ_KEM_ALGORITHM } from "../../src/core/pqc";
+import { PQ_KEM_ALGORITHM, PQ_SUITE } from "../../src/core/pqc";
 import { persistSession, upsertPersistedSessionMessage } from "../../src/core/session-context";
 
 const sessionIds: string[] = [];
@@ -37,22 +36,16 @@ function allocateLoopbackPort(): number {
 }
 
 describe("end-to-end post-quantum nearby protocol", () => {
-  test("upgrades legacy classical nearby identities without rotating device id or x25519 key", () => {
+  test("creates pure CNSA 2.0 ML-KEM-1024 + ML-DSA-87 nearby identities without classical keys", () => {
     const fresh = createNearbyIdentity();
-    const legacyShape = {
-      id: fresh.id,
-      publicKey: fresh.publicKey,
-      privateKey: fresh.privateKey,
-    };
-    const upgraded = upgradeLegacyNearbyIdentity(legacyShape);
-    expect(upgraded.id).toBe(fresh.id);
-    expect(upgraded.publicKey).toBe(fresh.publicKey);
-    expect(upgraded.privateKey).toBe(fresh.privateKey);
-    expect(upgraded.pqKemPublicKey.length).toBeGreaterThan(1000);
-    expect(upgraded.pqSignPublicKey.length).toBeGreaterThan(2000);
+    expect(fresh.publicKey).toBe(fresh.pqSignPublicKey);
+    expect(fresh.privateKey).toBe(fresh.pqSignPrivateKey);
+    expect(fresh.publicKey).not.toContain("BEGIN PUBLIC KEY");
+    expect(fresh.pqKemPublicKey.length).toBeGreaterThan(2000);
+    expect(fresh.pqSignPublicKey.length).toBeGreaterThan(3000);
   });
 
-  test("pairs with X25519+ML-KEM-768+ML-DSA-65, transfers PQ-signed session, and rejects downgrade or forgery", async () => {
+  test("pairs with ML-KEM-1024 + ML-DSA-87, transfers PQ-signed session, and rejects downgrade or forgery", async () => {
     const previousSettings = getNearbySettings();
     const servicePort = allocateLoopbackPort();
     const peerIdentity = createNearbyIdentity();
@@ -107,18 +100,14 @@ describe("end-to-end post-quantum nearby protocol", () => {
           servicePeerId = body.peerId;
           servicePqSignPublicKey = body.pqSignPublicKey;
           establishedPairingId = randomUUID();
-          const hybrid = encapsulateNearbyHybridSharedKey(
-            peerIdentity.privateKey,
-            body.publicKey,
-            body.pqKemPublicKey
-          );
-          establishedSharedKey = hybrid.sharedKey;
+          const encapsulated = encapsulateNearbyPqSharedKey(body.pqKemPublicKey);
+          establishedSharedKey = encapsulated.sharedKey;
           const pqSignature = signNearbyPairResponse(peerIdentity.pqSignPrivateKey, {
             pairingId: establishedPairingId,
             responderPeerId: peerIdentity.id,
             initiatorPeerId: body.peerId,
             responderPublicKey: peerIdentity.publicKey,
-            kemCiphertext: hybrid.kemCiphertext,
+            kemCiphertext: encapsulated.kemCiphertext,
           });
           return Response.json({
             protocol: "cybara-nearby-v1",
@@ -128,7 +117,7 @@ describe("end-to-end post-quantum nearby protocol", () => {
             publicKey: peerIdentity.publicKey,
             fingerprint: peerIdentity.fingerprint,
             pqAlgorithm: PQ_KEM_ALGORITHM,
-            pqKemCiphertext: hybrid.kemCiphertext,
+            pqKemCiphertext: encapsulated.kemCiphertext,
             pqSignPublicKey: peerIdentity.pqSignPublicKey,
             pqSignature,
           });
@@ -166,7 +155,7 @@ describe("end-to-end post-quantum nearby protocol", () => {
 
       const initialStatus = await service.status();
       expect(initialStatus.postQuantum?.enabled).toBe(true);
-      expect(initialStatus.postQuantum?.suite).toBe(PQ_HYBRID_SUITE);
+      expect(initialStatus.postQuantum?.suite).toBe(PQ_SUITE);
 
       const pairing = await service.pairByAddress(`http://127.0.0.1:${remotePeer.port}`);
       const expectedCode = deriveNearbyVerificationCode(
@@ -189,7 +178,7 @@ describe("end-to-end post-quantum nearby protocol", () => {
       const sourceMessages = [
         {
           role: "user" as const,
-          content: "Verify ML-KEM-768 and ML-DSA-65 end-to-end.",
+          content: "Verify ML-KEM-1024 and ML-DSA-87 end-to-end.",
           timestamp: new Date().toISOString(),
         },
       ];
@@ -209,7 +198,7 @@ describe("end-to-end post-quantum nearby protocol", () => {
       const sent = await service.sendSession(peerIdentity.id, sourceSessionId);
       expect(sent.transferId).toBeTruthy();
       expect(receivedOutboundEnvelope).toMatchObject({
-        pqAlgorithm: PQ_HYBRID_SUITE,
+        pqAlgorithm: PQ_SUITE,
       });
 
       const validInboundBundle = {
@@ -222,7 +211,7 @@ describe("end-to-end post-quantum nearby protocol", () => {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         workspace: { name: "cybara" },
-        messages: [{ role: "user", content: "Signed with ML-DSA-65" }],
+        messages: [{ role: "user", content: "Signed with ML-DSA-87" }],
       };
 
       const signedEnvelope = encryptNearbyEnvelope(

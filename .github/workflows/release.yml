@@ -1050,9 +1050,11 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --dir release-verify \
             --clobber
-      - name: Generate public updater key and full SHA256SUMS manifest
+      - name: Generate public updater key, SHA256/SHA512 manifests, and ML-DSA-87 PQ signatures
         env:
           CYBARA_TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          CYBARA_PQ_RELEASE_SIGNING_PUBLIC_KEY: ${{ secrets.CYBARA_PQ_RELEASE_SIGNING_PUBLIC_KEY }}
+          CYBARA_PQ_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.CYBARA_PQ_RELEASE_SIGNING_PRIVATE_KEY }}
         run: bun run scripts/publish-release-verification.ts release-verify
       - name: Upload release verification artifacts
         env:
@@ -1060,10 +1062,23 @@ jobs:
           TAG: ${{ steps.tag.outputs.name }}
         run: |
           set -euo pipefail
+          UPLOAD_FILES=(
+            release-verify/cybara-updater.pub
+            release-verify/cybara-updater.pub.b64
+            release-verify/SHA256SUMS.txt
+            release-verify/SHA512SUMS.txt
+          )
+          for OPTIONAL in \
+            release-verify/cybara-release-mldsa87.pub \
+            release-verify/SHA256SUMS.txt.mldsa87.sig \
+            release-verify/SHA512SUMS.txt.mldsa87.sig \
+            release-verify/latest.json.mldsa87.sig; do
+            if [ -f "$OPTIONAL" ]; then
+              UPLOAD_FILES+=("$OPTIONAL")
+            fi
+          done
           gh release upload "$TAG" \
-            release-verify/cybara-updater.pub \
-            release-verify/cybara-updater.pub.b64 \
-            release-verify/SHA256SUMS.txt \
+            "${UPLOAD_FILES[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --clobber
       - name: Attest release build provenance

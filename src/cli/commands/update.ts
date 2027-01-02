@@ -4,6 +4,11 @@ import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { getAppVersion, getReleaseRepository } from "../../core/build-info";
 import {
+  parseChecksumManifest,
+  PQ_RELEASE_SIGNATURE_ALGORITHM,
+  verifyPqReleaseArtifact,
+} from "../../core/pqc";
+import {
   buildGitHubReleaseApiUrl,
   buildReleaseChecksumUrl,
   compareVersions,
@@ -11,7 +16,7 @@ import {
   resolveSelfUpdateDestination,
 } from "../../core/versioning";
 
-interface GitHubReleaseAsset {
+export interface GitHubReleaseAsset {
   name?: string;
   browser_download_url?: string;
   size?: number;
@@ -19,10 +24,19 @@ interface GitHubReleaseAsset {
 
 type GitHubReleaseNamedAsset = GitHubReleaseAsset & { name: string };
 
-interface GitHubReleaseResponse {
+export interface GitHubReleaseResponse {
   tag_name?: string;
   html_url?: string;
   assets?: GitHubReleaseAsset[];
+}
+
+export type PqUpdateVerificationStatus = "verified" | "unavailable" | "failed";
+
+export interface PqUpdateVerificationResult {
+  status: PqUpdateVerificationStatus;
+  algorithm?: "sha256" | "sha512";
+  digest?: string;
+  reason?: string;
 }
 
 export interface UpdateOptions {
@@ -178,10 +192,120 @@ async function fetchGitHubRelease(
   };
 }
 
-function computeFileSha256(filePath: string): string {
-  const hash = createHash("sha256");
+function computeFileDigest(filePath: string, algorithm: "sha256" | "sha512"): string {
+  const hash = createHash(algorithm);
   hash.update(readFileSync(filePath));
   return hash.digest("hex");
+}
+
+function findReleaseAssetUrl(release: GitHubReleaseResponse, name: string): string | null {
+  const asset = (release.assets || []).find((candidate) => candidate.name === name);
+  return typeof asset?.browser_download_url === "string" && asset.browser_download_url.length > 0
+    ? asset.browser_download_url
+    : null;
+}
+
+async function fetchReleaseTextAsset(url: string, fetchFn: typeof fetch): Promise<string | null> {
+  try {
+    const response = await fetchFn(url, {
+      headers: { "User-Agent": "cybara-cli" },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return null;
+    return await response.text();
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyDownloadedUpdatePq(input: {
+  release: GitHubReleaseResponse;
+  assetName: string;
+  filePath: string;
+  fetchFn?: typeof fetch;
+}): Promise<PqUpdateVerificationResult> {
+  const fetchFn = input.fetchFn ?? fetch;
+  const pubUrl = findReleaseAssetUrl(input.release, "cybara-release-mldsa87.pub");
+  const sha512Url = findReleaseAssetUrl(input.release, "SHA512SUMS.txt");
+  const sha512SigUrl = findReleaseAssetUrl(input.release, "SHA512SUMS.txt.mldsa87.sig");
+  const sha256Url = findReleaseAssetUrl(input.release, "SHA256SUMS.txt");
+  const sha256SigUrl = findReleaseAssetUrl(input.release, "SHA256SUMS.txt.mldsa87.sig");
+
+  const hasAnyPqSigArtifact = Boolean(pubUrl || sha512SigUrl || sha256SigUrl);
+  if (hasAnyPqSigArtifact) {
+    const manifestUrl = sha512Url && sha512SigUrl ? sha512Url : sha256Url;
+    const signatureUrl = sha512Url && sha512SigUrl ? sha512SigUrl : sha256SigUrl;
+    if (!pubUrl || !manifestUrl || !signatureUrl) {
+      return {
+        status: "failed",
+        reason: "Incomplete ML-DSA-87 release verification bundle on release",
+      };
+    }
+    const [publicKeyText, manifestText, manifestSignature] = await Promise.all([
+      fetchReleaseTextAsset(pubUrl, fetchFn),
+      fetchReleaseTextAsset(manifestUrl, fetchFn),
+      fetchReleaseTextAsset(signatureUrl, fetchFn),
+    ]);
+    if (!publicKeyText || !manifestText || !manifestSignature) {
+      return {
+        status: "failed",
+        reason: "Failed to download ML-DSA-87 release verification artifacts",
+      };
+    }
+    const result = verifyPqReleaseArtifact({
+      assetName: input.assetName,
+      assetBytes: readFileSync(input.filePath),
+      manifestText,
+      manifestSignature: manifestSignature.trim(),
+      publicKeyText,
+    });
+    if (!result.ok) {
+      return {
+        status: "failed",
+        algorithm: result.algorithm,
+        digest: result.digest,
+        reason: result.reason,
+      };
+    }
+    return {
+      status: "verified",
+      algorithm: result.algorithm,
+      digest: result.digest,
+    };
+  }
+
+  if (sha512Url) {
+    const manifestText = await fetchReleaseTextAsset(sha512Url, fetchFn);
+    if (!manifestText) {
+      return {
+        status: "failed",
+        reason: "Failed to download SHA512SUMS.txt manifest",
+      };
+    }
+    const entry = parseChecksumManifest(manifestText).get(input.assetName);
+    if (entry) {
+      const actual = computeFileDigest(input.filePath, entry.algorithm);
+      if (actual !== entry.digest) {
+        return {
+          status: "failed",
+          algorithm: entry.algorithm,
+          digest: actual,
+          reason: `${entry.algorithm.toUpperCase()} manifest digest mismatch`,
+        };
+      }
+      return {
+        status: "unavailable",
+        algorithm: entry.algorithm,
+        digest: actual,
+        reason: "SHA-512 manifest matched; ML-DSA-87 signature not published for this release",
+      };
+    }
+  }
+
+  return {
+    status: "unavailable",
+    reason: "No post-quantum signature published for this release",
+  };
 }
 
 async function fetchExpectedChecksum(
@@ -286,7 +410,7 @@ export async function rawUpdate(options: UpdateOptions = {}): Promise<void> {
   }
   const expectedChecksum = await fetchExpectedChecksum(repository, assetName, release.tag_name);
   if (expectedChecksum) {
-    const actualChecksum = computeFileSha256(tempPath);
+    const actualChecksum = computeFileDigest(tempPath, "sha256");
     if (actualChecksum !== expectedChecksum) {
       rmSync(tempPath, { force: true });
       console.error("Checksum verification FAILED: the downloaded asset is corrupted or tampered.");
@@ -295,7 +419,7 @@ export async function rawUpdate(options: UpdateOptions = {}): Promise<void> {
       console.error("Aborting update. Re-run later or download manually from GitHub Releases.");
       process.exit(1);
     }
-    console.log("Checksum verified.");
+    console.log("SHA-256 checksum verified.");
   } else if (!force) {
     rmSync(tempPath, { force: true });
     console.error("No SHA256 checksum sidecar was found for this release asset.");
@@ -305,6 +429,26 @@ export async function rawUpdate(options: UpdateOptions = {}): Promise<void> {
     process.exit(1);
   } else {
     console.warn("Warning: no checksum sidecar found; installing unverified (--force).");
+  }
+  const pqVerification = await verifyDownloadedUpdatePq({
+    release,
+    assetName,
+    filePath: tempPath,
+  });
+  if (pqVerification.status === "failed") {
+    rmSync(tempPath, { force: true });
+    console.error(
+      `Post-quantum release verification FAILED: ${pqVerification.reason ?? "Signature or SHA-512 digest mismatch"}`
+    );
+    console.error("Aborting update.");
+    process.exit(1);
+  }
+  if (pqVerification.status === "verified") {
+    console.log(
+      `Post-quantum ${PQ_RELEASE_SIGNATURE_ALGORITHM} + ${(pqVerification.algorithm ?? "sha512").toUpperCase()} signature verified.`
+    );
+  } else if (pqVerification.algorithm === "sha512") {
+    console.log("SHA-512 manifest digest verified.");
   }
   if (process.platform !== "win32") chmodSync(tempPath, 0o755);
   if (process.platform === "win32" && destinationPath === process.execPath) {

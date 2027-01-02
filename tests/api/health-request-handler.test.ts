@@ -57,8 +57,8 @@ describe("lightweight health request handler", () => {
       identity_version: 1,
     });
     expect(body.post_quantum?.enabled).toBe(true);
-    expect(body.post_quantum?.kem?.algorithm).toBe("ML-KEM-768");
-    expect(body.post_quantum?.signature?.algorithm).toBe("ML-DSA-65");
+    expect(body.post_quantum?.kem?.algorithm).toBe("ML-KEM-1024");
+    expect(body.post_quantum?.signature?.algorithm).toBe("ML-DSA-87");
     expect(typeof body.checks?.memory?.rss).toBe("number");
     expect(body.checks?.database?.status).toBe("healthy");
   });

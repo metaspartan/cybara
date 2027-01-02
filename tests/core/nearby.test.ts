@@ -5,9 +5,10 @@ import {
   createNearbyIdentity,
   createWindowsNearbyFirewallScript,
   createNearbyPairingProof,
+  decapsulateNearbyPqSharedKey,
   decryptNearbyEnvelope,
-  deriveNearbySharedKey,
   deriveNearbyVerificationCode,
+  encapsulateNearbyPqSharedKey,
   encryptNearbyEnvelope,
   importNearbySessionBundle,
   isNearbyEncryptedEnvelope,
@@ -23,6 +24,7 @@ import {
   resolveNearbyDiscoveryPort,
   selectNearbyAddress,
   setNearbySettings,
+  signNearbyPairResponse,
   verifyNearbyPairingProof,
 } from "../../src/core/nearby";
 import { createNearbySessionBundle } from "../../src/core/nearby/transfer";
@@ -38,11 +40,15 @@ afterEach(() => {
 });
 
 describe("nearby cryptography", () => {
-  test("both devices derive the same shared key and verification code", () => {
+  test("both devices derive the same ML-KEM-1024 shared key and verification code", () => {
     const first = createNearbyIdentity();
     const second = createNearbyIdentity();
-    const firstKey = deriveNearbySharedKey(first.privateKey, second.publicKey);
-    const secondKey = deriveNearbySharedKey(second.privateKey, first.publicKey);
+    const encapsulated = encapsulateNearbyPqSharedKey(second.pqKemPublicKey);
+    const firstKey = encapsulated.sharedKey;
+    const secondKey = decapsulateNearbyPqSharedKey(
+      second.pqKemPrivateKey,
+      encapsulated.kemCiphertext
+    );
     expect(firstKey).toBe(secondKey);
     expect(deriveNearbyVerificationCode("pair-1", first.id, second.id, firstKey)).toBe(
       deriveNearbyVerificationCode("pair-1", second.id, first.id, secondKey)
@@ -55,7 +61,7 @@ describe("nearby cryptography", () => {
   test("encrypted messages round trip and reject tampering or expiration", () => {
     const first = createNearbyIdentity();
     const second = createNearbyIdentity();
-    const key = deriveNearbySharedKey(first.privateKey, second.publicKey);
+    const key = encapsulateNearbyPqSharedKey(second.pqKemPublicKey).sharedKey;
     const now = new Date("2026-07-14T12:00:00.000Z");
     const envelope = encryptNearbyEnvelope(first.id, key, { title: "Shared" }, now);
     expect(decryptNearbyEnvelope(envelope, key, now.getTime())).toEqual({ title: "Shared" });
@@ -478,13 +484,27 @@ describe("nearby network and settings boundaries", () => {
           });
         }
         if (request.method === "POST" && url.pathname === "/v1/pair/request") {
+          const body = (await request.json()) as { peerId: string; pqKemPublicKey: string };
+          const pairingId = randomUUID();
+          const encapsulated = encapsulateNearbyPqSharedKey(body.pqKemPublicKey);
+          const pqSignature = signNearbyPairResponse(remoteIdentity.pqSignPrivateKey, {
+            pairingId,
+            responderPeerId: remoteIdentity.id,
+            initiatorPeerId: body.peerId,
+            responderPublicKey: remoteIdentity.publicKey,
+            kemCiphertext: encapsulated.kemCiphertext,
+          });
           return Response.json({
             protocol: "cybara-nearby-v1",
-            pairingId: randomUUID(),
+            pairingId,
             peerId: remoteIdentity.id,
             peerName: "Manual Peer",
             publicKey: remoteIdentity.publicKey,
             fingerprint: remoteIdentity.fingerprint,
+            pqAlgorithm: encapsulated.algorithm,
+            pqKemCiphertext: encapsulated.kemCiphertext,
+            pqSignPublicKey: remoteIdentity.pqSignPublicKey,
+            pqSignature,
           });
         }
         return new Response("not found", { status: 404 });
@@ -533,6 +553,15 @@ describe("nearby network and settings boundaries", () => {
           });
         }
         if (request.method === "POST" && url.pathname === "/v1/pair/request") {
+          const body = (await request.json()) as { peerId: string; pqKemPublicKey: string };
+          const encapsulated = encapsulateNearbyPqSharedKey(body.pqKemPublicKey);
+          const pqSignature = signNearbyPairResponse(remoteIdentity.pqSignPrivateKey, {
+            pairingId,
+            responderPeerId: remoteIdentity.id,
+            initiatorPeerId: body.peerId,
+            responderPublicKey: remoteIdentity.publicKey,
+            kemCiphertext: encapsulated.kemCiphertext,
+          });
           return Response.json({
             protocol: "cybara-nearby-v1",
             pairingId,
@@ -540,6 +569,10 @@ describe("nearby network and settings boundaries", () => {
             peerName: "Slow Peer",
             publicKey: remoteIdentity.publicKey,
             fingerprint: remoteIdentity.fingerprint,
+            pqAlgorithm: encapsulated.algorithm,
+            pqKemCiphertext: encapsulated.kemCiphertext,
+            pqSignPublicKey: remoteIdentity.pqSignPublicKey,
+            pqSignature,
           });
         }
         if (request.method === "POST" && url.pathname === "/v1/pair/confirm") {
@@ -622,7 +655,7 @@ describe("nearby session transfer", () => {
   test("validates encrypted envelope fields before decryption", () => {
     const first = createNearbyIdentity();
     const second = createNearbyIdentity();
-    const key = deriveNearbySharedKey(first.privateKey, second.publicKey);
+    const key = encapsulateNearbyPqSharedKey(second.pqKemPublicKey).sharedKey;
     const envelope = encryptNearbyEnvelope(first.id, key, { title: "Shared" });
     expect(isNearbyEncryptedEnvelope(envelope)).toBe(true);
     expect(isNearbyEncryptedEnvelope({ ...envelope, requestId: "" })).toBe(false);

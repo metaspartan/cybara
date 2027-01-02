@@ -1,16 +1,19 @@
-import { createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync } from "crypto";
-import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
-import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
+import { createHash, hkdfSync } from "crypto";
+import { ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
+import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 
-export const PQ_HYBRID_SUITE = "X25519+ML-KEM-768+ML-DSA-65/AES-256-GCM/HKDF-SHA-512";
-export const PQ_KEM_ALGORITHM = "X25519+ML-KEM-768";
-export const PQ_SIGNATURE_ALGORITHM = "ML-DSA-65";
-export const ML_KEM_768_PUBLIC_KEY_BYTES = 1184;
-export const ML_KEM_768_SECRET_KEY_BYTES = 2400;
-export const ML_KEM_768_CIPHERTEXT_BYTES = 1088;
-export const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
-export const ML_DSA_65_SECRET_KEY_BYTES = 4032;
-export const ML_DSA_65_SIGNATURE_BYTES = 3309;
+export const PQ_SUITE = "ML-KEM-1024+ML-DSA-87/AES-256-GCM/HKDF-SHA-512";
+export const PQ_KEM_ALGORITHM = "ML-KEM-1024";
+export const PQ_SIGNATURE_ALGORITHM = "ML-DSA-87";
+export const PQ_RELEASE_SIGNATURE_ALGORITHM = "ML-DSA-87";
+export const PQ_RELEASE_PUBLIC_KEY_HEADER = "cybara-mldsa87-pub-v1";
+const PQ_RELEASE_SIGNING_DOMAIN = "cybara-release-mldsa87-v1:";
+export const ML_KEM_1024_PUBLIC_KEY_BYTES = 1568;
+export const ML_KEM_1024_SECRET_KEY_BYTES = 3168;
+export const ML_KEM_1024_CIPHERTEXT_BYTES = 1568;
+export const ML_DSA_87_PUBLIC_KEY_BYTES = 2592;
+export const ML_DSA_87_SECRET_KEY_BYTES = 4896;
+export const ML_DSA_87_SIGNATURE_BYTES = 4627;
 
 export interface PqKemKeyPair {
   publicKey: string;
@@ -22,7 +25,7 @@ export interface PqSigningKeyPair {
   privateKey: string;
 }
 
-export interface HybridKemEncapsulation {
+export interface PqKemEncapsulation {
   sharedKey: string;
   kemCiphertext: string;
   algorithm: typeof PQ_KEM_ALGORITHM;
@@ -31,10 +34,10 @@ export interface HybridKemEncapsulation {
 export interface PostQuantumStatus {
   enabled: boolean;
   suite: string;
+  compliance: string;
   kem: {
     algorithm: string;
     standard: string;
-    hybridClassical: string;
     securityLevel: string;
   };
   signature: {
@@ -47,6 +50,16 @@ export interface PostQuantumStatus {
     kdf: string;
     keyBackupKdf: string;
     securityLevel: string;
+  };
+  releaseSigning: {
+    algorithm: string;
+    standard: string;
+    digest: string;
+    securityLevel: string;
+  };
+  backupIntegrity: {
+    algorithm: string;
+    digest: string;
   };
 }
 
@@ -64,22 +77,21 @@ function toBytes(payload: string | Uint8Array): Uint8Array {
   return typeof payload === "string" ? new TextEncoder().encode(payload) : payload;
 }
 
-function combineHybridSecrets(input: {
-  classicalSecret: Buffer;
+function derivePqSessionKey(input: {
   pqSecret: Uint8Array;
   kemCiphertext: Uint8Array;
   salt: string;
   info: string;
 }): string {
   const transcriptHash = createHash("sha512").update(input.kemCiphertext).digest();
-  const ikm = Buffer.concat([input.classicalSecret, Buffer.from(input.pqSecret), transcriptHash]);
+  const ikm = Buffer.concat([Buffer.from(input.pqSecret), transcriptHash]);
   return Buffer.from(
     hkdfSync("sha512", ikm, Buffer.from(input.salt, "utf8"), Buffer.from(input.info, "utf8"), 32)
   ).toString("base64url");
 }
 
 export function generatePqKemKeyPair(): PqKemKeyPair {
-  const pair = ml_kem768.keygen();
+  const pair = ml_kem1024.keygen();
   return {
     publicKey: Buffer.from(pair.publicKey).toString("base64url"),
     privateKey: Buffer.from(pair.secretKey).toString("base64url"),
@@ -88,27 +100,20 @@ export function generatePqKemKeyPair(): PqKemKeyPair {
 
 export function isValidPqKemPublicKey(encoded: string): boolean {
   const bytes = decodeBase64Url(encoded);
-  return bytes !== null && bytes.length === ML_KEM_768_PUBLIC_KEY_BYTES;
+  return bytes !== null && bytes.length === ML_KEM_1024_PUBLIC_KEY_BYTES;
 }
 
-export function encapsulateHybridSharedKey(input: {
-  localX25519PrivateKey: string;
-  remoteX25519PublicKey: string;
+export function encapsulatePqSharedKey(input: {
   remotePqKemPublicKey: string;
   salt: string;
   info: string;
-}): HybridKemEncapsulation {
+}): PqKemEncapsulation {
   const pqPublicKey = decodeBase64Url(input.remotePqKemPublicKey);
-  if (!pqPublicKey || pqPublicKey.length !== ML_KEM_768_PUBLIC_KEY_BYTES) {
-    throw new Error("Invalid ML-KEM-768 public key");
+  if (!pqPublicKey || pqPublicKey.length !== ML_KEM_1024_PUBLIC_KEY_BYTES) {
+    throw new Error("Invalid ML-KEM-1024 public key");
   }
-  const classicalSecret = diffieHellman({
-    privateKey: createPrivateKey(input.localX25519PrivateKey),
-    publicKey: createPublicKey(input.remoteX25519PublicKey),
-  });
-  const encapsulated = ml_kem768.encapsulate(pqPublicKey);
-  const sharedKey = combineHybridSecrets({
-    classicalSecret,
+  const encapsulated = ml_kem1024.encapsulate(pqPublicKey);
+  const sharedKey = derivePqSessionKey({
     pqSecret: encapsulated.sharedSecret,
     kemCiphertext: encapsulated.cipherText,
     salt: input.salt,
@@ -121,29 +126,22 @@ export function encapsulateHybridSharedKey(input: {
   };
 }
 
-export function decapsulateHybridSharedKey(input: {
-  localX25519PrivateKey: string;
-  remoteX25519PublicKey: string;
+export function decapsulatePqSharedKey(input: {
   localPqKemPrivateKey: string;
   kemCiphertext: string;
   salt: string;
   info: string;
 }): string {
   const secretKey = decodeBase64Url(input.localPqKemPrivateKey);
-  if (!secretKey || secretKey.length !== ML_KEM_768_SECRET_KEY_BYTES) {
-    throw new Error("Invalid ML-KEM-768 secret key");
+  if (!secretKey || secretKey.length !== ML_KEM_1024_SECRET_KEY_BYTES) {
+    throw new Error("Invalid ML-KEM-1024 secret key");
   }
   const cipherText = decodeBase64Url(input.kemCiphertext);
-  if (!cipherText || cipherText.length !== ML_KEM_768_CIPHERTEXT_BYTES) {
-    throw new Error("Invalid ML-KEM-768 ciphertext");
+  if (!cipherText || cipherText.length !== ML_KEM_1024_CIPHERTEXT_BYTES) {
+    throw new Error("Invalid ML-KEM-1024 ciphertext");
   }
-  const classicalSecret = diffieHellman({
-    privateKey: createPrivateKey(input.localX25519PrivateKey),
-    publicKey: createPublicKey(input.remoteX25519PublicKey),
-  });
-  const pqSecret = ml_kem768.decapsulate(cipherText, secretKey);
-  return combineHybridSecrets({
-    classicalSecret,
+  const pqSecret = ml_kem1024.decapsulate(cipherText, secretKey);
+  return derivePqSessionKey({
     pqSecret,
     kemCiphertext: cipherText,
     salt: input.salt,
@@ -152,7 +150,7 @@ export function decapsulateHybridSharedKey(input: {
 }
 
 export function generatePqSigningKeyPair(): PqSigningKeyPair {
-  const pair = ml_dsa65.keygen();
+  const pair = ml_dsa87.keygen();
   return {
     publicKey: Buffer.from(pair.publicKey).toString("base64url"),
     privateKey: Buffer.from(pair.secretKey).toString("base64url"),
@@ -161,15 +159,15 @@ export function generatePqSigningKeyPair(): PqSigningKeyPair {
 
 export function isValidPqSigningPublicKey(encoded: string): boolean {
   const bytes = decodeBase64Url(encoded);
-  return bytes !== null && bytes.length === ML_DSA_65_PUBLIC_KEY_BYTES;
+  return bytes !== null && bytes.length === ML_DSA_87_PUBLIC_KEY_BYTES;
 }
 
 export function signPqPayload(privateKey: string, payload: string | Uint8Array): string {
   const secretKey = decodeBase64Url(privateKey);
-  if (!secretKey || secretKey.length !== ML_DSA_65_SECRET_KEY_BYTES) {
-    throw new Error("Invalid ML-DSA-65 secret key");
+  if (!secretKey || secretKey.length !== ML_DSA_87_SECRET_KEY_BYTES) {
+    throw new Error("Invalid ML-DSA-87 secret key");
   }
-  const signature = ml_dsa65.sign(toBytes(payload), secretKey);
+  const signature = ml_dsa87.sign(toBytes(payload), secretKey);
   return Buffer.from(signature).toString("base64url");
 }
 
@@ -182,39 +180,199 @@ export function verifyPqPayload(
   const sig = decodeBase64Url(signature);
   if (
     !pk ||
-    pk.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+    pk.length !== ML_DSA_87_PUBLIC_KEY_BYTES ||
     !sig ||
-    sig.length !== ML_DSA_65_SIGNATURE_BYTES
+    sig.length !== ML_DSA_87_SIGNATURE_BYTES
   ) {
     return false;
   }
   try {
-    return ml_dsa65.verify(sig, toBytes(payload), pk);
+    return ml_dsa87.verify(sig, toBytes(payload), pk);
   } catch {
     return false;
   }
 }
 
+export function generatePqReleaseSigningKeyPair(): PqSigningKeyPair {
+  return generatePqSigningKeyPair();
+}
+
+export function isValidPqReleasePublicKey(encoded: string): boolean {
+  const bytes = decodeBase64Url(encoded.trim());
+  return bytes !== null && bytes.length === ML_DSA_87_PUBLIC_KEY_BYTES;
+}
+
+export function isValidPqReleaseSecretKey(encoded: string): boolean {
+  const bytes = decodeBase64Url(encoded.trim());
+  return bytes !== null && bytes.length === ML_DSA_87_SECRET_KEY_BYTES;
+}
+
+export function encodePqReleasePublicKeyFile(publicKey: string): string {
+  const trimmed = publicKey.trim();
+  if (!isValidPqReleasePublicKey(trimmed)) {
+    throw new Error("Invalid ML-DSA-87 release public key");
+  }
+  return `${PQ_RELEASE_PUBLIC_KEY_HEADER}\n${trimmed}\n`;
+}
+
+export function parsePqReleasePublicKeyFile(content: string): string | null {
+  const lines = content
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 1 && isValidPqReleasePublicKey(lines[0] ?? "")) {
+    return lines[0] ?? null;
+  }
+  if (
+    lines.length === 2 &&
+    lines[0] === PQ_RELEASE_PUBLIC_KEY_HEADER &&
+    isValidPqReleasePublicKey(lines[1] ?? "")
+  ) {
+    return lines[1] ?? null;
+  }
+  return null;
+}
+
+function domainSeparatedReleasePayload(payload: string | Uint8Array): Uint8Array {
+  const prefix = new TextEncoder().encode(PQ_RELEASE_SIGNING_DOMAIN);
+  const body = toBytes(payload);
+  const combined = new Uint8Array(prefix.length + body.length);
+  combined.set(prefix, 0);
+  combined.set(body, prefix.length);
+  return combined;
+}
+
+export function signPqReleaseManifest(privateKey: string, payload: string | Uint8Array): string {
+  const secretKey = decodeBase64Url(privateKey.trim());
+  if (!secretKey || secretKey.length !== ML_DSA_87_SECRET_KEY_BYTES) {
+    throw new Error("Invalid ML-DSA-87 release secret key");
+  }
+  const signature = ml_dsa87.sign(domainSeparatedReleasePayload(payload), secretKey);
+  return Buffer.from(signature).toString("base64url");
+}
+
+export function verifyPqReleaseManifest(
+  publicKey: string,
+  payload: string | Uint8Array,
+  signature: string
+): boolean {
+  const pk = decodeBase64Url(publicKey.trim());
+  const sig = decodeBase64Url(signature.trim());
+  if (
+    !pk ||
+    pk.length !== ML_DSA_87_PUBLIC_KEY_BYTES ||
+    !sig ||
+    sig.length !== ML_DSA_87_SIGNATURE_BYTES
+  ) {
+    return false;
+  }
+  try {
+    return ml_dsa87.verify(sig, domainSeparatedReleasePayload(payload), pk);
+  } catch {
+    return false;
+  }
+}
+
+export function assertPqReleaseKeyPairMatches(publicKey: string, privateKey: string): void {
+  if (!isValidPqReleasePublicKey(publicKey)) {
+    throw new Error("Invalid ML-DSA-87 release public key");
+  }
+  if (!isValidPqReleaseSecretKey(privateKey)) {
+    throw new Error("Invalid ML-DSA-87 release secret key");
+  }
+  const challenge = "cybara-mldsa87-keypair-self-check";
+  const sig = signPqReleaseManifest(privateKey, challenge);
+  if (!verifyPqReleaseManifest(publicKey, challenge, sig)) {
+    throw new Error("ML-DSA-87 public and private release keys do not match");
+  }
+}
+
+export function parseChecksumManifest(
+  content: string
+): Map<string, { algorithm: "sha256" | "sha512"; digest: string }> {
+  const entries = new Map<string, { algorithm: "sha256" | "sha512"; digest: string }>();
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = line.match(/^([0-9a-fA-F]{64}|[0-9a-fA-F]{128})\s+\*?(.+)$/);
+    if (!match?.[1] || !match[2]) continue;
+    const digest = match[1].toLowerCase();
+    const algorithm = digest.length === 128 ? "sha512" : "sha256";
+    entries.set(match[2].trim(), { algorithm, digest });
+  }
+  return entries;
+}
+
+export function verifyPqReleaseArtifact(input: {
+  assetName: string;
+  assetBytes: Uint8Array;
+  manifestText: string;
+  manifestSignature: string;
+  publicKeyText: string;
+}): {
+  ok: boolean;
+  algorithm?: "sha256" | "sha512";
+  digest?: string;
+  reason?: string;
+} {
+  const publicKey = parsePqReleasePublicKeyFile(input.publicKeyText);
+  if (!publicKey) {
+    return { ok: false, reason: "Invalid ML-DSA-87 public key file" };
+  }
+  if (!verifyPqReleaseManifest(publicKey, input.manifestText, input.manifestSignature)) {
+    return { ok: false, reason: "ML-DSA-87 signature verification failed for checksum manifest" };
+  }
+  const entries = parseChecksumManifest(input.manifestText);
+  const entry = entries.get(input.assetName);
+  if (!entry) {
+    return {
+      ok: false,
+      reason: `Asset "${input.assetName}" not found in signed checksum manifest`,
+    };
+  }
+  const actual = createHash(entry.algorithm).update(input.assetBytes).digest("hex");
+  if (actual !== entry.digest) {
+    return {
+      ok: false,
+      algorithm: entry.algorithm,
+      digest: actual,
+      reason: `${entry.algorithm.toUpperCase()} digest mismatch for "${input.assetName}"`,
+    };
+  }
+  return { ok: true, algorithm: entry.algorithm, digest: actual };
+}
+
 export function getPostQuantumStatus(): PostQuantumStatus {
   return {
     enabled: true,
-    suite: PQ_HYBRID_SUITE,
+    suite: PQ_SUITE,
+    compliance: "NSA CNSA 2.0 / NIST FIPS 203 & FIPS 204",
     kem: {
-      algorithm: "ML-KEM-768",
-      standard: "NIST FIPS 203",
-      hybridClassical: "X25519",
-      securityLevel: "NIST Level 3 (192-bit equivalent)",
+      algorithm: PQ_KEM_ALGORITHM,
+      standard: "NIST FIPS 203 (NSA CNSA 2.0)",
+      securityLevel: "NIST Level 5 (256-bit equivalent)",
     },
     signature: {
-      algorithm: "ML-DSA-65",
-      standard: "NIST FIPS 204",
-      securityLevel: "NIST Level 3 (192-bit equivalent)",
+      algorithm: PQ_SIGNATURE_ALGORITHM,
+      standard: "NIST FIPS 204 (NSA CNSA 2.0)",
+      securityLevel: "NIST Level 5 (256-bit equivalent)",
     },
     symmetric: {
       cipher: "AES-256-GCM",
       kdf: "HKDF-SHA-512",
       keyBackupKdf: "scrypt-N32768 (256-bit salt)",
-      securityLevel: "CNSA 2.0 / Grover-resistant (128-bit PQ)",
+      securityLevel: "NSA CNSA 2.0 / Grover-resistant (128-bit PQ)",
+    },
+    releaseSigning: {
+      algorithm: PQ_RELEASE_SIGNATURE_ALGORITHM,
+      standard: "NIST FIPS 204 (NSA CNSA 2.0)",
+      digest: "SHA-512",
+      securityLevel: "NIST Level 5 (256-bit equivalent)",
+    },
+    backupIntegrity: {
+      algorithm: PQ_SIGNATURE_ALGORITHM,
+      digest: "SHA-512",
     },
   };
 }
