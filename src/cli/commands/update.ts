@@ -4,9 +4,10 @@ import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { getAppVersion, getReleaseRepository } from "../../core/build-info";
 import {
+  CYBARA_PINNED_PQ_RELEASE_PUBLIC_KEYS,
   parseChecksumManifest,
   PQ_RELEASE_SIGNATURE_ALGORITHM,
-  verifyPqReleaseArtifact,
+  verifyPqReleaseArtifactWithPinnedKeys,
 } from "../../core/pqc";
 import {
   buildGitHubReleaseApiUrl,
@@ -223,8 +224,10 @@ export async function verifyDownloadedUpdatePq(input: {
   assetName: string;
   filePath: string;
   fetchFn?: typeof fetch;
+  trustedPublicKeys?: readonly string[];
 }): Promise<PqUpdateVerificationResult> {
   const fetchFn = input.fetchFn ?? fetch;
+  const trustedPublicKeys = input.trustedPublicKeys ?? CYBARA_PINNED_PQ_RELEASE_PUBLIC_KEYS;
   const pubUrl = findReleaseAssetUrl(input.release, "cybara-release-mldsa87.pub");
   const sha512Url = findReleaseAssetUrl(input.release, "SHA512SUMS.txt");
   const sha512SigUrl = findReleaseAssetUrl(input.release, "SHA512SUMS.txt.mldsa87.sig");
@@ -235,29 +238,30 @@ export async function verifyDownloadedUpdatePq(input: {
   if (hasAnyPqSigArtifact) {
     const manifestUrl = sha512Url && sha512SigUrl ? sha512Url : sha256Url;
     const signatureUrl = sha512Url && sha512SigUrl ? sha512SigUrl : sha256SigUrl;
-    if (!pubUrl || !manifestUrl || !signatureUrl) {
+    if (!manifestUrl || !signatureUrl) {
       return {
         status: "failed",
         reason: "Incomplete ML-DSA-87 release verification bundle on release",
       };
     }
-    const [publicKeyText, manifestText, manifestSignature] = await Promise.all([
-      fetchReleaseTextAsset(pubUrl, fetchFn),
+    const [fetchedPublicKeyText, manifestText, manifestSignature] = await Promise.all([
+      pubUrl ? fetchReleaseTextAsset(pubUrl, fetchFn) : Promise.resolve(null),
       fetchReleaseTextAsset(manifestUrl, fetchFn),
       fetchReleaseTextAsset(signatureUrl, fetchFn),
     ]);
-    if (!publicKeyText || !manifestText || !manifestSignature) {
+    if (!manifestText || !manifestSignature || (pubUrl && !fetchedPublicKeyText)) {
       return {
         status: "failed",
         reason: "Failed to download ML-DSA-87 release verification artifacts",
       };
     }
-    const result = verifyPqReleaseArtifact({
+    const result = verifyPqReleaseArtifactWithPinnedKeys({
       assetName: input.assetName,
       assetBytes: readFileSync(input.filePath),
       manifestText,
       manifestSignature: manifestSignature.trim(),
-      publicKeyText,
+      trustedPublicKeys,
+      fetchedPublicKeyText: fetchedPublicKeyText ?? undefined,
     });
     if (!result.ok) {
       return {

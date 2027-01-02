@@ -91,7 +91,7 @@ describe("CLI update progress", () => {
     ).rejects.toThrow("expected 10 B, received 5 B");
   });
 
-  test("verifies downloaded CLI updates with ML-DSA-87 + SHA-512 and fails closed on tampering", async () => {
+  test("verifies downloaded CLI updates against pinned ML-DSA-87 keys and rejects key substitution", async () => {
     const directory = mkdtempSync(join(tmpdir(), "cybara-cli-update-pq-"));
     temporaryDirectories.push(directory);
     const assetName = "cybara-1.0.2715-linux-x64-cli";
@@ -100,6 +100,7 @@ describe("CLI update progress", () => {
     writeFileSync(filePath, payload);
 
     const pair = generatePqReleaseSigningKeyPair();
+    const attacker = generatePqReleaseSigningKeyPair();
     const sha512 = createHash("sha512").update(payload).digest("hex");
     const manifestText = `${sha512}  ${assetName}\n`;
     const signature = signPqReleaseManifest(pair.privateKey, manifestText);
@@ -138,15 +139,43 @@ describe("CLI update progress", () => {
       assetName,
       filePath,
       fetchFn: mockFetch,
+      trustedPublicKeys: [pair.publicKey],
     });
     expect(ok).toEqual({ status: "verified", algorithm: "sha512", digest: sha512 });
 
+    const attackerPayload = Buffer.from("attacker-replaced-binary-bytes");
+    writeFileSync(filePath, attackerPayload);
+    const attackerSha512 = createHash("sha512").update(attackerPayload).digest("hex");
+    const attackerManifest = `${attackerSha512}  ${assetName}\n`;
+    assetsByUrl.set(
+      "https://example.invalid/cybara-release-mldsa87.pub",
+      encodePqReleasePublicKeyFile(attacker.publicKey)
+    );
+    assetsByUrl.set("https://example.invalid/SHA512SUMS.txt", attackerManifest);
+    assetsByUrl.set(
+      "https://example.invalid/SHA512SUMS.txt.mldsa87.sig",
+      `${signPqReleaseManifest(attacker.privateKey, attackerManifest)}\n`
+    );
+    const substitutedKeyAndBinary = await verifyDownloadedUpdatePq({
+      release,
+      assetName,
+      filePath,
+      fetchFn: mockFetch,
+      trustedPublicKeys: [pair.publicKey],
+    });
+    expect(substitutedKeyAndBinary.status).toBe("failed");
+    expect(substitutedKeyAndBinary.reason).toContain("pinned Cybara ML-DSA-87 release key");
+
     writeFileSync(filePath, Buffer.from("tampered-cli-binary-bytes"));
+    assetsByUrl.set("https://example.invalid/cybara-release-mldsa87.pub", publicKeyText);
+    assetsByUrl.set("https://example.invalid/SHA512SUMS.txt", manifestText);
+    assetsByUrl.set("https://example.invalid/SHA512SUMS.txt.mldsa87.sig", `${signature}\n`);
     const tamperedBinary = await verifyDownloadedUpdatePq({
       release,
       assetName,
       filePath,
       fetchFn: mockFetch,
+      trustedPublicKeys: [pair.publicKey],
     });
     expect(tamperedBinary.status).toBe("failed");
 
@@ -157,6 +186,7 @@ describe("CLI update progress", () => {
       assetName,
       filePath,
       fetchFn: mockFetch,
+      trustedPublicKeys: [pair.publicKey],
     });
     expect(tamperedSig.status).toBe("failed");
 
@@ -165,6 +195,7 @@ describe("CLI update progress", () => {
       assetName,
       filePath,
       fetchFn: mockFetch,
+      trustedPublicKeys: [pair.publicKey],
     });
     expect(legacy.status).toBe("unavailable");
   });

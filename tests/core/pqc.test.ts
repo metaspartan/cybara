@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "crypto";
 import {
   assertPqReleaseKeyPairMatches,
+  CYBARA_PINNED_PQ_RELEASE_PUBLIC_KEYS,
   decapsulatePqSharedKey,
   encapsulatePqSharedKey,
   encodePqReleasePublicKeyFile,
@@ -28,6 +29,7 @@ import {
   signPqReleaseManifest,
   verifyPqPayload,
   verifyPqReleaseArtifact,
+  verifyPqReleaseArtifactWithPinnedKeys,
   verifyPqReleaseManifest,
 } from "../../src/core/pqc";
 
@@ -242,5 +244,31 @@ describe("post-quantum cryptography core", () => {
     });
     expect(missingAsset.ok).toBe(false);
     expect(missingAsset.reason).toContain("not found");
+
+    expect(CYBARA_PINNED_PQ_RELEASE_PUBLIC_KEYS.length).toBeGreaterThanOrEqual(1);
+    for (const pinned of CYBARA_PINNED_PQ_RELEASE_PUBLIC_KEYS) {
+      expect(isValidPqReleasePublicKey(pinned)).toBe(true);
+    }
+
+    const pinnedOk = verifyPqReleaseArtifactWithPinnedKeys({
+      assetName: "Cybara_1.0.2715_x64-setup.exe",
+      assetBytes,
+      manifestText,
+      manifestSignature: signature,
+      trustedPublicKeys: [pair.publicKey],
+      fetchedPublicKeyText: pubFile,
+    });
+    expect(pinnedOk).toEqual({ ok: true, algorithm: "sha512", digest: sha512 });
+
+    const swappedKey = verifyPqReleaseArtifactWithPinnedKeys({
+      assetName: "Cybara_1.0.2715_x64-setup.exe",
+      assetBytes,
+      manifestText,
+      manifestSignature: signPqReleaseManifest(other.privateKey, manifestText),
+      trustedPublicKeys: [pair.publicKey],
+      fetchedPublicKeyText: encodePqReleasePublicKeyFile(other.publicKey),
+    });
+    expect(swappedKey.ok).toBe(false);
+    expect(swappedKey.reason).toContain("does not match any pinned Cybara ML-DSA-87 release key");
   });
 });

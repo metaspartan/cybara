@@ -6,6 +6,7 @@ import {
   getPostQuantumStatus,
   PQ_RELEASE_SIGNATURE_ALGORITHM,
   verifyPqReleaseArtifact,
+  verifyPqReleaseArtifactWithPinnedKeys,
 } from "../../core/pqc";
 import { rawAgent } from "./chat";
 
@@ -182,9 +183,9 @@ function runVerifyReleaseCommand(args: string[], cwd: string): number {
     return 1;
   }
 
-  if (!assetPath || !sumsPath || !sigPath || !pubPath) {
+  if (!assetPath || !sumsPath || !sigPath) {
     console.error(
-      "Usage: cybara security verify-release <file> --sums <manifest> --sig <mldsa87.sig> --pub <mldsa87.pub>"
+      "Usage: cybara security verify-release <file> --sums <manifest> --sig <mldsa87.sig> [--pub <mldsa87.pub>]"
     );
     return 1;
   }
@@ -192,13 +193,23 @@ function runVerifyReleaseCommand(args: string[], cwd: string): number {
   try {
     const resolvedAsset = resolve(cwd, assetPath);
     const assetName = assetNameOverride?.trim() || basename(resolvedAsset);
-    const result = verifyPqReleaseArtifact({
-      assetName,
-      assetBytes: readFileSync(resolvedAsset),
-      manifestText: readFileSync(resolve(cwd, sumsPath), "utf8"),
-      manifestSignature: readFileSync(resolve(cwd, sigPath), "utf8").trim(),
-      publicKeyText: readFileSync(resolve(cwd, pubPath), "utf8"),
-    });
+    const assetBytes = readFileSync(resolvedAsset);
+    const manifestText = readFileSync(resolve(cwd, sumsPath), "utf8");
+    const manifestSignature = readFileSync(resolve(cwd, sigPath), "utf8").trim();
+    const result = pubPath
+      ? verifyPqReleaseArtifact({
+          assetName,
+          assetBytes,
+          manifestText,
+          manifestSignature,
+          publicKeyText: readFileSync(resolve(cwd, pubPath), "utf8"),
+        })
+      : verifyPqReleaseArtifactWithPinnedKeys({
+          assetName,
+          assetBytes,
+          manifestText,
+          manifestSignature,
+        });
     if (json) {
       console.log(
         JSON.stringify(

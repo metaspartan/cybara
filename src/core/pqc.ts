@@ -8,6 +8,9 @@ export const PQ_SIGNATURE_ALGORITHM = "ML-DSA-87";
 export const PQ_RELEASE_SIGNATURE_ALGORITHM = "ML-DSA-87";
 export const PQ_RELEASE_PUBLIC_KEY_HEADER = "cybara-mldsa87-pub-v1";
 const PQ_RELEASE_SIGNING_DOMAIN = "cybara-release-mldsa87-v1:";
+export const CYBARA_PINNED_PQ_RELEASE_PUBLIC_KEYS: readonly string[] = [
+  "1XQchQdhKTViwgcMF4IImREeLpgApdpzJ9zz6dM54-I7P2AIepet1A3uWkSkg5ksET1HDk6x_UYXHyM-5SR0jA_4clj5ROq76CclKalQZ-xA48A2JVETfb1rpD4hs3t3C2dyJPpaE00KCdFacyz8Wi3NDViQYOk1TooWuAK3TJCFOk4sBMK8Cq-KNcVS2Z4H1QzrcrFBwX_7tGI1wvCdUJd-JoXXwiaIp0uPqig-l7twjyKpJzPeOXkd6NPEa8M-IxA4DxrKumYuFiJQhQ9ZIo8wAcaFJrKrD0TkIXP1PlOogqZQlvyCmhzopky7V1saHtoab1b0eKIXr5foJDpQBJwMDYuSRsbYckthXmWRLhCsNWkwYrAMmbrPVBRFWS-MTPIcaYc10nboRKo6HbSOEMUJW8I-ic0ZLHsE5OSQqjtG7UpPscu-B-rYJtUzWC3suvqy-QYiVNHTu6BRGmixDqlpDIay10kbgd9NO7V2nwoa_AnzAOM40TrtbxYPlRxMxsZRq8xrgBdcScOnsm3ZNchD4w57vQM9XEHfqh7qUovCRlEXZ-ep5NMa7Wf5g1NXpNJ5WIL_VRkDlilOqvi2pXxlPsyl5nxO18g1-mq580lkXTuNIFCTftuxEGRkmS_WMXj6tpNSuOE05X-sUBdA3ppNsKygyVFgAzNAnzt_VFbV2vbdtU56xhSuwVmd-pvm37DqclbUBbwoBefiVTZBj_ag-BZqBiZMbBs5gGfEmpvGbnU1WjE0nvvgjveu2WZPfNOybIlwB-MrNbp3gKyYHeJ5jEQeBp5eTayJdOk26bDLhYzPnP_mQdjefzRHREwCcaPe5EuBeSvQDlNIzUZuwVzIhQEQVGh3-ob0G9RDSJ-E-EaaPe3aTXe5BkblpKoEeZLYiO3m9ZUu9WwwirCOUViXWaVEy5u86Epiya50MCD_gh2CHUdeK4sDFCyXIQmqFq18LjZPilO7hepLcnMisNRlL5zIhq6svFpxovyzGcqblI0RlGno4ivE1JpxFAmbsP81riIO5tvPV6QeVjg8937R9DPkQ7l1r8OVR8v5o8dHbnC5HsHoT5DHI7b7WGGRxb7UAe6eY-9Rv7aC7B03BdADw942beBspYBdZnk_1WazONadx6NOuF5b8yZkX5bgcJALoCv5mkkRoUaFddaX4wSxYZxTQfE7tTtC9JK3jQCndjfu2BZsB9d1c-nx9P2HFqXNY9R-rkG4q4kNuOQ1u4-L3IXjO_Gk1bmH49uYvpvIfdYScV-R7xzX6LsiOiq8H761GRYe5u5Yvf7wxM_FGPI0zrmIkSwTRhAVihUWdx-Llh0aJiEfzWXYuAMo5CS0m5rc-aai2ejkM12LwHuaXxR7HZYRxQQNQvJfSY5C_8JjCufwEFs9QUkpSXONOkFrABVW-fUJeF4UT5YidoFrWTQPs9YRoTMLdkk3noC6zmjVfHwFp8nlbgrLBJcvIB4LGtLSIc363HexVmEdgXmxZNFDfJ9ce-a8KwvfIGpoLw1W_87z7khiU0BkXSsWUlub35DazMYk0EKIbaDZru_U32-eUhZIVLsyuD-BU5MEoSnP5Gl5b9efMAhLYAMQgh4UOTR3NNu39tR4MrYzq_YvG8XU2VkBVk1TqGQtXmCRATRnbFSbqmQdJYt8ZQkWKJO0ppSQ81Ghd2NwbiuRtmTyU6EVK1ipfidXpZWSpqIwxKaErhr3-NqRQA0xvBGcDfDkZYFDFYK_fCVa2-qolCcX0fcd1JlNAwoMQj-YlAUiVo-znEEyeeV8rO_zr4Qa9NkAtsi75gEEHqvJiqdOBjGwwSOc1_nF8mk4cNkDZq2-S0lBjmNaU4O2j5imIuoC1tR_EEoAO6iYcy0mdD67H3O8BERC_A45q0aaooFYCGI0vqY2zfHId_gMuYqkQCUKBdacKQKXCrIJpjkp7wp3n2R9xqLCKUE1rBvIzuYANNm_BWiIoGtCtw2SmKOeNsC46UOwXKYiZatdJxETSdOw2-KfKPimCkwleNs6sSlX-cpmCQfCU91xGu7f5Uc1m_Wv6QjEE4qG-u86DlVckef17RfrqhN4R8NmqAc2NaD_JW0E-o6doH1ItT7eJ4RE006mK1DcRXeUJQMOTTMxvZqPZLWN6YQBDAwVrvQayx2hVy3yBvV9IXBBRXrWSu3eGJhbjpYkTabBRGk3gt46WaMS1grskcb9VbWtUDklCQEoWr03CrUiCnZiy_995kGUBN-gCR-pYhF9oJBQkAW_mL_vJaH272Peuk8WWH0hh-ApH0xRUkPqE3JppJOuz6kAFNQDMzSf9cKlvTDeLoR8ksdzjhpWtJptr1xUVAUaCuu1O7_m8YbQkqJ4L9gtZEPjKZMIdN7B2YUMn8ql8dUYrbocJAdfOkpK1mhHo4ACLrmIdcI27MkdXIEO9HH8Rq3WlJqq9SbxD6APOlcHOYJEXReGQoCUw0-1HL5wrNNJtFrX9F0kZYRjDzU1K04w7wnTie4znTCUwfylPagnu3tjqUgJOP7BL38IiEL7xTRpQK5Ufpu7FVdBNb5nDrceI4d4HP7YfnGIMMoHE0kcdiZy1IkYz5nbDHRuf7ZjZIG4tpZswcWDIc5t2C9OJGwh3_1WZzEbuD-mCF5nia_yKqRujnpfIMoHUgddwhLAxK-BK6c077XcibSghzzjO2xLHENoQGEF3GKE-75Pt0J-4_9fpGPV-tOTa4EMLKCCJVfyvctd6aDUcET96OjRyVxLMgWKMSSJOuEtqEco_vgtfTqfYcDxutQzLNXJwZ3N1EwfO-eU4btCFf_tbBv-4RmjhmqG_ZcF-_28rAaKJN6ZYehQib0IlwkBErba7g_SyC0MV-CAiAtpbFXPyqD92uu505EONNsPcthk90uWqMKH_ZNDn-Jo2iS-shTvvPCU9IKBqJrsTObV0dhMSG2AcsCwJTldbmYY0tjvxYlelt-naonwmT3T9fc_UuNHCWau_8NIjKMRUW7oeIkV0XlLPdyXY1BnmNHhTXqS3fHg47K0kEvTozpvFOxlT2FsoTqx2Po2_C7Sqqlva9mQ6qdV3a0abEoriX3Uw5q4Jq_MSMd0nthRe83pQqq_D9vPpnHB_xIILKbctkB70o0aqtbQPnLZdWCLxBfr3CE3QM1J7q8PdsoDxs605EdECYf5mASBOYvVHwIewDqK9D46NEDmnOS0M5lnlC3x8dZ4DkhcqXyoqlyHRDpqENG6JjUgFKdRO6lEuRKfg5KvQKHl_Xw55vq5OI3VDfqH3RB-W6Nh0TUSSj0uHXOLjWvyPyhMKM_wEKmzeSRi_fHbPJDKALgeCyJnuvERMI9XCoCdM0MxcVDQcT36MZ83KKXMP15-HeYmcOIv9cwaHRnChBfNsRN2Migp7MSE-ST-eIQVJv8hC18gmpLvNbzjBELbMVvo9pgjrBy9oMXJMPeRmm_ceV7uoJiIhNM_9daK9tMM",
+];
 export const ML_KEM_1024_PUBLIC_KEY_BYTES = 1568;
 export const ML_KEM_1024_SECRET_KEY_BYTES = 3168;
 export const ML_KEM_1024_CIPHERTEXT_BYTES = 1568;
@@ -341,6 +344,51 @@ export function verifyPqReleaseArtifact(input: {
     };
   }
   return { ok: true, algorithm: entry.algorithm, digest: actual };
+}
+
+export function verifyPqReleaseArtifactWithPinnedKeys(input: {
+  assetName: string;
+  assetBytes: Uint8Array;
+  manifestText: string;
+  manifestSignature: string;
+  trustedPublicKeys?: readonly string[];
+  fetchedPublicKeyText?: string;
+}): {
+  ok: boolean;
+  algorithm?: "sha256" | "sha512";
+  digest?: string;
+  reason?: string;
+} {
+  const pinnedKeys = (input.trustedPublicKeys ?? CYBARA_PINNED_PQ_RELEASE_PUBLIC_KEYS)
+    .map((key) => parsePqReleasePublicKeyFile(key))
+    .filter((key): key is string => key !== null);
+  if (pinnedKeys.length === 0) {
+    return { ok: false, reason: "No valid pinned ML-DSA-87 release public keys configured" };
+  }
+  if (input.fetchedPublicKeyText !== undefined) {
+    const fetchedKey = parsePqReleasePublicKeyFile(input.fetchedPublicKeyText);
+    if (!fetchedKey || !pinnedKeys.includes(fetchedKey)) {
+      return {
+        ok: false,
+        reason: "Release public key does not match any pinned Cybara ML-DSA-87 release key",
+      };
+    }
+  }
+  for (const publicKey of pinnedKeys) {
+    if (verifyPqReleaseManifest(publicKey, input.manifestText, input.manifestSignature)) {
+      return verifyPqReleaseArtifact({
+        assetName: input.assetName,
+        assetBytes: input.assetBytes,
+        manifestText: input.manifestText,
+        manifestSignature: input.manifestSignature,
+        publicKeyText: publicKey,
+      });
+    }
+  }
+  return {
+    ok: false,
+    reason: "ML-DSA-87 signature does not verify against any pinned Cybara release key",
+  };
 }
 
 export function getPostQuantumStatus(): PostQuantumStatus {
