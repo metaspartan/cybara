@@ -48,6 +48,7 @@ describe("web settings navigation", () => {
       "nav.memory",
       "settings.lab",
       "settings.voice",
+      "settings.liveOverlay",
       "nav.wallet",
       "settings.safety",
       "settings.updates",
@@ -72,6 +73,7 @@ describe("web settings navigation", () => {
       "memory",
       "lab",
       "voice",
+      "live-overlay",
       "wallet",
       "safety",
       "updates",
@@ -91,6 +93,8 @@ describe("web settings navigation", () => {
     expect(resolveSettingsSectionId("desktop")).toBe("safety");
     expect(resolveSettingsSectionId("ai-memory")).toBe("memory");
     expect(resolveSettingsSectionId("gateway")).toBe("gateway");
+    expect(resolveSettingsSectionId("live-overlay")).toBe("live-overlay");
+    expect(resolveSettingsSectionId("overlay")).toBe("live-overlay");
     expect(resolveSettingsSectionId("unknown")).toBeNull();
   });
 
@@ -146,6 +150,8 @@ describe("web settings navigation", () => {
     expect(settingsSource).toContain("<ToolsSettings />");
     expect(settingsSource).toContain('activeSection === "memory"');
     expect(settingsSource).toContain("<MemoryBehaviorSettings");
+    expect(settingsSource).toContain('activeSection === "live-overlay"');
+    expect(settingsSource).toContain("<LiveOverlaySettings />");
     expect(settingsSource).toContain('activeSection === "safety"');
     expect(settingsSource).toContain("<FeatureSettings");
     expect(settingsSource).toContain("<SandboxBrowserSettings");

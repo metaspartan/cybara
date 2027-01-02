@@ -38,7 +38,7 @@ function buildMediaPreviewUrl(filePath?: string | null): string | null {
 function readDevModeOverride(): LiveOverlayMode | undefined {
   if (typeof window === "undefined") return undefined;
   const value = new URLSearchParams(window.location.search).get("mode");
-  if (value === "dry-run" || value === "guide" || value === "drive") return value;
+  if (value === "guide" || value === "drive") return value;
   return undefined;
 }
 

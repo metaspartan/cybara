@@ -92,7 +92,10 @@ export function LiveOverlaySettings(): ReactElement {
     if (!draft) return;
     setSaving(true);
     try {
-      const res = await liveOverlayApi.updateSettings({ ...draft, mode: "drive" });
+      const res = await liveOverlayApi.updateSettings({
+        ...draft,
+        mode: draft.mode === "guide" ? "guide" : "drive",
+      });
       if (!res.success || !res.data) {
         throw new Error(res.error || "Failed to save Live Overlay settings");
       }
@@ -242,9 +245,13 @@ export function LiveOverlaySettings(): ReactElement {
                       : "Managed"}
               </Badge>
             </div>
-            <div className="mt-1 truncate text-xs font-medium text-[var(--text-primary)]">
-              {realtimeInfo?.model || "Voice settings → Realtime"}
-            </div>
+            <button
+              type="button"
+              onClick={() => navigate("/settings?section=voice")}
+              className="mt-1 block w-full truncate text-left text-xs font-medium text-[var(--text-primary)] hover:text-[rgb(var(--accent-primary))]"
+            >
+              {realtimeInfo?.model || "Configure in Voice settings →"}
+            </button>
           </div>
           <div className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2.5">
             <div className="flex items-center justify-between text-xs">
@@ -285,16 +292,44 @@ export function LiveOverlaySettings(): ReactElement {
           </div>
         </div>
 
-        <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3.5 py-3">
-          <div>
-            <div className="text-sm font-medium text-[var(--text-primary)]">
-              Enable Live Desktop Overlay
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex items-center justify-between rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3.5 py-3">
+            <div>
+              <div className="text-sm font-medium text-[var(--text-primary)]">
+                Enable Live Desktop Overlay
+              </div>
+              <div className="text-xs text-[var(--text-muted)]">
+                Allow voice and visual desktop sessions from the compact floating HUD.
+              </div>
             </div>
-            <div className="text-xs text-[var(--text-muted)]">
-              Allow voice and visual desktop sessions from the compact floating HUD.
+            <Switch checked={draft.enabled} onChange={(enabled) => updateDraft({ enabled })} />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3.5 py-3">
+            <div>
+              <div className="text-sm font-medium text-[var(--text-primary)]">Control Mode</div>
+              <div className="text-xs text-[var(--text-muted)]">
+                Drive executes desktop actions; Guide highlights targets only.
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center rounded-lg border border-[var(--surface-border)] bg-[var(--surface-backdrop)] p-0.5 text-xs">
+              {(["drive", "guide"] as const).map((modeOption) => (
+                <button
+                  key={modeOption}
+                  type="button"
+                  onClick={() => updateDraft({ mode: modeOption })}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-colors",
+                    draft.mode === modeOption
+                      ? "bg-[rgba(var(--accent-primary),0.2)] text-[rgb(var(--accent-primary))]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  )}
+                >
+                  {modeOption}
+                </button>
+              ))}
             </div>
           </div>
-          <Switch checked={draft.enabled} onChange={(enabled) => updateDraft({ enabled })} />
         </div>
 
         <div className="space-y-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-subtle)] p-3.5">
@@ -449,7 +484,7 @@ export function LiveOverlaySettings(): ReactElement {
                 <Input
                   value={draft.plannerModel}
                   onChange={(event) => updateDraft({ plannerModel: event.target.value })}
-                  placeholder="e.g. qwen4-35b-a3b-luce, deepseek-v4-flash-vision-exp"
+                  placeholder="e.g. qwen4-35b-a3b, gpt-5.4"
                   aria-label="Overlay planner model"
                 />
               </label>

@@ -34,45 +34,35 @@ function compactBinaryFields(value: unknown): unknown {
   };
 }
 
-function canTryToon(value: unknown): boolean {
-  if (value === null || value === undefined) return false;
-  if (typeof value !== "object") return false;
-  return hasUniformRecordArray(value);
+const MIN_TOON_JSON_CHARS = 96;
+const MAX_TOON_SINGLE_STRING_CHARS = 12_000;
+
+function hasOversizedStringField(value: unknown, depth = 0): boolean {
+  if (depth > 4) return false;
+  if (typeof value === "string") return value.length > MAX_TOON_SINGLE_STRING_CHARS;
+  if (Array.isArray(value)) {
+    for (let index = 0; index < Math.min(value.length, 32); index += 1) {
+      if (hasOversizedStringField(value[index], depth + 1)) return true;
+    }
+    return false;
+  }
+  if (!value || typeof value !== "object") return false;
+  for (const entry of Object.values(value as Record<string, unknown>)) {
+    if (hasOversizedStringField(entry, depth + 1)) return true;
+  }
+  return false;
 }
 
-function isPrimitive(value: unknown): boolean {
-  return value === null || ["string", "number", "boolean"].includes(typeof value);
-}
-
-function primitiveRecordKeys(value: unknown): string[] | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const entries = Object.entries(value as Record<string, unknown>);
-  if (entries.length === 0) return null;
-  if (!entries.every(([, entryValue]) => isPrimitive(entryValue))) return null;
-  return entries.map(([key]) => key).sort();
-}
-
-function sameKeys(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((key, index) => key === b[index]);
-}
-
-function hasUniformRecordArray(value: unknown): boolean {
+function canTryToon(value: unknown, jsonLength: number): boolean {
+  if (value === null || value === undefined || typeof value !== "object") return false;
+  if (jsonLength < MIN_TOON_JSON_CHARS) return false;
   if (Array.isArray(value)) {
     if (value.length < 2) return false;
-    const keys = primitiveRecordKeys(value[0]);
-    return Boolean(
-      keys &&
-        value.every((entry) => {
-          const entryKeys = primitiveRecordKeys(entry);
-          return entryKeys ? sameKeys(keys, entryKeys) : false;
-        })
-    );
+    return !hasOversizedStringField(value);
   }
-
-  if (!value || typeof value !== "object") return false;
-  return Object.values(value as Record<string, unknown>).some((entry) =>
-    hasUniformRecordArray(entry)
-  );
+  const keys = Object.keys(value as Record<string, unknown>);
+  if (keys.length === 0) return false;
+  return !hasOversizedStringField(value);
 }
 
 export function formatStructuredDataForModel(
@@ -80,7 +70,7 @@ export function formatStructuredDataForModel(
   options: ModelVisibleStructuredOptions = {}
 ): ModelVisibleStructuredResult {
   const json = safeJsonStringify(value);
-  if (!options.toonEnabled || !canTryToon(value)) {
+  if (!options.toonEnabled || !canTryToon(value, json.length)) {
     return { content: json, format: "json", jsonChars: json.length };
   }
 

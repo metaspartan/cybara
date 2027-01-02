@@ -55,6 +55,7 @@ export type TranslationKey =
   | "settings.ai"
   | "settings.agentModels"
   | "settings.voice"
+  | "settings.liveOverlay"
   | "settings.safety"
   | "settings.migration"
   | "settings.updates"
@@ -194,6 +195,7 @@ const englishTranslations: TranslationCatalog = {
     "settings.ai": "AI",
     "settings.agentModels": "Agents & Models",
     "settings.voice": "Voice",
+    "settings.liveOverlay": "Live Overlay",
     "settings.safety": "Safety",
     "settings.migration": "Migration",
     "settings.updates": "Updates",

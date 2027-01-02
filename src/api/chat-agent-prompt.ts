@@ -9,7 +9,12 @@ import { config } from "../core/config";
 import db, { type Agent } from "../core/database";
 import { hostPythonTooling } from "../core/python-tooling";
 import { getSandboxPromptInfo } from "../core/sandbox";
-import { createEligibilityContext, filterEligibleSkills, loadAllSkills } from "../core/skills";
+import {
+  createEligibilityContext,
+  filterEligibleSkills,
+  filterSkillsByPolicy,
+  loadAllSkills,
+} from "../core/skills";
 import { buildSystemPrompt, isGeneratedAgentPrompt } from "../core/system-prompt";
 import { resolveAgentToolPolicy } from "../core/toolsets";
 
@@ -65,15 +70,6 @@ function agentPromptMode(
     : undefined;
 }
 
-function chatAgentToolNames(
-  agent: Pick<Agent, "id" | "tools" | "config">,
-  _messages: ChatAgentPromptMessage[] = [],
-  options: ChatAgentPromptOptions = {}
-): string[] {
-  if (options.useTools === false) return [];
-  return resolveAgentToolPolicy(agent).offeredTools.map((tool) => tool.name);
-}
-
 export function promptMatchesActiveAgent(prompt: string, agentId: string): boolean {
   const runtimeLine = prompt.split("\n").find((line) => line.startsWith("Runtime: ")) || "";
   const promptAgentId = runtimeLine.match(/(?:^Runtime: | \| )agent=([^|]+)/)?.[1]?.trim();
@@ -92,16 +88,24 @@ export async function activeAgentSystemPrompt(
   const storedPrompt = rawStoredPrompt.trim();
 
   const homeDir = workspaceDir || config.getDefaultWorkspaceDir();
+  const toolPolicy = options.useTools === false ? null : resolveAgentToolPolicy(agent);
+  const tools = toolPolicy ? toolPolicy.offeredTools.map((tool) => tool.name) : [];
   let skills: Awaited<ReturnType<typeof filterEligibleSkills>> = [];
-  try {
-    skills = filterEligibleSkills(
-      await loadAllSkills({ workspaceDir: homeDir }),
-      createEligibilityContext()
-    );
-  } catch {
-    skills = [];
+  if (tools.includes("skill_load") && toolPolicy?.skillsEnabled !== false) {
+    try {
+      const eligible = filterEligibleSkills(
+        await loadAllSkills({ workspaceDir: homeDir }),
+        createEligibilityContext()
+      );
+      skills = filterSkillsByPolicy(eligible, {
+        enabled: toolPolicy?.skillsEnabled,
+        allow: toolPolicy?.allowedSkillNames,
+        deny: toolPolicy?.deniedSkillNames,
+      });
+    } catch {
+      skills = [];
+    }
   }
-  const tools = chatAgentToolNames(agent, messages, options);
   const sandboxInfo = getSandboxPromptInfo(homeDir);
   return (
     (promptMode === "agent-lean" ? "" : AGENT_TRANSITION_AUTHORITY + "\n\n") +

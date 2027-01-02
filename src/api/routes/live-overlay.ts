@@ -16,7 +16,8 @@ import {
 import { makeRawHttpResponse, type RouteHandler } from "./_shared";
 
 function normalizeMode(value: unknown): LiveOverlayMode | undefined {
-  if (value === "dry-run" || value === "guide" || value === "drive") return value;
+  if (value === "guide" || value === "drive") return value;
+  if (value === "dry-run") return "drive";
   return undefined;
 }
 

@@ -993,6 +993,8 @@ jobs:
     permissions:
       contents: write
       actions: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1036,6 +1038,38 @@ jobs:
         env:
           CYBARA_TAURI_REQUIRED_UPDATER_PLATFORMS: darwin-aarch64,darwin-aarch64-app,darwin-x86_64,darwin-x86_64-app,linux-x86_64,linux-x86_64-deb,linux-x86_64-rpm,windows-x86_64,windows-x86_64-msi,windows-x86_64-nsis
         run: bun run scripts/verify-tauri-updater-manifest.ts release-check/latest.json
+      - name: Download draft release assets for verification and provenance
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          rm -rf release-verify
+          mkdir -p release-verify
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir release-verify \
+            --clobber
+      - name: Generate public updater key and full SHA256SUMS manifest
+        env:
+          CYBARA_TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        run: bun run scripts/publish-release-verification.ts release-verify
+      - name: Upload release verification artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" \
+            release-verify/cybara-updater.pub \
+            release-verify/cybara-updater.pub.b64 \
+            release-verify/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+      - name: Attest release build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: release-verify/SHA256SUMS.txt
       - name: Sync Nix release hashes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

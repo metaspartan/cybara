@@ -5,7 +5,8 @@ import {
   uncachedPromptTokens,
   emptyUsage,
 } from "../../scripts/harness-benchmark-core";
-import { buildSystemPrompt } from "../../src/core/system-prompt";
+import { buildSystemPrompt, measureSystemPromptBudget } from "../../src/core/system-prompt";
+import { formatSkillsForPrompt } from "../../src/core/skills/loader";
 import { trackOpenAIResponseUsage } from "../../src/core/llm/openai-response-usage";
 import { summarizeSessionTokenUsage } from "../../src/core/session-context";
 import type { OpenAIUsage } from "../../src/core/agent-internals";
@@ -186,5 +187,34 @@ describe("efficient input inspection retains evidence requirements", () => {
     expect(buildSystemPrompt({ tools: [], modelDisplay: "fixture" })).not.toContain(
       "path as an array"
     );
+  });
+
+  test("caps large skill catalogs in compact TOON format with deterministic priority", () => {
+    const manySkills = Array.from({ length: 120 }, (_, i) => ({
+      skill: {
+        name: `bundled-skill-${String(i).padStart(3, "0")}`,
+        description: `Bundled workflow description number ${i} with extra details for testing budget caps.`,
+        location: `/very/long/filesystem/path/skills/bundled-skill-${i}`,
+        instructions: "body",
+      },
+      frontmatter: { name: `bundled-skill-${i}`, description: "desc" },
+      filePath: `/very/long/filesystem/path/skills/bundled-skill-${i}/SKILL.md`,
+      source: (i === 119 ? "workspace" : "bundled") as "workspace" | "bundled",
+    }));
+    const block = formatSkillsForPrompt(manySkills);
+    expect(block).toContain("<available_skills>");
+    expect(block).toContain("bundled-skill-119");
+    expect(block).toContain("tool_search(query)");
+    expect(block).not.toContain("/very/long/filesystem/path");
+    expect(block.length).toBeLessThan(3_400);
+
+    const prompt = buildSystemPrompt({
+      tools: ["read", "write", "exec", "skill_load"],
+      modelDisplay: "fixture",
+      skills: manySkills,
+    });
+    const budget = measureSystemPromptBudget(prompt);
+    expect(budget.totalChars).toBe(prompt.length);
+    expect(budget.estimatedTokens).toBeLessThan(2_600);
   });
 });

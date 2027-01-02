@@ -17,6 +17,7 @@ export type SettingsSectionId =
   | "memory"
   | "lab"
   | "voice"
+  | "live-overlay"
   | "safety"
   | "wallet"
   | "logs"
@@ -94,6 +95,11 @@ export const settingsSectionGroups: SettingsSectionGroup[] = [
         description: "Text-to-speech and dictation",
       },
       {
+        id: "live-overlay",
+        labelKey: "settings.liveOverlay",
+        description: "Floating voice and vision desktop control HUD",
+      },
+      {
         id: "wallet",
         labelKey: "nav.wallet",
         description: "Wallet access and agent policy",
@@ -143,6 +149,8 @@ const settingsSectionAliases: Partial<Record<string, SettingsSectionId>> = {
   auth: "gateway",
   desktop: "safety",
   "ai-memory": "memory",
+  overlay: "live-overlay",
+  live_overlay: "live-overlay",
 };
 
 export function resolveSettingsSectionId(value: string | null): SettingsSectionId | null {

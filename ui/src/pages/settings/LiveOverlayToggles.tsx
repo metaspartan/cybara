@@ -4,7 +4,9 @@ import type { LiveOverlaySettingsData } from "@/lib/api/live-overlay";
 import {
   AudioLines,
   Hand,
+  Keyboard,
   Layers,
+  ListChecks,
   Mic,
   Minimize2,
   MonitorPlay,
@@ -181,6 +183,41 @@ export function LiveOverlayToggles({
             }}
             aria-label="Max multi-step Drive rounds"
             className="w-16 text-center"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2">
+          <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+            <ListChecks className="h-3.5 w-3.5 text-emerald-400" />
+            Max actions per round (1-12)
+          </span>
+          <Input
+            type="number"
+            min={1}
+            max={12}
+            value={String(draft.maxStepsPerTurn)}
+            onChange={(event) => {
+              const parsed = Number.parseInt(event.target.value, 10);
+              if (Number.isFinite(parsed)) {
+                onUpdate({ maxStepsPerTurn: Math.max(1, Math.min(12, parsed)) });
+              }
+            }}
+            aria-label="Max actions per round"
+            className="w-16 text-center"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-subtle)] px-3 py-2">
+          <span className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+            <Keyboard className="h-3.5 w-3.5 text-[rgb(var(--accent-primary))]" />
+            Push-to-talk hotkey
+          </span>
+          <Input
+            value={draft.pushToTalkHotkey}
+            onChange={(event) => onUpdate({ pushToTalkHotkey: event.target.value })}
+            placeholder="Ctrl+Space"
+            aria-label="Push-to-talk hotkey"
+            className="w-32 text-center"
           />
         </div>
       </div>

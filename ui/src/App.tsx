@@ -104,7 +104,7 @@ function ChatRoute() {
 
 function LiveOverlayRoute() {
   const navigate = useNavigate();
-  return <LiveOverlay onOpenSettings={() => navigate("/settings?section=safety")} />;
+  return <LiveOverlay onOpenSettings={() => navigate("/settings?section=live-overlay")} />;
 }
 
 function SetupGuard({ children }: { children: React.ReactNode }) {

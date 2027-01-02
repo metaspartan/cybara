@@ -1341,6 +1341,8 @@ export function Settings() {
 
         {activeSection === "voice" && <SpeechSettingsSection />}
 
+        {activeSection === "live-overlay" && <LiveOverlaySettings />}
+
         {activeSection === "safety" && (
           <>
             <FeatureSettings />
@@ -1361,7 +1363,6 @@ export function Settings() {
             </Card>
             <BrowserSupervisionSettings />
             <ComputerUseSettings />
-            <LiveOverlaySettings />
           </>
         )}
 

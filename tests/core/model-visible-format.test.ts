@@ -86,4 +86,35 @@ describe("model-visible structured data formatting", () => {
     expect(budget.contextBudgetChars).toBeGreaterThan(1_000_000);
     expect(budget.maxSingleToolResultChars).toBe(6_000);
   });
+
+  test("uses TOON for nested structured tool payloads when smaller than JSON", () => {
+    const payload = {
+      query: "live overlay",
+      total: 3,
+      matches: [
+        {
+          path: "src/core/live-overlay.ts",
+          line: 104,
+          snippet: "runSinglePlannerRound",
+          meta: { score: 0.96, kind: "function" },
+        },
+        {
+          path: "src/core/live-overlay-planner.ts",
+          line: 42,
+          snippet: "parsePlannerOutputWithScale",
+          meta: { score: 0.92, kind: "function" },
+        },
+        {
+          path: "src/core/live-overlay-fast-slow.ts",
+          line: 18,
+          snippet: "decideRoundPolicySpeed",
+          meta: { score: 0.89, kind: "function" },
+        },
+      ],
+    };
+    const formatted = formatStructuredDataForModel(payload, { toonEnabled: true });
+    expect(formatted.format).toBe("toon");
+    expect(formatted.content.length).toBeLessThan(formatted.jsonChars);
+    expect(decode(formatted.content)).toEqual(payload);
+  });
 });

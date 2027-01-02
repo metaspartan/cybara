@@ -34,6 +34,7 @@ import {
 } from "./live-overlay-fast-slow";
 import {
   buildOverlayPlannerPrompt,
+  isDegenerateModelReply,
   parsePlannerOutputWithScale,
   streamOpenAiCompatibleVisionPlanner,
   type OverlayCoordinateScale,
@@ -50,7 +51,7 @@ import { providerManager } from "./providers";
 
 export { matchInstantOverlayCommand, matchOverlayVoiceConfirmation };
 
-export type LiveOverlayMode = "dry-run" | "guide" | "drive";
+export type LiveOverlayMode = "guide" | "drive";
 export type LiveOverlayPlannerSource = "provider" | "agent";
 export type LiveOverlayPhase =
   | "idle"
@@ -104,6 +105,8 @@ export interface OverlayAnnotation {
 export interface OverlayPlannedAction {
   action: string;
   label: string;
+  app?: string;
+  raiseWindow?: boolean;
   x?: number;
   y?: number;
   text?: string;
@@ -113,7 +116,7 @@ export interface OverlayPlannedAction {
   amount?: number;
   risky?: boolean;
   source: "instant" | "planner";
-  status: "planned" | "dry-run" | "guide" | "executed" | "blocked" | "failed";
+  status: "planned" | "guide" | "executed" | "blocked" | "failed";
   detail?: string;
 }
 
@@ -169,7 +172,7 @@ export interface OverlayTurnRecord {
   utterance: string;
   mode: LiveOverlayMode;
   source: "instant" | "planner" | "decision-only";
-  status: "completed" | "dry-run" | "guide" | "awaiting_confirmation" | "cancelled" | "error";
+  status: "completed" | "guide" | "awaiting_confirmation" | "cancelled" | "error";
   reply: string;
   plannerModel?: string;
   plannerProvider?: string;
@@ -310,7 +313,8 @@ function clampFps(value: unknown, fallback: number): number {
 }
 
 function normalizeMode(value: unknown, fallback: LiveOverlayMode): LiveOverlayMode {
-  if (value === "dry-run" || value === "guide" || value === "drive") return value;
+  if (value === "guide" || value === "drive") return value;
+  if (value === "dry-run") return "drive";
   return fallback;
 }
 
@@ -765,11 +769,36 @@ function resolvePlannerTarget(
   };
 }
 
+function normalizeDriverActionName(action: string): string {
+  const lower = action.trim().toLowerCase();
+  if (lower === "hotkey" || lower === "press" || lower === "shortcut") return "key";
+  if (
+    lower === "focus" ||
+    lower === "focus_window" ||
+    lower === "open_app" ||
+    lower === "launch" ||
+    lower === "launch_app" ||
+    lower === "switch_app" ||
+    lower === "activate"
+  ) {
+    return "focus_app";
+  }
+  if (lower === "sleep") return "wait";
+  return lower;
+}
+
 function toDriverActionPayload(action: OverlayPlannedAction): Record<string, unknown> {
+  const normalizedAction = normalizeDriverActionName(action.action);
   const payload: Record<string, unknown> = {
-    action: action.action === "hotkey" ? "key" : action.action,
+    action: normalizedAction,
     deliveryMode: "foreground",
   };
+  if (action.app) {
+    payload.app = action.app;
+  }
+  if (normalizedAction === "focus_app") {
+    payload.raiseWindow = action.raiseWindow !== false;
+  }
   if (action.x !== undefined && action.y !== undefined) {
     payload.coordinate = [action.x, action.y];
   }
@@ -822,18 +851,29 @@ async function executeSingleStreamedAction(
   if (action.x !== undefined && action.y !== undefined) {
     lastSyntheticCursor = { x: action.x, y: action.y, at: Date.now() };
   }
-  const result = await handleComputerUse(
-    { ...toDriverActionPayload(action), captureAfter: false },
-    { abortSignal: signal }
-  );
-  return {
-    action: {
-      ...action,
-      status: result.ok ? "executed" : "failed",
-      detail: result.ok ? undefined : result.error,
-    },
-    elapsedMs: Math.round(performance.now() - started),
-  };
+  try {
+    const result = await handleComputerUse(
+      { ...toDriverActionPayload(action), captureAfter: false },
+      { abortSignal: signal }
+    );
+    return {
+      action: {
+        ...action,
+        status: result.ok ? "executed" : "failed",
+        detail: result.ok ? undefined : result.error,
+      },
+      elapsedMs: Math.round(performance.now() - started),
+    };
+  } catch (error) {
+    return {
+      action: {
+        ...action,
+        status: "failed",
+        detail: error instanceof Error ? error.message : String(error),
+      },
+      elapsedMs: Math.round(performance.now() - started),
+    };
+  }
 }
 
 async function executeOverlayActions(
@@ -858,54 +898,75 @@ async function executeOverlayActions(
     return { actions: [], elapsedMs: 0 };
   }
   if (actions.length > 1) {
-    const batchResult = await handleComputerUse(
-      {
-        action: "batch",
-        actions: actions.map(toDriverActionPayload),
-        captureAfter: !skipCaptureAfter,
-      },
-      { abortSignal: signal }
-    );
-    const elapsedMs = Math.round(performance.now() - started);
-    if (batchResult.filePath) {
-      latestScreenshotPath = batchResult.filePath;
+    try {
+      const batchResult = await handleComputerUse(
+        {
+          action: "batch",
+          actions: actions.map(toDriverActionPayload),
+          captureAfter: !skipCaptureAfter,
+        },
+        { abortSignal: signal }
+      );
+      const elapsedMs = Math.round(performance.now() - started);
+      if (batchResult.filePath) {
+        latestScreenshotPath = batchResult.filePath;
+      }
+      return {
+        actions: actions.map((item) => ({
+          ...item,
+          status: batchResult.ok ? "executed" : "failed",
+          detail: batchResult.ok ? undefined : batchResult.error,
+        })),
+        screenshotPath: batchResult.filePath,
+        screenshotWidth: batchResult.viewport?.width,
+        screenshotHeight: batchResult.viewport?.height,
+        elapsedMs,
+      };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return {
+        actions: actions.map((item) => ({ ...item, status: "failed", detail })),
+        elapsedMs: Math.round(performance.now() - started),
+      };
     }
-    return {
-      actions: actions.map((item) => ({
-        ...item,
-        status: batchResult.ok ? "executed" : "failed",
-        detail: batchResult.ok ? undefined : batchResult.error,
-      })),
-      screenshotPath: batchResult.filePath,
-      screenshotWidth: batchResult.viewport?.width,
-      screenshotHeight: batchResult.viewport?.height,
-      elapsedMs,
-    };
   }
 
   const single = actions[0];
   if (!single) return { actions: [], elapsedMs: 0 };
-  const result = await handleComputerUse(
-    { ...toDriverActionPayload(single), captureAfter: !skipCaptureAfter },
-    { abortSignal: signal }
-  );
-  const elapsedMs = Math.round(performance.now() - started);
-  if (result.filePath) {
-    latestScreenshotPath = result.filePath;
+  try {
+    const result = await handleComputerUse(
+      { ...toDriverActionPayload(single), captureAfter: !skipCaptureAfter },
+      { abortSignal: signal }
+    );
+    const elapsedMs = Math.round(performance.now() - started);
+    if (result.filePath) {
+      latestScreenshotPath = result.filePath;
+    }
+    return {
+      actions: [
+        {
+          ...single,
+          status: result.ok ? "executed" : "failed",
+          detail: result.ok ? undefined : result.error,
+        },
+      ],
+      screenshotPath: result.filePath,
+      screenshotWidth: result.viewport?.width,
+      screenshotHeight: result.viewport?.height,
+      elapsedMs,
+    };
+  } catch (error) {
+    return {
+      actions: [
+        {
+          ...single,
+          status: "failed",
+          detail: error instanceof Error ? error.message : String(error),
+        },
+      ],
+      elapsedMs: Math.round(performance.now() - started),
+    };
   }
-  return {
-    actions: [
-      {
-        ...single,
-        status: result.ok ? "executed" : "failed",
-        detail: result.ok ? undefined : result.error,
-      },
-    ],
-    screenshotPath: result.filePath,
-    screenshotWidth: result.viewport?.width,
-    screenshotHeight: result.viewport?.height,
-    elapsedMs,
-  };
 }
 
 function recordTurn(turn: OverlayTurnRecord): OverlayTurnRecord {
@@ -974,17 +1035,17 @@ async function runSinglePlannerRound(input: {
         roiScreenHeight: number;
       }
     | undefined;
-  if (
-    effectiveScreen &&
-    route.speed === "fast" &&
-    (effectiveScreen.base64 || effectiveScreen.vlmBase64)
-  ) {
+  if (effectiveScreen && (effectiveScreen.base64 || effectiveScreen.vlmBase64)) {
     const rawSource = effectiveScreen.base64 ?? effectiveScreen.vlmBase64 ?? "";
     const rawMime = effectiveScreen.vlmMimeType ?? "image/jpeg";
     const screenW = effectiveScreen.width ?? effectiveScreen.vlmWidth ?? 0;
     const screenH = effectiveScreen.height ?? effectiveScreen.vlmHeight ?? 0;
     const roiFrame =
-      input.round > 1 && effectiveScreen.changedRect && screenW > 0 && screenH > 0
+      route.speed === "fast" &&
+      input.round > 1 &&
+      effectiveScreen.changedRect &&
+      screenW > 0 &&
+      screenH > 0
         ? await encodeVlmRoiCrop(
             Buffer.from(rawSource, "base64"),
             screenW,
@@ -1009,7 +1070,7 @@ async function runSinglePlannerRound(input: {
         roiScreenHeight: roiFrame.roiScreenHeight,
       };
     } else if ((effectiveScreen.vlmWidth ?? effectiveScreen.width ?? 0) > route.vlmMaxWidth) {
-      const fastFrame = await encodeVlmScreenshot(
+      const scaledFrame = await encodeVlmScreenshot(
         Buffer.from(rawSource, "base64"),
         screenW,
         screenH,
@@ -1019,10 +1080,10 @@ async function runSinglePlannerRound(input: {
       );
       effectiveScreen = {
         ...effectiveScreen,
-        vlmWidth: fastFrame.width,
-        vlmHeight: fastFrame.height,
-        vlmBase64: fastFrame.base64,
-        vlmMimeType: fastFrame.mimeType,
+        vlmWidth: scaledFrame.width,
+        vlmHeight: scaledFrame.height,
+        vlmBase64: scaledFrame.base64,
+        vlmMimeType: scaledFrame.mimeType,
       };
     }
   }
@@ -1143,10 +1204,12 @@ async function runSinglePlannerRound(input: {
   await streamChain;
 
   if (directStreamed) {
+    const degenerate = isDegenerateModelReply(directStreamed.parsed.reply);
     if (
       route.speed === "fast" &&
       !input.forceSlow &&
-      (directStreamed.parsed.escalate ||
+      (degenerate ||
+        directStreamed.parsed.escalate ||
         (directStreamed.parsed.actions.length === 0 &&
           streamExecutedActions.length === 0 &&
           !directStreamed.parsed.done))
@@ -1156,8 +1219,12 @@ async function runSinglePlannerRound(input: {
     const elapsedMs = Math.round(performance.now() - started);
     const remaining =
       directStreamed.streamedCount > 0 ? unexecutedActions : directStreamed.parsed.actions;
+    const safeReply = degenerate
+      ? `Vision model "${target.modelLabel}" returned garbled output for this screenshot. Switch Live Overlay to a vision-verified model or restart the inference server.`
+      : directStreamed.parsed.reply;
     return {
       ...directStreamed.parsed,
+      reply: safeReply,
       speedUsed: route.speed,
       streamExecutedActions,
       streamExecutionElapsedMs,
@@ -1427,14 +1494,10 @@ export async function runLiveOverlayTurn(input: LiveOverlayTurnInput): Promise<O
       });
     }
 
-    if (
-      mode === "dry-run" ||
-      mode === "guide" ||
-      (plannedActions.length === 0 && preExecutedActions.length === 0)
-    ) {
-      const actionStatus: OverlayPlannedAction["status"] = mode === "guide" ? "guide" : "dry-run";
+    if (mode === "guide" || (plannedActions.length === 0 && preExecutedActions.length === 0)) {
+      const actionStatus: OverlayPlannedAction["status"] = "guide";
       const turnStatus: OverlayTurnRecord["status"] =
-        plannedActions.length === 0 ? "completed" : mode === "guide" ? "guide" : "dry-run";
+        plannedActions.length === 0 ? "completed" : "guide";
       publishCanvasOverlay({
         mode,
         screenWidth: capturedScreen?.width,

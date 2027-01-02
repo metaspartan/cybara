@@ -38,15 +38,22 @@ follows:
 
 | Artifact | Verification |
 | --- | --- |
-| Compiled CLI binaries (`cybara-<os>-<arch>`) | Each ships with a `<asset>.sha256` sidecar and a combined `checksums.txt`. `cybara update`, `install.sh`, and `install.ps1` verify the SHA256 before installing. A missing or malformed sidecar, unavailable verification tool, or checksum mismatch aborts the install. |
-| Tauri desktop installers (macOS/Windows/Linux) | Signed with a Tauri updater keypair; the in-app updater checks the `latest.json` manifest and signature. The publish workflow refuses to publish a release that is missing `latest.json`. |
-| Native macOS `.app` bundles | Codesigned and notarized with an Apple Developer ID when the Apple secrets are configured; each ships with a `.sha256` sidecar. |
+| Compiled CLI binaries (`cybara-<os>-<arch>`) | Each ships with a `<asset>.sha256` sidecar, a combined `SHA256SUMS.txt` / `checksums.txt`, and GitHub SLSA Build Provenance attestations. `cybara update`, `install.sh`, and `install.ps1` verify the SHA256 before installing. A missing or malformed sidecar, unavailable verification tool, or checksum mismatch aborts the install. |
+| Tauri desktop installers (macOS/Windows/Linux) | Signed with the production Tauri/minisign updater keypair (`.sig` sidecars + `latest.json`), listed in `SHA256SUMS.txt`, accompanied by the public verification key (`cybara-updater.pub` and `cybara-updater.pub.b64`), and attested via GitHub SLSA Build Provenance (`actions/attest-build-provenance`). |
+| Native macOS `.app` bundles | Codesigned and notarized with an Apple Developer ID when the Apple secrets are configured; each ships with a `.sha256` sidecar, `SHA256SUMS.txt` entry, and GitHub build provenance attestation. |
 
-To manually verify a CLI binary after download:
+To manually verify any release artifact (including Windows x64 NSIS / MSI installers) after download:
 
 ```bash
-shasum -a 256 cybara-darwin-arm64   # macOS/Linux
-# compare against the value in cybara-darwin-arm64.sha256
+# 1. Verify GitHub SLSA build provenance (binds asset digest to commit & release.yml workflow)
+gh attestation verify Cybara_<version>_x64-setup.exe -R metaspartan/cybara
+
+# 2. Verify SHA-256 digest against the full release manifest
+sha256sum -c --ignore-missing SHA256SUMS.txt        # Linux
+shasum -a 256 -c --ignore-missing SHA256SUMS.txt   # macOS
+
+# 3. Verify the detached Tauri/minisign signature using the published public key
+minisign -Vm Cybara_<version>_x64-setup.exe -p cybara-updater.pub
 ```
 
 ### Release gating
